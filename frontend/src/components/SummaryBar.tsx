@@ -3,6 +3,7 @@ import { Trophy, Gamepad2, Crown, Clock, Target, User, Pencil } from "lucide-rea
 import type { Profile, Summary } from "../types";
 import { fmtNum, fmtPlaytime } from "../lib/format";
 import { platformLabel } from "../lib/platforms";
+import { imgUrl } from "../lib/imgUrl";
 import { api } from "../api";
 import { ProfileEditModal } from "./ProfileEditModal";
 import { Surface, Tag } from "./ui";
@@ -44,7 +45,7 @@ export function SummaryBar({ summary }: { summary: Summary }) {
         title="Edit profile"
       >
         {profile?.avatar_url ? (
-          <img src={profile.avatar_url} alt="" className="h-full w-full rounded-full object-cover" />
+          <img src={imgUrl(profile.avatar_url)} alt="" className="h-full w-full rounded-full object-cover" />
         ) : (
           <span className="flex h-full w-full items-center justify-center rounded-full bg-ink-800">
             <User size={24} className="sm:hidden" />
