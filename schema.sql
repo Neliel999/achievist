@@ -196,3 +196,24 @@ CREATE TABLE IF NOT EXISTS profile (
     CHECK (id = 1)
 );
 INSERT INTO profile (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Series: editorial groupings of games (e.g. "Persona"), manually curated.
+-- Membership is per platform_games row; read paths merge rows that share a
+-- positive igdb_id so a game owned on several platforms counts once.
+CREATE TABLE IF NOT EXISTS series (
+    id          SERIAL PRIMARY KEY,
+    name        TEXT NOT NULL,
+    slug        TEXT UNIQUE NOT NULL,
+    description TEXT,
+    icon_url    TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS game_series (
+    series_id   INT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    game_id     INT NOT NULL REFERENCES platform_games(id) ON DELETE CASCADE,
+    order_index INT NOT NULL DEFAULT 0,
+    entry_type  TEXT NOT NULL DEFAULT 'main',   -- main | spin-off | remake | collection (validated in the API)
+    PRIMARY KEY (series_id, game_id)
+);
+CREATE INDEX IF NOT EXISTS idx_game_series_game ON game_series(game_id);

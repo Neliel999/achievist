@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 
 import httpx
 from contextlib import asynccontextmanager
@@ -1094,11 +1095,28 @@ async def game_detail(platform_game_id: int, user: dict = Depends(require_user))
             """,
             platform_game_id, row["linked_account_id"],
         )
+        series_rows = await _fetch(
+            conn,
+            """
+            SELECT DISTINCT s.id, s.name, s.slug
+            FROM series s
+            JOIN game_series gs ON gs.series_id = s.id
+            JOIN platform_games m ON m.id = gs.game_id
+            CROSS JOIN platform_games cur
+            WHERE cur.id = %s
+              -- A series membership on any platform row of the same IGDB game
+              -- links this game's page too, matching the series read merge.
+              AND (m.id = cur.id OR (cur.igdb_id > 0 AND m.igdb_id = cur.igdb_id))
+            ORDER BY s.name
+            """,
+            platform_game_id,
+        )
     if not row:
         raise HTTPException(status_code=404, detail="Game not found")
     result = dict(row)
     result["rarity_summary"] = [dict(r) for r in rarity_summary]
     result["total_points"] = int(points_row["total_points"] or 0) if points_row else 0
+    result["series"] = [dict(r) for r in series_rows]
     return result
 
 
@@ -1628,6 +1646,330 @@ async def chase_list(user: dict = Depends(require_user)):
             user["id"], _CHASE_RECENT_GAMES, _CHASE_PER_GAME, _CHASE_TOTAL,
         )
     return [dict(r) for r in rows]
+
+
+# ── Series ────────────────────────────────────────────────────────────────
+# Editorial groupings of games (e.g. "Persona"), curated manually: reads are
+# for any logged-in user, writes are admin-only. Membership is per
+# platform_games row, but the read paths below merge member rows that share a
+# positive igdb_id into one logical game, so a title owned on several
+# platforms counts once per series entry.
+
+_SERIES_ENTRY_TYPES = ("main", "spin-off", "remake", "collection")
+
+_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return slug or "series"
+
+
+# Member rows joined to the user's progress, ranked so the "representative"
+# row of each logical game (highest completion) can be picked, then merged
+# per (series_id, game_key). game_key = igdb_id when known (> 0), else the
+# platform_game's own id — rows without an IGDB match can't be deduped.
+_SERIES_MERGED_CTE = """
+WITH members AS (
+    SELECT
+        gs.series_id,
+        gs.order_index,
+        gs.entry_type,
+        pg.id            AS platform_game_id,
+        pg.platform,
+        pg.name,
+        pg.icon_url,
+        pg.icon_url_override,
+        pg.sgdb_cover_url,
+        pg.portrait_cover_url,
+        pg.igdb_id,
+        pg.total_achievements AS catalog_total,
+        COALESCE(NULLIF(pg.igdb_id, -1), pg.id) AS game_key,
+        ug.earned_achievements,
+        ug.total_achievements,
+        ug.completion_pct,
+        ug.playtime_minutes,
+        ug.last_played_at
+    FROM game_series gs
+    JOIN platform_games pg ON pg.id = gs.game_id
+    LEFT JOIN user_games ug
+           ON ug.platform_game_id = pg.id
+          AND ug.linked_account_id IN (SELECT id FROM linked_accounts WHERE user_id = %s)
+),
+ranked AS (
+    SELECT m.*,
+           ROW_NUMBER() OVER (
+               PARTITION BY m.series_id, m.game_key
+               ORDER BY COALESCE(m.completion_pct, 0) DESC, m.platform_game_id
+           ) AS rep_rn
+    FROM members m
+),
+merged AS (
+    SELECT
+        series_id,
+        game_key,
+        MIN(order_index) AS order_index,
+        (array_agg(entry_type ORDER BY order_index, platform_game_id))[1] AS entry_type,
+        SUM(COALESCE(earned_achievements, 0))                 AS earned,
+        SUM(COALESCE(total_achievements, catalog_total))      AS total,
+        SUM(playtime_minutes)                                 AS playtime_minutes,
+        MAX(last_played_at)                                   AS last_played_at,
+        array_agg(DISTINCT platform ORDER BY platform)        AS platforms
+    FROM ranked
+    GROUP BY series_id, game_key
+)
+"""
+
+
+def _series_agg(row) -> dict:
+    return {
+        "game_count": int(row["game_count"] or 0),
+        "completed_count": int(row["completed_count"] or 0),
+        "total_earned": int(row["total_earned"] or 0),
+        "total_possible": int(row["total_possible"] or 0),
+        "completion_pct": float(row["completion_pct"] or 0),
+    }
+
+
+@app.get("/api/series")
+async def list_series(user: dict = Depends(require_user)):
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        rows = await _fetch(
+            conn,
+            f"""
+            {_SERIES_MERGED_CTE}
+            SELECT
+                s.id, s.name, s.slug, s.description, s.icon_url,
+                COUNT(m.game_key) AS game_count,
+                COUNT(*) FILTER (WHERE m.total > 0 AND m.earned >= m.total) AS completed_count,
+                COALESCE(SUM(m.earned), 0)  AS total_earned,
+                COALESCE(SUM(m.total), 0)   AS total_possible,
+                CASE WHEN COALESCE(SUM(m.total), 0) > 0
+                     THEN ROUND(SUM(m.earned)::numeric / SUM(m.total) * 100, 1)
+                     ELSE 0 END AS completion_pct
+            FROM series s
+            LEFT JOIN merged m ON m.series_id = s.id
+            GROUP BY s.id
+            ORDER BY s.name, s.id
+            """,
+            user["id"],
+        )
+    return [
+        {**{k: r[k] for k in ("id", "name", "slug", "description", "icon_url")}, **_series_agg(r)}
+        for r in rows
+    ]
+
+
+@app.get("/api/series/{slug}")
+async def series_detail(slug: str, user: dict = Depends(require_user)):
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        series = await _fetchrow(
+            conn, "SELECT id, name, slug, description, icon_url FROM series WHERE slug = %s", slug,
+        )
+        if not series:
+            raise HTTPException(status_code=404, detail="Series not found")
+        agg = await _fetchrow(
+            conn,
+            f"""
+            {_SERIES_MERGED_CTE}
+            SELECT
+                COUNT(*) AS game_count,
+                COUNT(*) FILTER (WHERE total > 0 AND earned >= total) AS completed_count,
+                COALESCE(SUM(earned), 0) AS total_earned,
+                COALESCE(SUM(total), 0)  AS total_possible,
+                CASE WHEN COALESCE(SUM(total), 0) > 0
+                     THEN ROUND(SUM(earned)::numeric / SUM(total) * 100, 1)
+                     ELSE 0 END AS completion_pct
+            FROM merged
+            WHERE series_id = %s
+            """,
+            user["id"], series["id"],
+        )
+        rows = await _fetch(
+            conn,
+            f"""
+            {_SERIES_MERGED_CTE}
+            SELECT
+                m.game_key,
+                rep.platform_game_id,
+                rep.name,
+                COALESCE(rep.icon_url_override, rep.icon_url) AS icon_url,
+                rep.sgdb_cover_url,
+                COALESCE(rep.portrait_cover_url, ig.cover_url) AS igdb_cover_url,
+                m.platforms,
+                m.order_index,
+                m.entry_type,
+                m.earned,
+                m.total,
+                m.playtime_minutes,
+                m.last_played_at,
+                CASE WHEN m.total > 0
+                     THEN ROUND(m.earned::numeric / m.total * 100, 1)
+                     ELSE 0 END AS completion_pct
+            FROM merged m
+            JOIN ranked rep
+              ON rep.series_id = m.series_id AND rep.game_key = m.game_key AND rep.rep_rn = 1
+            LEFT JOIN igdb_games ig ON ig.id = rep.igdb_id AND rep.igdb_id > 0
+            WHERE m.series_id = %s
+            ORDER BY m.order_index, rep.name, m.game_key
+            """,
+            user["id"], series["id"],
+        )
+    games = [
+        {
+            **{k: r[k] for k in (
+                "game_key", "platform_game_id", "name", "icon_url", "sgdb_cover_url",
+                "igdb_cover_url", "platforms", "order_index", "entry_type",
+                "playtime_minutes", "last_played_at",
+            )},
+            "earned_achievements": int(r["earned"] or 0),
+            "total_achievements": int(r["total"] or 0),
+            "completion_pct": float(r["completion_pct"] or 0),
+        }
+        for r in rows
+    ]
+    return {**dict(series), **_series_agg(agg), "games": games}
+
+
+def _validate_icon_url(url) -> str | None:
+    url = (url or "").strip() or None
+    if url and not url.lower().startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="icon_url must be an http(s) URL or empty")
+    return url
+
+
+@app.post("/api/series", status_code=201)
+async def create_series(payload: dict, _admin: dict = Depends(require_admin)):
+    name = (payload.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="name is required")
+    slug = (payload.get("slug") or "").strip() or _slugify(name)
+    if not _SLUG_RE.match(slug):
+        raise HTTPException(status_code=400, detail="slug must be lowercase hyphenated (e.g. 'persona')")
+    description = (payload.get("description") or "").strip() or None
+    icon_url = _validate_icon_url(payload.get("icon_url"))
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        if await _fetchrow(conn, "SELECT id FROM series WHERE slug = %s", slug):
+            raise HTTPException(status_code=409, detail=f"Slug '{slug}' is already in use")
+        row = await _fetchrow(
+            conn,
+            "INSERT INTO series (name, slug, description, icon_url) VALUES (%s, %s, %s, %s) "
+            "RETURNING id, name, slug, description, icon_url, created_at",
+            name, slug, description, icon_url,
+        )
+    return dict(row)
+
+
+@app.patch("/api/series/{series_id}")
+async def update_series(series_id: int, payload: dict, _admin: dict = Depends(require_admin)):
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        current = await _fetchrow(
+            conn, "SELECT id, name, slug, description, icon_url FROM series WHERE id = %s", series_id,
+        )
+        if not current:
+            raise HTTPException(status_code=404, detail="Series not found")
+        updates: dict[str, object] = {}
+        if "name" in payload:
+            name = (payload.get("name") or "").strip()
+            if not name:
+                raise HTTPException(status_code=400, detail="name must not be empty")
+            updates["name"] = name
+        if "slug" in payload:
+            slug = (payload.get("slug") or "").strip()
+            if not _SLUG_RE.match(slug):
+                raise HTTPException(status_code=400, detail="slug must be lowercase hyphenated (e.g. 'persona')")
+            if slug != current["slug"] and await _fetchrow(conn, "SELECT id FROM series WHERE slug = %s", slug):
+                raise HTTPException(status_code=409, detail=f"Slug '{slug}' is already in use")
+            updates["slug"] = slug
+        if "description" in payload:
+            updates["description"] = (payload.get("description") or "").strip() or None
+        if "icon_url" in payload:
+            updates["icon_url"] = _validate_icon_url(payload.get("icon_url"))
+        if updates:
+            # keys come only from the literal whitelist above, never from input
+            sets = ", ".join(f"{k} = %s" for k in updates)
+            row = await _fetchrow(
+                conn,
+                f"UPDATE series SET {sets} WHERE id = %s "
+                "RETURNING id, name, slug, description, icon_url, created_at",
+                *updates.values(), series_id,
+            )
+        else:
+            row = await _fetchrow(
+                conn,
+                "SELECT id, name, slug, description, icon_url, created_at FROM series WHERE id = %s",
+                series_id,
+            )
+    return dict(row)
+
+
+@app.post("/api/series/{series_id}/games", status_code=201)
+async def add_series_game(series_id: int, payload: dict, _admin: dict = Depends(require_admin)):
+    game_id = payload.get("game_id")
+    if not isinstance(game_id, int) or isinstance(game_id, bool):
+        raise HTTPException(status_code=400, detail="game_id is required (int)")
+    entry_type = payload.get("entry_type") or "main"
+    if entry_type not in _SERIES_ENTRY_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"entry_type must be one of: {', '.join(_SERIES_ENTRY_TYPES)}",
+        )
+    order_index = payload.get("order_index")
+    if order_index is not None and (not isinstance(order_index, int) or isinstance(order_index, bool)):
+        raise HTTPException(status_code=400, detail="order_index must be an int")
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        if not await _fetchrow(conn, "SELECT id FROM series WHERE id = %s", series_id):
+            raise HTTPException(status_code=404, detail="Series not found")
+        if not await _fetchrow(conn, "SELECT id FROM platform_games WHERE id = %s", game_id):
+            raise HTTPException(status_code=404, detail="Game not found")
+        if await _fetchrow(
+            conn, "SELECT 1 FROM game_series WHERE series_id = %s AND game_id = %s", series_id, game_id,
+        ):
+            raise HTTPException(status_code=409, detail="Game is already in this series")
+        if order_index is None:
+            row = await _fetchrow(
+                conn,
+                "SELECT COALESCE(MAX(order_index), -1) + 1 AS next FROM game_series WHERE series_id = %s",
+                series_id,
+            )
+            order_index = row["next"]
+        row = await _fetchrow(
+            conn,
+            "INSERT INTO game_series (series_id, game_id, order_index, entry_type) "
+            "VALUES (%s, %s, %s, %s) RETURNING series_id, game_id, order_index, entry_type",
+            series_id, game_id, order_index, entry_type,
+        )
+    return dict(row)
+
+
+@app.delete("/api/series/{series_id}/games/{game_id}", status_code=204)
+async def remove_series_game(series_id: int, game_id: int, _admin: dict = Depends(require_admin)):
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            """
+            DELETE FROM game_series
+            WHERE series_id = %s
+              AND game_id IN (
+                  SELECT m.id
+                  FROM platform_games m
+                  WHERE m.id = %s
+                     -- removing one platform row of a game removes the others
+                     -- too, matching the read-side merge on igdb_id
+                     OR (m.igdb_id > 0
+                         AND m.igdb_id = (SELECT igdb_id FROM platform_games WHERE id = %s))
+              )
+            """,
+            (series_id, game_id, game_id),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Game is not in this series")
+    return None
 
 
 @app.get("/api/activity")
