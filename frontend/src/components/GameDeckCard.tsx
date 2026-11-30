@@ -11,10 +11,11 @@ const CHIP =
  * A library item whose platform entries are grouped: the front card aggregates
  * the whole group and, once expanded, one card per platform fans out beneath
  * it. The front card keeps opening the representative entry's detail page —
- * expanding is the Expand chip's job, collapsing the Collapse chip's — so
- * none of the three actions can be mistaken for another. While the page is
- * selecting games to group, the front card selects (for all its members)
- * instead, and member cards stay plain.
+ * expanding and collapsing are the chip's job, in the same corner either way —
+ * so none of the actions can be mistaken for another, and the front card does
+ * not move when the deck expands. While the page is selecting games to group,
+ * the front card selects (for all its members) instead and member cards stay
+ * plain.
  */
 export function GameDeckCard({
   game,
@@ -54,50 +55,33 @@ export function GameDeckCard({
     />
   );
 
-  if (!expanded) {
-    return (
-      <div className="relative">
-        {frontCard}
-        {!selecting && (
-          <button
-            type="button"
-            onClick={onExpand}
-            aria-label={`Expand ${frontName}`}
-            title="Show each platform's entry"
-            className={`absolute right-2 top-2 z-20 ${CHIP}`}
-          >
-            <Layers size={12} />
-            {deck.members.length} platforms
-          </button>
-        )}
-      </div>
-    );
-  }
-
   return (
-    <div>
-      <div className="mb-1.5 flex justify-end">
+    <div className="relative">
+      {frontCard}
+      {!selecting && (
         <button
           type="button"
-          onClick={onCollapse}
-          aria-label={`Collapse ${frontName}`}
-          className={CHIP}
+          onClick={expanded ? onCollapse : onExpand}
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${frontName}`}
+          title={expanded ? "Back to the whole library" : "Show each platform's entry"}
+          className={`absolute right-2 top-2 z-20 ${CHIP}`}
         >
-          <X size={12} />
-          Collapse
+          {expanded ? <X size={12} /> : <Layers size={12} />}
+          {expanded ? "Collapse" : `${deck.members.length} platforms`}
         </button>
-      </div>
-      <div className="space-y-1.5">
-        {frontCard}
-        {deck.members.map((m) => (
-          <GameCard
-            key={m.platform_game_id}
-            // An entry without its own cover inherits the deck's.
-            game={{ ...m, sgdb_cover_url: m.sgdb_cover_url ?? deck.cover_url }}
-            onClick={() => onOpen(m.platform_game_id)}
-          />
-        ))}
-      </div>
+      )}
+      {expanded && (
+        <div className="mt-1.5 space-y-1.5">
+          {deck.members.map((m) => (
+            <GameCard
+              key={m.platform_game_id}
+              // An entry without its own cover inherits the deck's.
+              game={{ ...m, sgdb_cover_url: m.sgdb_cover_url ?? deck.cover_url }}
+              onClick={() => onOpen(m.platform_game_id)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
