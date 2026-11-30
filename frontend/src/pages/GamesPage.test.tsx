@@ -3,6 +3,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Game, GroupingSuggestion } from "../types";
 import { ToastProvider } from "../components/Toast";
+import { platformLabel } from "../lib/platforms";
 
 vi.mock("../api", () => ({
   api: {
@@ -41,7 +42,7 @@ const gog: Game = {
   canonical_name: "Hades Deluxe Edition",
   deck: null,
 };
-const steam: Game = { ...gog, platform_game_id: 1, platform: "steam", platform_app_id: "100", name: "Hades" };
+const steam: Game = { ...gog, platform_game_id: 1, platform: "steam", platform_app_id: "100", name: "Hades", completion_pct: 50, earned_achievements: 5 };
 const deckGame: Game = {
   ...gog,
   deck: { playtime_minutes: 15, cover_url: null, progress: { earned: 1, total: 2, pct: 50 }, members: [gog, steam] },
@@ -78,16 +79,17 @@ function setup(suggestions: GroupingSuggestion[] = []) {
   );
 }
 
+const frontCard = () => screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0];
+
 beforeEach(() => vi.clearAllMocks());
 
 describe("GamesPage decks", () => {
-  it("expands a deck in place and collapses it again", async () => {
+  it("expands a deck on card click and collapses on a second click", async () => {
     setup();
-    const expand = await screen.findByRole("button", { name: "Expand Hades Deluxe Edition" });
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
 
-    fireEvent.click(expand);
+    fireEvent.click(frontCard());
     await waitFor(() => expect(currentSearch).toBe("?deck=1"));
-    expect(screen.getByRole("button", { name: "Collapse Hades Deluxe Edition" })).toBeInTheDocument();
     // one card per platform, under the front card that stays where it was
     expect(screen.getByRole("heading", { level: 3, name: "Hades" })).toBeInTheDocument();
     // (the front card and the GOG entry share the canonical name)
@@ -95,30 +97,29 @@ describe("GamesPage decks", () => {
     // the other game keeps its slot but is hidden while only that game is shown
     expect(screen.getByRole("heading", { level: 3, name: "Long Game" }).closest("div.invisible")).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Collapse Hades Deluxe Edition" }));
+    fireEvent.click(frontCard());
     await waitFor(() => expect(currentSearch).toBe(""));
-    expect(screen.queryByRole("button", { name: /Collapse/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 3, name: "Hades" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: "Long Game" }).closest("div.invisible")).toBeNull();
   });
 
-  it("renders ungrouped games as plain cards", async () => {
+  it("renders the deck front with its per-platform strip", async () => {
     setup();
-    expect(await screen.findAllByRole("button", { name: /Expand / })).toHaveLength(1);
+    expect(await screen.findByLabelText(`${platformLabel("gog")!} 80%`)).toBeInTheDocument();
+    expect(screen.getByLabelText(`${platformLabel("steam")!} 50%`)).toBeInTheDocument();
   });
 });
 
 describe("GamesPage grouping mode", () => {
   it("groups the selected games, a deck's front card standing for all its members", async () => {
     setup();
-    await screen.findByRole("button", { name: "Expand Hades Deluxe Edition" });
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
 
     fireEvent.click(screen.getByTitle("Group games"));
-    expect(screen.queryByRole("button", { name: /Expand / })).not.toBeInTheDocument();
     expect(screen.getByText("0 selected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Group selected" })).toBeDisabled();
 
-    fireEvent.click(screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0]);
+    fireEvent.click(frontCard());
     expect(screen.getByText("2 selected")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("heading", { level: 3, name: "Long Game" }));
     expect(screen.getByText("3 selected")).toBeInTheDocument();
@@ -137,7 +138,7 @@ describe("GamesPage grouping mode", () => {
 
   it("ungroups the selected games", async () => {
     setup();
-    await screen.findByRole("button", { name: "Expand Hades Deluxe Edition" });
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
 
     fireEvent.click(screen.getByTitle("Group games"));
     fireEvent.click(screen.getByRole("heading", { level: 3, name: "Long Game" }));
@@ -166,7 +167,7 @@ describe("GamesPage grouping suggestions", () => {
 
   it("shows no chip without suggestions", async () => {
     setup();
-    await screen.findByRole("button", { name: "Expand Hades Deluxe Edition" });
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
     expect(screen.queryByRole("button", { name: /suggestions?/ })).not.toBeInTheDocument();
   });
 });

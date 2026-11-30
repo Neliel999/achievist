@@ -1,24 +1,57 @@
-import { Layers, X } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Game, GameDeck } from "../types";
 import { GameCard } from "./GameCard";
 
 type DeckGame = Game & { deck: GameDeck };
 
-const CHIP =
-  "inline-flex items-center gap-1 rounded-md border border-line bg-ink-850/90 px-2 py-0.5 text-[11px] font-semibold text-slate-200 transition hover:bg-ink-700";
-
 // How far each stack layer is offset down-right, in px.
 const STACK_STEP = 6;
 
+type Placement = "right" | "left" | "down" | "up" | "bottom-right" | "bottom-left";
+
+const PLACEMENT_CLS: Record<Placement, string> = {
+  right: "left-full top-0 ml-2",
+  left: "right-full top-0 mr-2",
+  down: "left-0 top-full mt-2",
+  up: "bottom-full left-0 mb-2",
+  "bottom-right": "right-0 top-full mt-2",
+  "bottom-left": "left-0 top-full mt-2",
+};
+
 /**
- * A library item whose platform entries are grouped: the front card aggregates
- * the whole group and, once expanded, one card per platform fans out beneath
- * it. Clicking the front card expands the deck — the user picks which platform
- * to open from the fanned-out cards — and collapsing is the chip's job, in
- * the same corner either way. Collapsed, the card renders as a small stack of
- * offset layers (one per extra entry, capped) so the grouping is visible at
- * a glance. While the page is selecting games to group, the front card
- * selects (for all its members) instead and member cards stay plain.
+ * Where the fanned-out member cards go, given the deck's position on screen:
+ * to the side the card is not on (right for a left-column card, left for a
+ * right-column one), falling back to the other side, then below, above, and
+ * finally the bottom corner on the card's own side.
+ */
+function choosePlacement(rect: DOMRect, count: number, vw: number, vh: number): Placement {
+  const fanW = Math.min(count, 3) * 200 + 8;
+  const fanH = count * 140;
+  const rightHalf = rect.left >= vw / 2;
+  const fits = {
+    right: vw - rect.right >= fanW,
+    left: rect.left >= fanW,
+    down: vh - rect.bottom >= fanH,
+    up: rect.top >= fanH,
+  };
+  const preferred: Placement = rightHalf ? "left" : "right";
+  const other: Placement = rightHalf ? "right" : "left";
+  if (fits[preferred]) return preferred;
+  if (fits[other]) return other;
+  if (fits.down) return "down";
+  if (fits.up) return "up";
+  return rightHalf ? "bottom-left" : "bottom-right";
+}
+
+/**
+ * A library item whose platform entries are grouped. The front card aggregates
+ * the whole group; clicking it expands the deck — the member cards fan out to
+ * the side with room — and clicking it again collapses. While expanded the
+ * front card dims so the focus is on the per-platform cards, each of which
+ * opens its own detail page. Collapsed, the card renders as a small stack of
+ * offset layers (one per extra entry, capped) so the grouping is visible at a
+ * glance. While the page is selecting games to group, the front card selects
+ * (for all its members) instead.
  */
 export function GameDeckCard({
   game,
@@ -48,19 +81,33 @@ export function GameDeckCard({
     name: frontName,
     sgdb_cover_url: game.sgdb_cover_url ?? deck.cover_url,
   };
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState<Placement>("down");
+  useLayoutEffect(() => {
+    if (!expanded || !wrapperRef.current) return;
+    const measure = () => {
+      const r = wrapperRef.current!.getBoundingClientRect();
+      setPlacement(choosePlacement(r, deck.members.length, window.innerWidth, window.innerHeight));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [expanded, deck.members.length]);
+
   const frontCard = (
     <GameCard
       game={front}
       deck={deck}
       selected={selected}
       showRemaining={showRemaining}
-      onClick={selecting ? onToggleSelect : onExpand}
+      onClick={selecting ? onToggleSelect : expanded ? onCollapse : onExpand}
     />
   );
   const layers = expanded ? 0 : Math.min(deck.members.length - 1, 3);
 
   return (
     <div
+      ref={wrapperRef}
       className="relative"
       style={
         layers
@@ -76,23 +123,14 @@ export function GameDeckCard({
           style={{ transform: `translate(${(i + 1) * STACK_STEP}px, ${(i + 1) * STACK_STEP}px)` }}
         />
       ))}
-      <div className="relative">
+      {/* dimmed while expanded: the member cards are the focus then */}
+      <div
+        className={`relative transition-opacity duration-200 ${expanded && !selecting ? "opacity-40 saturate-50" : ""}`}
+      >
         {frontCard}
-        {!selecting && (
-          <button
-            type="button"
-            onClick={expanded ? onCollapse : onExpand}
-            aria-label={`${expanded ? "Collapse" : "Expand"} ${frontName}`}
-            title={expanded ? "Back to the whole library" : "Show each platform's entry"}
-            className={`absolute right-2 top-2 z-20 ${CHIP}`}
-          >
-            {expanded ? <X size={12} /> : <Layers size={12} />}
-            {expanded ? "Collapse" : `${deck.members.length} platforms`}
-          </button>
-        )}
       </div>
       {expanded && (
-        <div className="mt-1.5 space-y-1.5">
+        <div className={`absolute z-30 w-full space-y-1.5 ${PLACEMENT_CLS[placement]}`}>
           {deck.members.map((m) => (
             <GameCard
               key={m.platform_game_id}

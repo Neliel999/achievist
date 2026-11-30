@@ -45,6 +45,19 @@ const deck: GameDeck = {
   members: [gog, steam],
 };
 
+function renderDeck(expanded: boolean, handlers?: Partial<Parameters<typeof GameDeckCard>[0]>) {
+  return render(
+    <GameDeckCard
+      game={{ ...gog, deck }}
+      expanded={expanded}
+      onExpand={vi.fn()}
+      onCollapse={vi.fn()}
+      onOpen={vi.fn()}
+      {...handlers}
+    />,
+  );
+}
+
 describe("GameCard on a deck front", () => {
   it("shows the summed playtime, the per-platform strip and the merged bar, not trophy counts", () => {
     render(<GameCard game={gog} deck={deck} />);
@@ -54,6 +67,11 @@ describe("GameCard on a deck front", () => {
     expect(screen.getByLabelText(`${platformLabel("steam")!} 50%`)).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
     expect(screen.queryByText("8 / 10")).not.toBeInTheDocument();
+    // the merged numbers are explainable on hover
+    expect(screen.getByRole("progressbar")).toHaveAttribute(
+      "title",
+      "1 of 2 achievements unlocked across all platforms",
+    );
   });
 
   it("falls back to the entry's own numbers without a deck", () => {
@@ -64,55 +82,61 @@ describe("GameCard on a deck front", () => {
 });
 
 describe("GameDeckCard", () => {
-  it("expands when the front card is clicked, without opening a member", () => {
+  it("expands when the front card is clicked, and collapses on a second click", () => {
     const onExpand = vi.fn();
+    const onCollapse = vi.fn();
     const onOpen = vi.fn();
-    render(
+    const { rerender } = render(
       <GameDeckCard
         game={{ ...gog, deck }}
         expanded={false}
         onExpand={onExpand}
-        onCollapse={vi.fn()}
+        onCollapse={onCollapse}
         onOpen={onOpen}
       />,
     );
 
-    fireEvent.click(screen.getByRole("heading", { level: 3, name: "Hades Deluxe Edition" }));
+    fireEvent.click(screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0]);
     expect(onExpand).toHaveBeenCalledTimes(1);
     expect(onOpen).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: /Collapse/ })).not.toBeInTheDocument();
-  });
 
-  it("renders a stack of offset layers behind the collapsed front card", () => {
-    const { container } = render(
+    rerender(
       <GameDeckCard
         game={{ ...gog, deck }}
-        expanded={false}
-        onExpand={vi.fn()}
-        onCollapse={vi.fn()}
-        onOpen={vi.fn()}
+        expanded
+        onExpand={onExpand}
+        onCollapse={onCollapse}
+        onOpen={onOpen}
       />,
     );
+    fireEvent.click(screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0]);
+    expect(onCollapse).toHaveBeenCalledTimes(1);
+    expect(onExpand).toHaveBeenCalledTimes(1);
+  });
 
+  it("renders a stack of offset layers behind the collapsed front card, none when expanded", () => {
+    const { container, rerender } = renderDeck(false);
     // two members -> one layer, offset down-right like the reference stack
     const layers = container.querySelectorAll("div[aria-hidden]");
     expect(layers).toHaveLength(1);
     expect(layers[0]).toHaveStyle({ transform: "translate(6px, 6px)" });
-  });
 
-  it("fans out one clickable card per platform under the front card when expanded", () => {
-    const onOpen = vi.fn();
-    const { container } = render(
+    rerender(
       <GameDeckCard
         game={{ ...gog, deck }}
         expanded
         onExpand={vi.fn()}
         onCollapse={vi.fn()}
-        onOpen={onOpen}
+        onOpen={vi.fn()}
       />,
     );
+    expect(container.querySelectorAll("div[aria-hidden]")).toHaveLength(0);
+  });
 
-    expect(screen.getByRole("button", { name: "Collapse Hades Deluxe Edition" })).toBeInTheDocument();
+  it("fans out one clickable card per platform when expanded, and dims the front card", () => {
+    const onOpen = vi.fn();
+    const { container } = renderDeck(true, { onOpen });
+
     // the front card keeps its canonical name, the member card its own
     fireEvent.click(screen.getByRole("heading", { level: 3, name: "Hades" }));
     expect(onOpen).toHaveBeenCalledWith(1);
@@ -120,5 +144,7 @@ describe("GameDeckCard", () => {
     const covers = Array.from(container.querySelectorAll("img"));
     expect(covers).toHaveLength(3);
     expect(covers.every((img) => img.getAttribute("src") === "https://cdn/steam.png")).toBe(true);
+    // the front card is dimmed while expanded
+    expect(screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0].closest("div.opacity-40")).not.toBeNull();
   });
 });

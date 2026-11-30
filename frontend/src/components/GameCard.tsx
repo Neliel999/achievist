@@ -142,6 +142,11 @@ export function GameCard({
             aria-valuemax={100}
             aria-valuenow={pct}
             className="h-1.5 max-w-56 flex-1 overflow-hidden rounded-full bg-ink-900/80"
+            title={
+              deck?.progress
+                ? `${deck.progress.earned} of ${deck.progress.total} achievements unlocked across all platforms`
+                : undefined
+            }
           >
             <div
               className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
