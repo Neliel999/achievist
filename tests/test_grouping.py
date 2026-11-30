@@ -46,58 +46,86 @@ def test_normalize_title_keeps_numbered_sequels_apart():
     assert grouping.normalize_title("Grand Theft Auto V") != grouping.normalize_title("Grand Theft Auto IV")
 
 
-def _row(pid, name, igdb_id=None, canonical_game_id=None, aliases=()):
+def _row(pid, name, igdb_id=None, igdb_name=None, canonical_game_id=None, aliases=()):
     return {
         "platform_game_id": pid,
         "name": name,
         "igdb_id": igdb_id,
+        "igdb_name": igdb_name,
         "canonical_game_id": canonical_game_id,
         "aliases": list(aliases),
     }
 
 
-def test_suggestions_link_entries_that_matched_the_same_igdb_game():
-    rows = [_row(1, "Odd Name", igdb_id=7), _row(2, "Other Name", igdb_id=7), _row(3, "Third", igdb_id=8)]
+def test_suggestions_link_same_igdb_game_when_the_names_agree():
+    rows = [
+        _row(1, "Catherine: Full Body", igdb_id=9, igdb_name="Catherine Full Body"),
+        _row(2, "Catherine Full Body (Japan)", igdb_id=9, igdb_name="Catherine Full Body"),
+        _row(3, "Hollow Knight", igdb_id=10, igdb_name="Hollow Knight"),
+    ]
     assert grouping.build_suggestions(rows, set()) == [[1, 2]]
+
+
+def test_suggestions_do_not_link_a_shared_igdb_id_without_name_evidence():
+    # both entries landed on the same (wrong) IGDB record; their own titles
+    # don't agree with each other or with the record on both sides
+    rows = [
+        _row(1, "Doom Eternal", igdb_id=7, igdb_name="Doom Eternal"),
+        _row(2, "Prey", igdb_id=7, igdb_name="Doom Eternal"),
+    ]
+    assert grouping.build_suggestions(rows, set()) == []
 
 
 def test_suggestions_link_equal_normalised_titles():
-    rows = [_row(1, "Hades Deluxe"), _row(2, "Hades"), _row(3, "Hades II")]
+    rows = [
+        _row(1, "Catherine Full Body"),
+        _row(2, "Catherine: Full Body"),
+        _row(3, "Catherine Classic"),
+    ]
     assert grouping.build_suggestions(rows, set()) == [[1, 2]]
 
 
+def test_single_word_titles_never_match_on_their_own():
+    # "Doom" 1993 vs "Doom" 2016: same normalised title, but one word is too
+    # generic to suggest across unrelated games
+    assert grouping.build_suggestions([_row(1, "Doom"), _row(2, "Doom")], set()) == []
+    assert grouping.build_suggestions([_row(1, "Prey"), _row(2, "Prey")], set()) == []
+
+
 def test_suggestions_link_a_title_to_an_igdb_alternative_name():
-    rows = [_row(1, "Catherine Full Body"), _row(2, "Catherine: Full Body", igdb_id=9, aliases=["Catherine Full Body"])]
+    rows = [
+        _row(1, "Catherine: Full Body"),
+        _row(2, "Catherine Full Body", igdb_id=9, igdb_name="Catherine", aliases=["Catherine: Full Body"]),
+    ]
     assert grouping.build_suggestions(rows, set()) == [[1, 2]]
 
 
 def test_dismissed_pairs_are_never_suggested():
-    rows = [_row(1, "Hades Deluxe"), _row(2, "Hades")]
+    rows = [_row(1, "Catherine Full Body"), _row(2, "Catherine: Full Body")]
     assert grouping.build_suggestions(rows, {(1, 2)}) == []
 
 
 def test_entries_already_in_one_group_are_not_suggested():
-    rows = [_row(1, "A", igdb_id=7, canonical_game_id=5), _row(2, "A", igdb_id=7, canonical_game_id=5)]
+    rows = [
+        _row(1, "Catherine Full Body", igdb_id=9, canonical_game_id=5),
+        _row(2, "Catherine: Full Body", igdb_id=9, canonical_game_id=5),
+    ]
     assert grouping.build_suggestions(rows, set()) == []
 
-
 def test_a_dismissed_pair_splits_an_otherwise_linked_cluster():
-    # 1-3 and 2-4 match by title; 1-2 only through the IGDB pair
     rows = [
-        _row(1, "One", igdb_id=7),
-        _row(2, "Two", igdb_id=7),
-        _row(3, "One"),
-        _row(4, "Two"),
+        _row(1, "Hollow Knight", igdb_id=7, igdb_name="Hollow Knight"),
+        _row(2, "Hollow Knight", igdb_id=7, igdb_name="Hollow Knight"),
+        _row(3, "Hollow Knight Deluxe"),
     ]
-    assert grouping.build_suggestions(rows, set()) == [[1, 2, 3, 4]]
-    assert grouping.build_suggestions(rows, {(1, 2)}) == [[1, 3], [2, 4]]
+    assert grouping.build_suggestions(rows, set()) == [[1, 2, 3]]
+    assert grouping.build_suggestions(rows, {(1, 2)}) == [[1, 3]]
 
 
 def test_chained_matches_form_one_cluster():
-    rows = [_row(1, "Hades", igdb_id=7), _row(2, "Hades Deluxe", igdb_id=7), _row(3, "Hades Deluxe Edition")]
+    rows = [
+        _row(1, "Catherine Full Body", igdb_id=9, igdb_name="Catherine Full Body"),
+        _row(2, "Catherine: Full Body", igdb_id=9, igdb_name="Catherine Full Body"),
+        _row(3, "Catherine Full Body Deluxe"),
+    ]
     assert grouping.build_suggestions(rows, set()) == [[1, 2, 3]]
-
-
-def test_too_short_titles_never_match_on_their_own():
-    rows = [_row(1, "II"), _row(2, "II")]
-    assert grouping.build_suggestions(rows, set()) == []

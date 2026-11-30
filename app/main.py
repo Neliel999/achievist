@@ -1182,6 +1182,7 @@ async def grouping_suggestions(user: dict = Depends(require_user)):
             SELECT pg.id AS platform_game_id, pg.platform, pg.psn_console, pg.name,
                    MAX(ug.completion_pct) AS completion_pct, pg.canonical_game_id,
                    CASE WHEN pg.igdb_id > 0 THEN pg.igdb_id END AS igdb_id,
+                   (SELECT ig2.name FROM igdb_games ig2 WHERE ig2.id = pg.igdb_id) AS igdb_name,
                    COALESCE((
                        SELECT array_agg(a.name) FROM igdb_game_aliases a WHERE a.igdb_id = pg.igdb_id
                    ), '{}') AS aliases
