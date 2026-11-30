@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Game } from "../types";
+import type { Game, GroupingSuggestion } from "../types";
 import { ToastProvider } from "../components/Toast";
 
 vi.mock("../api", () => ({
@@ -11,6 +11,8 @@ vi.mock("../api", () => ({
     psnConsoles: vi.fn(),
     groupGames: vi.fn(),
     ungroupGames: vi.fn(),
+    groupingSuggestions: vi.fn(),
+    dismissGroupingSuggestion: vi.fn(),
   },
 }));
 
@@ -45,6 +47,12 @@ const deckGame: Game = {
   deck: { playtime_minutes: 15, cover_url: null, progress: { earned: 1, total: 2, pct: 50 }, members: [gog, steam] },
 };
 const lone: Game = { ...gog, platform_game_id: 3, platform: "steam", name: "Long Game", canonical_game_id: null, canonical_name: null };
+const suggestion: GroupingSuggestion = {
+  games: [
+    { platform_game_id: 4, platform: "psn", psn_console: "PS5", name: "Hades", completion_pct: 10 },
+    { platform_game_id: 5, platform: "xbox", psn_console: null, name: "Hades Deluxe", completion_pct: 0 },
+  ],
+};
 
 // The page keeps the expanded deck in the URL; read it back out here.
 let currentSearch = "";
@@ -53,11 +61,13 @@ function SearchProbe() {
   return null;
 }
 
-function setup() {
+function setup(suggestions: GroupingSuggestion[] = []) {
   vi.mocked(api.accounts).mockResolvedValue([{ id: 1, platform: "steam" }] as never);
   vi.mocked(api.games).mockResolvedValue({ total: 2, page: 1, page_size: 24, games: [deckGame, lone] });
   vi.mocked(api.groupGames).mockResolvedValue({ canonical_game_id: 9 });
   vi.mocked(api.ungroupGames).mockResolvedValue({ ungrouped: 1 });
+  vi.mocked(api.groupingSuggestions).mockResolvedValue({ suggestions });
+  vi.mocked(api.dismissGroupingSuggestion).mockResolvedValue({ dismissed: 1 });
   return render(
     <MemoryRouter>
       <ToastProvider>
@@ -134,5 +144,29 @@ describe("GamesPage grouping mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ungroup selected" }));
 
     await waitFor(() => expect(api.ungroupGames).toHaveBeenCalledWith([3]));
+  });
+});
+
+describe("GamesPage grouping suggestions", () => {
+  it("offers the backend's suggestions and reloads the library after accepting one", async () => {
+    setup([suggestion]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "1 suggestion" }));
+    expect(screen.getByRole("heading", { level: 2, name: "Grouping suggestions" })).toBeInTheDocument();
+
+    const callsBefore = vi.mocked(api.games).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Group" }));
+    await waitFor(() => expect(api.groupGames).toHaveBeenCalledWith([4, 5]));
+    await waitFor(() => expect(vi.mocked(api.games).mock.calls.length).toBeGreaterThan(callsBefore));
+    // the modal closes once the suggestion is applied
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { level: 2, name: "Grouping suggestions" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("shows no chip without suggestions", async () => {
+    setup();
+    await screen.findByRole("button", { name: "Expand Hades Deluxe Edition" });
+    expect(screen.queryByRole("button", { name: /suggestions?/ })).not.toBeInTheDocument();
   });
 });

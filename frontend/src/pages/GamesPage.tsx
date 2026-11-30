@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search, List, LayoutGrid, Gamepad2, ListChecks } from "lucide-react";
+import { Search, List, LayoutGrid, Gamepad2, ListChecks, Lightbulb } from "lucide-react";
 import { api } from "../api";
 import { useToast } from "../components/Toast";
-import type { Game, Summary } from "../types";
+import { GroupingSuggestionsModal } from "../components/GroupingSuggestionsModal";
+import type { Game, GroupingSuggestion, Summary } from "../types";
 import { GameCard } from "../components/GameCard";
 import { GameRow } from "../components/GameRow";
 import { GameDeckCard } from "../components/GameDeckCard";
@@ -72,6 +73,16 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const toast = useToast();
+  // Entries the backend suspects are the same game; offered, never applied.
+  const [suggestions, setSuggestions] = useState<GroupingSuggestion[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const loadSuggestions = useCallback(
+    () => api.groupingSuggestions().then((r) => setSuggestions(r.suggestions)).catch(() => setSuggestions([])),
+    [],
+  );
+  useEffect(() => {
+    loadSuggestions();
+  }, [loadSuggestions]);
 
   function updateParam(key: string, value: string) {
     setSearchParams(
@@ -116,6 +127,7 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
       }
       exitSelecting();
       load(1, true);
+      loadSuggestions();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
@@ -355,7 +367,30 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
             <ListChecks size={16} />
           </button>
         </div>
+
+        {suggestions.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowSuggestions(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm font-medium text-warn transition hover:bg-warn/20"
+          >
+            <Lightbulb size={15} />
+            {suggestions.length} {suggestions.length === 1 ? "suggestion" : "suggestions"}
+          </button>
+        )}
       </div>
+
+      {showSuggestions && (
+        <GroupingSuggestionsModal
+          suggestions={suggestions}
+          onClose={() => setShowSuggestions(false)}
+          onGrouped={() => {
+            load(1, true);
+            loadSuggestions();
+          }}
+          onDismissed={loadSuggestions}
+        />
+      )}
 
       {selecting && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-ink-850 px-3 py-2 text-sm text-slate-200">
