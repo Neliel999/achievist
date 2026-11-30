@@ -11,11 +11,14 @@ export function GameRow({
   game,
   onClick,
   showRemaining,
+  selected,
 }: {
   game: Game;
   onClick?: () => void;
   // See GameCard: only shown when the list is ordered by time-to-100%.
   showRemaining?: boolean;
+  // Multi-select (grouping) state: highlighted, nothing else changes here.
+  selected?: boolean;
 }) {
   const art = banner(game);
   const pct = Math.round(game.completion_pct ?? 0);
@@ -26,7 +29,7 @@ export function GameRow({
   return (
     <button
       onClick={onClick}
-      className="group flex w-full items-center gap-3 rounded-lg border border-line bg-ink-850 px-3 py-2 text-left transition hover:border-ink-600 hover:bg-ink-800"
+      className={`group flex w-full items-center gap-3 rounded-lg border border-line bg-ink-850 px-3 py-2 text-left transition hover:border-ink-600 hover:bg-ink-800${selected ? " ring-2 ring-accent" : ""}`}
     >
       <div className="h-9 w-16 flex-shrink-0 overflow-hidden rounded bg-ink-900">
         {art ? (

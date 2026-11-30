@@ -2,12 +2,15 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Game } from "../types";
+import { ToastProvider } from "../components/Toast";
 
 vi.mock("../api", () => ({
   api: {
     accounts: vi.fn(),
     games: vi.fn(),
     psnConsoles: vi.fn(),
+    groupGames: vi.fn(),
+    ungroupGames: vi.fn(),
   },
 }));
 
@@ -53,10 +56,14 @@ function SearchProbe() {
 function setup() {
   vi.mocked(api.accounts).mockResolvedValue([{ id: 1, platform: "steam" }] as never);
   vi.mocked(api.games).mockResolvedValue({ total: 2, page: 1, page_size: 24, games: [deckGame, lone] });
+  vi.mocked(api.groupGames).mockResolvedValue({ canonical_game_id: 9 });
+  vi.mocked(api.ungroupGames).mockResolvedValue({ ungrouped: 1 });
   return render(
     <MemoryRouter>
-      <SearchProbe />
-      <GamesPage summary={null} />
+      <ToastProvider>
+        <SearchProbe />
+        <GamesPage summary={null} />
+      </ToastProvider>
     </MemoryRouter>,
   );
 }
@@ -88,5 +95,44 @@ describe("GamesPage decks", () => {
   it("renders ungrouped games as plain cards", async () => {
     setup();
     expect(await screen.findAllByRole("button", { name: /Expand / })).toHaveLength(1);
+  });
+});
+
+describe("GamesPage grouping mode", () => {
+  it("groups the selected games, a deck's front card standing for all its members", async () => {
+    setup();
+    await screen.findByRole("button", { name: "Expand Hades Deluxe Edition" });
+
+    fireEvent.click(screen.getByTitle("Group games"));
+    expect(screen.queryByRole("button", { name: /Expand / })).not.toBeInTheDocument();
+    expect(screen.getByText("0 selected")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Group selected" })).toBeDisabled();
+
+    fireEvent.click(screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0]);
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("heading", { level: 3, name: "Long Game" }));
+    expect(screen.getByText("3 selected")).toBeInTheDocument();
+
+    const callsBefore = vi.mocked(api.games).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Group selected" }));
+    await waitFor(() => expect(api.groupGames).toHaveBeenCalledTimes(1));
+    const ids = vi.mocked(api.groupGames).mock.calls[0][0];
+    expect(ids).toHaveLength(3);
+    expect(ids).toEqual(expect.arrayContaining([1, 2, 3]));
+    // select mode ends and the library reloads with the new grouping
+    await waitFor(() => expect(screen.queryByText("3 selected")).not.toBeInTheDocument());
+    expect(vi.mocked(api.games).mock.calls.length).toBeGreaterThan(callsBefore);
+    expect(await screen.findByText("Grouped 3 games")).toBeInTheDocument();
+  });
+
+  it("ungroups the selected games", async () => {
+    setup();
+    await screen.findByRole("button", { name: "Expand Hades Deluxe Edition" });
+
+    fireEvent.click(screen.getByTitle("Group games"));
+    fireEvent.click(screen.getByRole("heading", { level: 3, name: "Long Game" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ungroup selected" }));
+
+    await waitFor(() => expect(api.ungroupGames).toHaveBeenCalledWith([3]));
   });
 });

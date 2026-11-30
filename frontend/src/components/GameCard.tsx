@@ -49,6 +49,7 @@ export function GameCard({
   return (
     <button
       onClick={onClick}
+      aria-pressed={selected}
       className={`group relative flex h-32 w-full overflow-hidden rounded-card border border-line bg-ink-850 text-left transition hover:border-ink-600${selected ? " ring-2 ring-accent" : ""}`}
     >
       {selected && <CheckCircle2 size={20} className="absolute left-2 top-2 z-20 text-accent" />}

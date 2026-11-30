@@ -12,22 +12,30 @@ const CHIP =
  * the whole group and, once expanded, one card per platform fans out beneath
  * it. The front card keeps opening the representative entry's detail page —
  * expanding is the Expand chip's job, collapsing the Collapse chip's — so
- * none of the three actions can be mistaken for another.
+ * none of the three actions can be mistaken for another. While the page is
+ * selecting games to group, the front card selects (for all its members)
+ * instead, and member cards stay plain.
  */
 export function GameDeckCard({
   game,
   expanded,
+  selecting = false,
+  selected,
   showRemaining,
   onExpand,
   onCollapse,
   onOpen,
+  onToggleSelect,
 }: {
   game: DeckGame;
   expanded: boolean;
+  selecting?: boolean;
+  selected?: boolean;
   showRemaining?: boolean;
   onExpand: () => void;
   onCollapse: () => void;
   onOpen: (platformGameId: number) => void;
+  onToggleSelect?: () => void;
 }) {
   const deck = game.deck;
   const frontName = game.canonical_name ?? game.name;
@@ -40,8 +48,9 @@ export function GameDeckCard({
     <GameCard
       game={front}
       deck={deck}
+      selected={selected}
       showRemaining={showRemaining}
-      onClick={() => onOpen(game.platform_game_id)}
+      onClick={selecting ? onToggleSelect : () => onOpen(game.platform_game_id)}
     />
   );
 
@@ -49,16 +58,18 @@ export function GameDeckCard({
     return (
       <div className="relative">
         {frontCard}
-        <button
-          type="button"
-          onClick={onExpand}
-          aria-label={`Expand ${frontName}`}
-          title="Show each platform's entry"
-          className={`absolute right-2 top-2 z-20 ${CHIP}`}
-        >
-          <Layers size={12} />
-          {deck.members.length} platforms
-        </button>
+        {!selecting && (
+          <button
+            type="button"
+            onClick={onExpand}
+            aria-label={`Expand ${frontName}`}
+            title="Show each platform's entry"
+            className={`absolute right-2 top-2 z-20 ${CHIP}`}
+          >
+            <Layers size={12} />
+            {deck.members.length} platforms
+          </button>
+        )}
       </div>
     );
   }
