@@ -977,7 +977,6 @@ async def games(
     console: str | None = None,
     search: str | None = None,
     completion: str | None = Query(None, pattern="^(completed|in_progress|not_started)$"),
-    deck: int | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     user: dict = Depends(require_user),
@@ -988,22 +987,6 @@ async def games(
     offset = (page - 1) * page_size
     pool = await db.get_pool()
     async with pool.connection() as conn:
-        if deck is not None:
-            # The members of one expanded deck, flat; other filters don't apply.
-            where = "WHERE canonical_game_id = %s"
-            total_row = await _fetchrow(conn, _BASE_CTE + f"SELECT COUNT(*) AS cnt FROM base {where}", user["id"], deck)
-            rows = await _fetch(
-                conn,
-                _BASE_CTE
-                + f"""
-                SELECT * FROM base {where}
-                ORDER BY completion_pct DESC, playtime_minutes DESC NULLS LAST, platform_game_id
-                LIMIT %s OFFSET %s
-                """,
-                user["id"], deck, page_size, offset,
-            )
-            return _games_page(total_row["cnt"], page, page_size, [_clean_row(r) for r in rows])
-
         # Filters pick the decks to show: a deck matches when any member does.
         filters: list[str] = []
         params: list = [user["id"]]

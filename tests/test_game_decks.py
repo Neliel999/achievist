@@ -1,8 +1,8 @@
 """
 Tests for the deck payload of `GET /api/games` once several platform
 entries point at the same canonical game: one row per deck, deck totals
-independent of the active filters, the flat member list behind ?deck=,
-and the merged cross-platform achievement progress.
+independent of the active filters, and the merged cross-platform
+achievement progress.
 """
 
 import pytest
@@ -96,15 +96,6 @@ async def test_deck_completion_filters_look_at_every_member(db_conn, client):
     assert (await _library(client, completion="not_started"))["total"] == 0
     # a platform filter shows the deck when any member is on that platform
     assert (await _library(client, platform="gog"))["total"] == 1
-
-
-async def test_deck_param_lists_the_members_flat(db_conn, client):
-    g = await _grouped_deck(db_conn, client)
-
-    body = await _library(client, deck=g["target"], sort="name", completion="completed")
-    assert body["total"] == 2
-    assert [x["platform_game_id"] for x in body["games"]] == [g["gog"], g["steam"]]
-    assert all(x["deck"] is None and x["canonical_game_id"] == g["target"] for x in body["games"])
 
 
 async def test_deck_progress_merges_achievements_by_name(db_conn, client):
