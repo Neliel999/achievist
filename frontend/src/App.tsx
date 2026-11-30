@@ -25,6 +25,11 @@ const StatisticsPage = lazy(() =>
   import("./pages/StatisticsPage").then((m) => ({ default: m.StatisticsPage })),
 );
 
+// The recap story is a full-screen experience; load it only when visited.
+const RecapPage = lazy(() =>
+  import("./pages/RecapPage").then((m) => ({ default: m.RecapPage })),
+);
+
 export default function App() {
   const [tab, setTab] = useState<Tab>("home");
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -223,6 +228,14 @@ export default function App() {
           <Routes>
             <Route path="/games/:id" element={<GameDetailPage />} />
             <Route path="/leaderboard/games/:id" element={<GameComparePage />} />
+            <Route
+              path="/recap/:year"
+              element={
+                <Suspense fallback={<div className="py-16 text-center text-muted">Loading…</div>}>
+                  <RecapPage />
+                </Suspense>
+              }
+            />
             <Route
               path="*"
               element={

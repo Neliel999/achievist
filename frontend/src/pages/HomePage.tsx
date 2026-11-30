@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Crown, Gamepad2, Medal, Target, Trophy, Zap } from "lucide-react";
+import { Crown, Gamepad2, Medal, Sparkles, Target, Trophy, X, Zap } from "lucide-react";
 import { api } from "../api";
 import { platformLabel } from "../lib/platforms";
 import { fmtDate, fmtRelative } from "../lib/format";
@@ -157,6 +157,19 @@ function MilestoneTrackCard({
   );
 }
 
+
+/**
+ * The recap banner window: Dec 15–31 advertises the current year's recap,
+ * Jan 1–15 the year just ended. Outside the window /recap/:year stays
+ * reachable directly — the banner is just not shown.
+ */
+export function recapBannerYear(now = new Date()): number | null {
+  const month = now.getMonth() + 1;
+  const day = now.getDate();
+  if (month === 12 && day >= 15) return now.getFullYear();
+  if (month === 1 && day <= 15) return now.getFullYear() - 1;
+  return null;
+}
 export function HomePage() {
   const [milestones, setMilestones] = useState<MilestonesResponse | null>(null);
   const [quickWins, setQuickWins] = useState<QuickWinItem[]>([]);
@@ -164,6 +177,10 @@ export function HomePage() {
   const [hasAnyAccount, setHasAnyAccount] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
+  const [bannerDismissed, setBannerDismissed] = useState(
+    () => localStorage.getItem("achievist.recapBannerDismissed") === "1",
+  );
+  const bannerYear = recapBannerYear();
 
   useEffect(() => {
     const accounts = api
@@ -219,6 +236,33 @@ export function HomePage() {
 
   return (
     <div className="space-y-6">
+      {bannerYear !== null && !bannerDismissed && (
+        <div className="flex items-center justify-between gap-3 rounded-card border border-accent/40 bg-accent/10 p-4">
+          <div className="flex items-center gap-2 text-sm font-medium text-slate-100">
+            <Sparkles size={16} className="shrink-0 text-accent" />
+            Your {bannerYear} recap is ready
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              onClick={() => navigate(`/recap/${bannerYear}`)}
+              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-accent/90"
+            >
+              View recap
+            </button>
+            <button
+              aria-label="Dismiss recap banner"
+              onClick={() => {
+                localStorage.setItem("achievist.recapBannerDismissed", "1");
+                setBannerDismissed(true);
+              }}
+              className="rounded-lg p-1.5 text-muted transition hover:bg-ink-800 hover:text-slate-200"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {milestones && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <MilestoneTrackCard

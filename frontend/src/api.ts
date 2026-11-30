@@ -16,6 +16,7 @@ import type {
   Profile,
   SharedGamesResponse,
   RecentUnlocksResponse,
+  RecapResponse,
   SgdbSearchResponse,
   Summary,
   SyncProgress,
@@ -212,6 +213,8 @@ export const api = {
 
   milestones: () => get<MilestonesResponse>("/api/milestones"),
   chaseList: () => get<ChaseListItem[]>("/api/chase-list"),
+  recap: (year: number) => get<RecapResponse>(`/api/recap/${year}`),
+  refreshRecap: (year: number) => send<RecapResponse>(`/api/recap/${year}/refresh`, "POST"),
 
   searchAchievements: (q: AchievementSearchQuery) => {
     const params = new URLSearchParams();

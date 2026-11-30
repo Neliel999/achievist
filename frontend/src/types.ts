@@ -348,3 +348,46 @@ export interface SyncProgress {
     { status: string; games_seen: number; achievements_synced: number; error: string | null }
   >;
 }
+
+export interface RecapGame {
+  platform_game_id: number;
+  name: string;
+  platform: string;
+  unlocks: number;
+  points: number;
+  cover_url: string | null;
+}
+
+export interface RecapResponse {
+  year: number;
+  cached: boolean;
+  generated_at: string;
+  coverage: {
+    unlocked_total: number;
+    unlocked_with_timestamp: number;
+    counted_in_year: number;
+    missing_timestamp: number;
+  };
+  totals: {
+    unlocks: number;
+    points: number;
+    games_played: number;
+    mastered_total: number;
+  };
+  platforms: { platform: string; unlocks: number }[];
+  monthly: { month: number; unlocks: number }[];
+  top_games: RecapGame[];
+  game_of_the_year: RecapGame | null;
+  rarest: {
+    achievement_id: number;
+    name: string | null;
+    game_name: string;
+    platform: string;
+    icon_url: string | null;
+    rarity_pct: number;
+  } | null;
+  streak: { days: number; start: string; end: string } | null;
+  busiest_month: { month: number; unlocks: number } | null;
+  hours: number[];
+  mastered_tier: { tier: string | null; threshold: number | null; next_threshold: number | null } | null;
+}
