@@ -106,3 +106,17 @@ async def test_deck_param_lists_the_members_flat(db_conn, client):
     assert [x["platform_game_id"] for x in body["games"]] == [g["gog"], g["steam"]]
     assert all(x["deck"] is None and x["canonical_game_id"] == g["target"] for x in body["games"])
 
+
+async def test_deck_progress_merges_achievements_by_name(db_conn, client):
+    g = await _setup(db_conn, client)
+    dedication_s = await db.upsert_achievement(db_conn, g["steam"], "s1", "Dedication", "", None, None, None)
+    await db.upsert_achievement(db_conn, g["steam"], "s2", "Only X", "", None, None, None)
+    await db.upsert_achievement(db_conn, g["gog"], "g1", "dedication", "", None, None, None)
+    await db.upsert_user_achievement(db_conn, g["steam_acc"], dedication_s, True, None)
+    await db_conn.commit()
+    await _group(client, g["steam"], g["gog"])
+
+    [row] = (await _library(client))["games"]
+    # "Dedication" is shared (earned on Steam), "Only X" is Steam's own and locked
+    assert row["deck"]["progress"] == {"earned": 1, "total": 2, "pct": 50.0}
+

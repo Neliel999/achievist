@@ -12,7 +12,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, backup, config, db, hltb as hltb_names, milestones as milestones_def, ratelimit
+from app import auth, backup, config, db, grouping, hltb as hltb_names, milestones as milestones_def, ratelimit
 from app.db import _fetch, _fetchrow
 from app.platforms import PLATFORMS
 from app.platforms import trueachievements
@@ -886,6 +886,7 @@ async def _build_decks(conn, user_id: int, rows: list[dict]) -> list[dict]:
     """Turn grouped page rows into response rows, each carrying its deck."""
     gkeys = sorted({r["gkey"] for r in rows if r["gkey"] > 0})
     members: dict[int, list[dict]] = {}
+    progress: dict[int, dict] = {}
     if gkeys:
         # Every member of the user's group, whatever the active filters are.
         member_rows = await _fetch(
@@ -900,6 +901,24 @@ async def _build_decks(conn, user_id: int, rows: list[dict]) -> list[dict]:
         )
         for m in member_rows:
             members.setdefault(m["gkey"], []).append(m)
+        progress_rows = await _fetch(
+            conn,
+            """
+            SELECT pg.canonical_game_id AS gkey, pg.id AS platform_game_id,
+                   a.id AS achievement_id, a.name,
+                   COALESCE(ua.unlocked, FALSE) AS unlocked
+            FROM user_games ug
+            JOIN platform_games pg ON pg.id = ug.platform_game_id
+            JOIN linked_accounts la ON la.id = ug.linked_account_id
+            JOIN achievements a ON a.platform_game_id = pg.id
+            LEFT JOIN user_achievements ua
+                   ON ua.achievement_id = a.id AND ua.linked_account_id = ug.linked_account_id
+            WHERE la.user_id = %s AND ug.total_achievements > 0
+              AND pg.canonical_game_id = ANY(%s)
+            """,
+            user_id, gkeys,
+        )
+        progress = grouping.merge_progress([dict(r) for r in progress_rows])
     out = []
     for r in rows:
         ms = members.get(r["gkey"], [])
@@ -909,7 +928,7 @@ async def _build_decks(conn, user_id: int, rows: list[dict]) -> list[dict]:
                 "playtime_minutes": r["g_play"],
                 # A member without its own cover inherits the first one found.
                 "cover_url": next((m["sgdb_cover_url"] for m in ms if m["sgdb_cover_url"]), None),
-                "progress": None,
+                "progress": progress.get(r["gkey"]),
                 "members": [_clean_row(m) for m in ms],
             }
         out.append(_clean_row(r, deck))
