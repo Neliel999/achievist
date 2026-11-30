@@ -33,6 +33,7 @@ from app.routers import (
     img as img_routes,
     leaderboard as leaderboard_routes,
     ops as ops_routes,
+    series as series_routes,
     setup as setup_routes,
     statistics as statistics_routes,
     summary as summary_routes,
@@ -115,6 +116,7 @@ app.include_router(users_routes.router)
 app.include_router(leaderboard_routes.router)
 app.include_router(summary_routes.router)
 app.include_router(games_routes.router)
+app.include_router(series_routes.router)
 app.include_router(statistics_routes.router)
 app.include_router(admin_routes.router)
 app.include_router(ops_routes.router)

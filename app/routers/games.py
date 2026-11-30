@@ -38,6 +38,7 @@ from app.db.games import (
     owned_platform_game_ids,
     platform_game_exists,
 )
+from app.db.series import get_game_series
 from app.deps import require_admin, require_user
 from app.guide_links import _maybe_schedule_guide_refresh, _refresh_guide_links
 
@@ -211,11 +212,13 @@ async def game_detail(platform_game_id: int, user: dict = Depends(require_user))
             raise HTTPException(status_code=404, detail="Game not found")
         rarity_summary = await get_game_rarity_summary(conn, platform_game_id, row["linked_account_id"])
         points_total = await get_game_points_total(conn, platform_game_id, row["linked_account_id"])
+        series_rows = await get_game_series(conn, platform_game_id)
     if not row:
         raise HTTPException(status_code=404, detail="Game not found")
     result = dict(row)
     result["rarity_summary"] = [dict(r) for r in rarity_summary]
     result["total_points"] = points_total
+    result["series"] = series_rows
     return result
 
 

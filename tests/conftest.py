@@ -40,6 +40,8 @@ _APP_TABLES = [
     "user_achievements",
     "achievements",
     "user_games",
+    "game_series",
+    "series",
     "platform_games",
     "games",
     "igdb_games",
