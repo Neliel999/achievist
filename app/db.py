@@ -935,6 +935,21 @@ async def ungroup_games(conn, ids: list[int]) -> None:
     await delete_orphan_games(conn)
 
 
+async def set_igdb_aliases(conn, igdb_id: int, names: list[str]) -> None:
+    """Replace the cached IGDB alternative names of one game and stamp it fetched."""
+    await conn.execute("DELETE FROM igdb_game_aliases WHERE igdb_id = %s", (igdb_id,))
+    if names:
+        async with conn.cursor() as cur:
+            await cur.executemany(
+                "INSERT INTO igdb_game_aliases (igdb_id, name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                [(igdb_id, n) for n in names],
+            )
+    await conn.execute(
+        "UPDATE igdb_games SET aliases_fetched_at = now() WHERE id = %s",
+        (igdb_id,),
+    )
+
+
 async def set_sgdb_cover(conn, platform_game_id: int, cover_url: str) -> None:
     await conn.execute(
         "UPDATE platform_games SET sgdb_cover_url = %s WHERE id = %s",

@@ -96,6 +96,39 @@ async def _enrich_igdb(retry_failed: bool = False) -> None:
     await asyncio.gather(*[_lookup(row) for row in rows])
 
 
+async def _enrich_igdb_aliases() -> None:
+    """Cache IGDB alternative names for matched games (feeds grouping suggestions)."""
+    if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
+        return
+    from app.igdb import fetch_aliases
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        rows = await _fetch(
+            conn,
+            """
+            SELECT id FROM igdb_games
+            WHERE aliases_fetched_at IS NULL
+              AND id IN (SELECT igdb_id FROM platform_games WHERE igdb_id > 0)
+            """,
+        )
+    log.info("IGDB alias enrichment: %d games to look up", len(rows))
+    sem = asyncio.Semaphore(5)
+
+    async def _lookup(row):
+        async with sem:
+            try:
+                names = await fetch_aliases(row["id"])
+                async with pool.connection() as conn:
+                    await db.set_igdb_aliases(conn, row["id"], names)
+                    await conn.commit()
+                await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
+            except Exception:
+                # Left unstamped, so the next run looks again.
+                log.exception("IGDB alias lookup failed for %s", row["id"])
+
+    await asyncio.gather(*[_lookup(row) for row in rows])
+
+
 async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
     """Fetch SteamGridDB landscape cover art for games that don't have it yet."""
     if not config.SGDB_API_KEY:
@@ -392,6 +425,7 @@ async def run_sync(account_id: int | None = None, user_id: int | None = None) ->
         _sync_progress["running"] = False
         asyncio.create_task(_enrich_hltb())
         asyncio.create_task(_enrich_igdb())
+        asyncio.create_task(_enrich_igdb_aliases())
         asyncio.create_task(_enrich_sgdb())
         asyncio.create_task(_enrich_exophase_360_icons())
 
@@ -443,6 +477,7 @@ async def lifespan(app: FastAPI):
     asyncio.create_task(run_sync())
     asyncio.create_task(_enrich_hltb())
     asyncio.create_task(_enrich_igdb())
+    asyncio.create_task(_enrich_igdb_aliases())
     asyncio.create_task(_enrich_sgdb())
 
     await _purge_expired_sessions()

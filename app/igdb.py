@@ -76,3 +76,24 @@ async def search_cover(name: str, platform: str = "") -> tuple[int, str] | None:
             cover = r["cover"]["url"].replace("//", "https://").replace("t_thumb", "t_cover_big_2x")
             return r["id"], cover
     return None
+
+
+async def fetch_aliases(igdb_id: int) -> list[str]:
+    """Alternative names of one IGDB game.
+
+    Raises on an IGDB error so the caller can leave the game unstamped and
+    try again later, instead of caching "no aliases" for a failed call.
+    """
+    token = await _get_token()
+    if not token:
+        return []
+    headers = {
+        "Client-ID": config.IGDB_CLIENT_ID,
+        "Authorization": f"Bearer {token}",
+    }
+    body = f"fields name; where game = {int(igdb_id)}; limit 100;"
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.post(f"{_BASE}/alternative_names", headers=headers, content=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"IGDB alternative_names lookup for {igdb_id} failed: {resp.status_code} {resp.text}")
+    return [r["name"] for r in resp.json() if r.get("name")]
