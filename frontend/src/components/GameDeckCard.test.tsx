@@ -64,7 +64,7 @@ describe("GameCard on a deck front", () => {
 });
 
 describe("GameDeckCard", () => {
-  it("expands through the chip without opening the front card", () => {
+  it("expands when the front card is clicked, without opening a member", () => {
     const onExpand = vi.fn();
     const onOpen = vi.fn();
     render(
@@ -77,10 +77,27 @@ describe("GameDeckCard", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand Hades Deluxe Edition" }));
+    fireEvent.click(screen.getByRole("heading", { level: 3, name: "Hades Deluxe Edition" }));
     expect(onExpand).toHaveBeenCalledTimes(1);
     expect(onOpen).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /Collapse/ })).not.toBeInTheDocument();
+  });
+
+  it("renders a stack of offset layers behind the collapsed front card", () => {
+    const { container } = render(
+      <GameDeckCard
+        game={{ ...gog, deck }}
+        expanded={false}
+        onExpand={vi.fn()}
+        onCollapse={vi.fn()}
+        onOpen={vi.fn()}
+      />,
+    );
+
+    // two members -> one layer, offset down-right like the reference stack
+    const layers = container.querySelectorAll("div[aria-hidden]");
+    expect(layers).toHaveLength(1);
+    expect(layers[0]).toHaveStyle({ transform: "translate(6px, 6px)" });
   });
 
   it("fans out one clickable card per platform under the front card when expanded", () => {
