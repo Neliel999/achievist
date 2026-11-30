@@ -5,6 +5,7 @@ import { api } from "../api";
 import type { Game, Summary } from "../types";
 import { GameCard } from "../components/GameCard";
 import { GameRow } from "../components/GameRow";
+import { GameDeckCard } from "../components/GameDeckCard";
 import { GameCardSkeleton, GameRowSkeleton } from "../components/Skeleton";
 import { platformLabel, psnConsoleLabel } from "../lib/platforms";
 
@@ -62,6 +63,9 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   const completion = searchParams.get("completion") || "";
   const search = searchParams.get("search") || "";
   const searchDebounced = useDebounce(search, 300);
+  // The deck whose per-platform cards are fanned out, from ?deck=<canonical id>.
+  const deckParam = searchParams.get("deck");
+  const expandedDeck = deckParam ? Number(deckParam) : null;
 
   function updateParam(key: string, value: string) {
     setSearchParams(
@@ -307,14 +311,36 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
         </div>
       ) : view === "grid" ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {games.map((g) => (
-            <GameCard
-              key={g.platform_game_id}
-              game={g}
-              showRemaining={sort === "fastest"}
-              onClick={() => openGame(g.platform_game_id)}
-            />
-          ))}
+          {games.map((g) => {
+            const isExpanded = g.deck !== null && g.canonical_game_id === expandedDeck;
+            const card =
+              g.deck !== null ? (
+                <GameDeckCard
+                  game={{ ...g, deck: g.deck }}
+                  expanded={isExpanded}
+                  showRemaining={sort === "fastest"}
+                  onExpand={() => updateParam("deck", String(g.canonical_game_id))}
+                  onCollapse={() => updateParam("deck", "")}
+                  onOpen={openGame}
+                />
+              ) : (
+                <GameCard
+                  game={g}
+                  showRemaining={sort === "fastest"}
+                  onClick={() => openGame(g.platform_game_id)}
+                />
+              );
+            const key = g.deck ? `deck-${g.canonical_game_id}` : String(g.platform_game_id);
+            // While a deck is expanded only that game is shown; the others keep
+            // their grid slots so the expanded deck stays exactly where it was.
+            return expandedDeck !== null && !isExpanded ? (
+              <div key={key} className="invisible">
+                {card}
+              </div>
+            ) : (
+              <div key={key}>{card}</div>
+            );
+          })}
         </div>
       ) : (
         <div className="flex flex-col gap-1.5">

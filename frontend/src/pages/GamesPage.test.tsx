@@ -1,0 +1,92 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Game } from "../types";
+
+vi.mock("../api", () => ({
+  api: {
+    accounts: vi.fn(),
+    games: vi.fn(),
+    psnConsoles: vi.fn(),
+  },
+}));
+
+// imported after the mock so GamesPage picks up the stub
+const { api } = await import("../api");
+const { GamesPage } = await import("./GamesPage");
+
+const gog: Game = {
+  platform_game_id: 2,
+  platform: "gog",
+  platform_app_id: "200",
+  name: "Hades Deluxe Edition",
+  icon_url: null,
+  store_id: null,
+  psn_console: null,
+  sgdb_cover_url: null,
+  guide_url: null,
+  igdb_cover_url: null,
+  playtime_minutes: 5,
+  earned_achievements: 8,
+  total_achievements: 10,
+  completion_pct: 80,
+  last_played_at: null,
+  hltb_remaining: null,
+  canonical_game_id: 1,
+  canonical_name: "Hades Deluxe Edition",
+  deck: null,
+};
+const steam: Game = { ...gog, platform_game_id: 1, platform: "steam", platform_app_id: "100", name: "Hades" };
+const deckGame: Game = {
+  ...gog,
+  deck: { playtime_minutes: 15, cover_url: null, progress: { earned: 1, total: 2, pct: 50 }, members: [gog, steam] },
+};
+const lone: Game = { ...gog, platform_game_id: 3, platform: "steam", name: "Long Game", canonical_game_id: null, canonical_name: null };
+
+// The page keeps the expanded deck in the URL; read it back out here.
+let currentSearch = "";
+function SearchProbe() {
+  currentSearch = useLocation().search;
+  return null;
+}
+
+function setup() {
+  vi.mocked(api.accounts).mockResolvedValue([{ id: 1, platform: "steam" }] as never);
+  vi.mocked(api.games).mockResolvedValue({ total: 2, page: 1, page_size: 24, games: [deckGame, lone] });
+  return render(
+    <MemoryRouter>
+      <SearchProbe />
+      <GamesPage summary={null} />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => vi.clearAllMocks());
+
+describe("GamesPage decks", () => {
+  it("expands a deck in place and collapses it again", async () => {
+    setup();
+    const expand = await screen.findByRole("button", { name: "Expand Hades Deluxe Edition" });
+
+    fireEvent.click(expand);
+    await waitFor(() => expect(currentSearch).toBe("?deck=1"));
+    expect(screen.getByRole("button", { name: "Collapse Hades Deluxe Edition" })).toBeInTheDocument();
+    // one card per platform, under the front card that stays where it was
+    expect(screen.getByRole("heading", { level: 3, name: "Hades" })).toBeInTheDocument();
+    // (the front card and the GOG entry share the canonical name)
+    expect(screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })).toHaveLength(2);
+    // the other game keeps its slot but is hidden while only that game is shown
+    expect(screen.getByRole("heading", { level: 3, name: "Long Game" }).closest("div.invisible")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Hades Deluxe Edition" }));
+    await waitFor(() => expect(currentSearch).toBe(""));
+    expect(screen.queryByRole("button", { name: /Collapse/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 3, name: "Hades" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Long Game" }).closest("div.invisible")).toBeNull();
+  });
+
+  it("renders ungrouped games as plain cards", async () => {
+    setup();
+    expect(await screen.findAllByRole("button", { name: /Expand / })).toHaveLength(1);
+  });
+});

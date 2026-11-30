@@ -1,6 +1,7 @@
-import { Trophy, Clock, Calendar, Hourglass } from "lucide-react";
-import type { Game } from "../types";
+import { Trophy, Clock, Calendar, Hourglass, CheckCircle2 } from "lucide-react";
+import type { Game, GameDeck } from "../types";
 import { fmtPlaytime, fmtDate, fmtHours } from "../lib/format";
+import { platformLabel } from "../lib/platforms";
 import { PlatformBadge } from "./PlatformBadge";
 
 // Only sgdb_cover_url is genuine landscape art (SGDB's 460x215/920x430 grids,
@@ -19,6 +20,8 @@ export function GameCard({
   game,
   onClick,
   showRemaining,
+  deck,
+  selected,
 }: {
   game: Game;
   onClick?: () => void;
@@ -26,11 +29,16 @@ export function GameCard({
   // the list is ordered by, so the ordering is legible instead of looking
   // arbitrary — it's noise on every other sort.
   showRemaining?: boolean;
+  // The aggregate front card of a deck: summed playtime, the merged progress
+  // bar and a per-platform strip stand in for this entry's own numbers.
+  deck?: GameDeck;
+  // Multi-select (grouping) state: highlighted, nothing else changes here.
+  selected?: boolean;
 }) {
   const wide = landscapeArt(game);
   const fallback = !wide ? fallbackArt(game) : null;
-  const pct = Math.round(game.completion_pct ?? 0);
-  const playtime = fmtPlaytime(game.playtime_minutes);
+  const pct = Math.round(deck?.progress?.pct ?? game.completion_pct ?? 0);
+  const playtime = fmtPlaytime(deck?.playtime_minutes ?? game.playtime_minutes);
   const played = fmtDate(game.last_played_at);
   const remaining = showRemaining ? fmtHours(game.hltb_remaining) : null;
   const tag =
@@ -41,8 +49,9 @@ export function GameCard({
   return (
     <button
       onClick={onClick}
-      className="group relative flex h-32 w-full overflow-hidden rounded-card border border-line bg-ink-850 text-left transition hover:border-ink-600"
+      className={`group relative flex h-32 w-full overflow-hidden rounded-card border border-line bg-ink-850 text-left transition hover:border-ink-600${selected ? " ring-2 ring-accent" : ""}`}
     >
+      {selected && <CheckCircle2 size={20} className="absolute left-2 top-2 z-20 text-accent" />}
       {wide ? (
         <>
           {/* full-bleed cover art, sharp — a left-side gradient (in the app's
@@ -97,10 +106,12 @@ export function GameCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted">
-          <span className="inline-flex items-center gap-1">
-            <Trophy size={12} className="text-faint" />
-            {game.earned_achievements} / {game.total_achievements}
-          </span>
+          {!deck && (
+            <span className="inline-flex items-center gap-1">
+              <Trophy size={12} className="text-faint" />
+              {game.earned_achievements} / {game.total_achievements}
+            </span>
+          )}
           {playtime && (
             <span className="inline-flex items-center gap-1">
               <Clock size={12} className="text-faint" />
@@ -123,7 +134,14 @@ export function GameCard({
 
         {/* progress */}
         <div className="flex items-center gap-2">
-          <div className="h-1.5 max-w-56 flex-1 overflow-hidden rounded-full bg-ink-900/80">
+          <div
+            role="progressbar"
+            aria-label="Progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+            className="h-1.5 max-w-56 flex-1 overflow-hidden rounded-full bg-ink-900/80"
+          >
             <div
               className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
               style={{ width: `${pct}%` }}
@@ -133,7 +151,22 @@ export function GameCard({
         </div>
 
         <div>
-          <PlatformBadge platform={game.platform} console={game.psn_console} />
+          {deck ? (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-muted">
+              {deck.members.map((m) => (
+                <span
+                  key={m.platform_game_id}
+                  aria-label={`${platformLabel(m.platform)} ${Math.round(m.completion_pct)}%`}
+                  className="inline-flex items-center gap-1"
+                >
+                  <PlatformBadge platform={m.platform} console={m.psn_console} />
+                  {Math.round(m.completion_pct)}%
+                </span>
+              ))}
+            </div>
+          ) : (
+            <PlatformBadge platform={game.platform} console={game.psn_console} />
+          )}
         </div>
       </div>
     </button>

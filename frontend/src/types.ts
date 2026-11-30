@@ -155,6 +155,12 @@ export interface Game {
   // Estimated hours left to reach 100% (HLTB completionist time scaled by the
   // fraction still unearned). Null when the game has no completionist figure.
   hltb_remaining: number | null;
+  // The canonical game this entry is grouped under, when the same game is
+  // owned on several platforms (null = on its own).
+  canonical_game_id: number | null;
+  canonical_name: string | null;
+  // Aggregate view of the whole group; null unless the group has 2+ entries.
+  deck: GameDeck | null;
 }
 
 export interface GameDetail extends Game {
@@ -167,6 +173,25 @@ export interface GameDetail extends Game {
   // is the COALESCE of this with the IGDB cover; the detail-page backdrop
   // prefers the explicit portrait over the SGDB cover.
   portrait_cover_url: string | null;
+}
+
+export interface GameDeck {
+  // Summed over every member entry.
+  playtime_minutes: number;
+  // The first member cover, used for members that have none of their own.
+  cover_url: string | null;
+  // Achievements matched across platforms by name; null when there are none.
+  progress: { earned: number; total: number; pct: number } | null;
+  members: Game[];
+}
+
+// A cluster of the user's entries that look like the same game, to group or dismiss.
+export interface GroupingSuggestion {
+  games: Pick<Game, "platform_game_id" | "platform" | "psn_console" | "name" | "completion_pct">[];
+}
+
+export interface GroupingSuggestionsResponse {
+  suggestions: GroupingSuggestion[];
 }
 
 export interface SgdbSearchResult {
