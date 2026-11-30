@@ -154,6 +154,13 @@ CREATE TABLE IF NOT EXISTS game_group_dismissed (
     pg_b                INT NOT NULL REFERENCES platform_games(id) ON DELETE CASCADE,
     PRIMARY KEY (user_id, pg_a, pg_b)
 );
+-- IGDB alternative names per game, used only by grouping suggestions.
+ALTER TABLE igdb_games ADD COLUMN IF NOT EXISTS aliases_fetched_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS igdb_game_aliases (
+    igdb_id             BIGINT NOT NULL REFERENCES igdb_games(id) ON DELETE CASCADE,
+    name                TEXT NOT NULL,
+    UNIQUE (igdb_id, name)
+);
 
 CREATE TABLE IF NOT EXISTS achievements (
     id                  SERIAL PRIMARY KEY,

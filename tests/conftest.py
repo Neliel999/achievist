@@ -35,6 +35,7 @@ TEST_DATABASE_URL = os.getenv(
 # Truncate order: children before parents, to satisfy FK constraints.
 _APP_TABLES = [
     "game_group_dismissed",
+    "igdb_game_aliases",
     "sync_runs",
     "user_achievements",
     "achievements",

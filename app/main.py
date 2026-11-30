@@ -1153,6 +1153,63 @@ async def ungroup_games_endpoint(ids: list[int] = Query(...), _user: dict = Depe
     return {"ungrouped": len(ids)}
 
 
+@app.get("/api/games/grouping-suggestions")
+async def grouping_suggestions(user: dict = Depends(require_user)):
+    """Clusters of the user's platform entries that look like the same game."""
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        rows = await _fetch(
+            conn,
+            """
+            SELECT pg.id AS platform_game_id, pg.platform, pg.psn_console, pg.name,
+                   MAX(ug.completion_pct) AS completion_pct, pg.canonical_game_id,
+                   CASE WHEN pg.igdb_id > 0 THEN pg.igdb_id END AS igdb_id,
+                   COALESCE((
+                       SELECT array_agg(a.name) FROM igdb_game_aliases a WHERE a.igdb_id = pg.igdb_id
+                   ), '{}') AS aliases
+            FROM user_games ug
+            JOIN platform_games pg ON pg.id = ug.platform_game_id
+            JOIN linked_accounts la ON la.id = ug.linked_account_id
+            WHERE la.user_id = %s AND ug.total_achievements > 0
+            GROUP BY pg.id
+            """,
+            user["id"],
+        )
+        dismissed = await _fetch(
+            conn,
+            "SELECT pg_a, pg_b FROM game_group_dismissed WHERE user_id = %s",
+            user["id"],
+        )
+    by_id = {r["platform_game_id"]: r for r in rows}
+    clusters = grouping.build_suggestions(
+        [dict(r) for r in rows],
+        {(d["pg_a"], d["pg_b"]) for d in dismissed},
+    )
+    return {"suggestions": [{"games": [by_id[i] for i in cluster]} for cluster in clusters]}
+
+
+@app.post("/api/games/grouping-suggestions/dismiss")
+async def dismiss_grouping_suggestion(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
+    """Remember, for this user, that these entries are not the same game."""
+    ids = sorted(set(ids))
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        if await db.owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
+            raise HTTPException(status_code=404, detail="game not found")
+        pairs = [(a, b) for i, a in enumerate(ids) for b in ids[i + 1:]]
+        if pairs:
+            async with conn.cursor() as cur:
+                await cur.executemany(
+                    """
+                    INSERT INTO game_group_dismissed (user_id, pg_a, pg_b)
+                    VALUES (%s, %s, %s) ON CONFLICT DO NOTHING
+                    """,
+                    [(_user["id"], a, b) for a, b in pairs],
+                )
+        await conn.commit()
+    return {"dismissed": len(pairs)}
+
+
 @app.get("/api/games/{platform_game_id}")
 async def game_detail(platform_game_id: int, user: dict = Depends(require_user)):
     pool = await db.get_pool()
