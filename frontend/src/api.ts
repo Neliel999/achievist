@@ -17,6 +17,8 @@ import type {
   SharedGamesResponse,
   RecentUnlocksResponse,
   SgdbSearchResponse,
+  SeriesDetail,
+  SeriesSummary,
   Summary,
   SyncProgress,
   User,
@@ -220,4 +222,21 @@ export const api = {
     });
     return get<AchievementSearchResponse>(`/api/achievements/search?${params.toString()}`);
   },
+
+  seriesList: () => get<SeriesSummary[]>("/api/series"),
+  seriesDetail: (slug: string) => get<SeriesDetail>(`/api/series/${encodeURIComponent(slug)}`),
+  createSeries: (body: { name: string; slug?: string; description?: string | null; icon_url?: string | null }) =>
+    send<SeriesSummary>("/api/series", "POST", body),
+  updateSeries: (
+    id: number,
+    body: Partial<{ name: string; slug: string; description: string | null; icon_url: string | null }>,
+  ) => send<SeriesSummary>(`/api/series/${id}`, "PATCH", body),
+  addSeriesGame: (id: number, body: { game_id: number; order_index?: number; entry_type?: string }) =>
+    send<{ series_id: number; game_id: number; order_index: number; entry_type: string }>(
+      `/api/series/${id}/games`,
+      "POST",
+      body,
+    ),
+  removeSeriesGame: (id: number, gameId: number) =>
+    send<void>(`/api/series/${id}/games/${gameId}`, "DELETE"),
 };

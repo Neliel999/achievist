@@ -167,6 +167,8 @@ export interface GameDetail extends Game {
   // is the COALESCE of this with the IGDB cover; the detail-page backdrop
   // prefers the explicit portrait over the SGDB cover.
   portrait_cover_url: string | null;
+  // Series this game belongs to (matched by platform-game row or shared IGDB id)
+  series: { id: number; name: string; slug: string }[];
 }
 
 export interface SgdbSearchResult {
@@ -347,4 +349,40 @@ export interface SyncProgress {
     string,
     { status: string; games_seen: number; achievements_synced: number; error: string | null }
   >;
+}
+
+export interface SeriesSummary {
+  id: number;
+  name: string;
+  slug: string;
+  description: string | null;
+  icon_url: string | null;
+  game_count: number;
+  completed_count: number;
+  total_earned: number;
+  total_possible: number;
+  completion_pct: number;
+}
+
+// One logical game inside a series: member platform rows sharing an IGDB id
+// are merged server-side, so `platforms` can hold several entries.
+export interface SeriesGame {
+  game_key: number;
+  platform_game_id: number;
+  name: string;
+  icon_url: string | null;
+  sgdb_cover_url: string | null;
+  igdb_cover_url: string | null;
+  platforms: string[];
+  order_index: number;
+  entry_type: string;
+  earned_achievements: number;
+  total_achievements: number;
+  completion_pct: number;
+  playtime_minutes: number | null;
+  last_played_at: string | null;
+}
+
+export interface SeriesDetail extends SeriesSummary {
+  games: SeriesGame[];
 }

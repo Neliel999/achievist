@@ -19,6 +19,8 @@ import { LeaderboardPage } from "./pages/LeaderboardPage";
 import { MaintenancePage } from "./pages/MaintenancePage";
 import { GameDetailPage } from "./pages/GameDetailPage";
 import { GameComparePage } from "./pages/GameComparePage";
+import { SeriesPage } from "./pages/SeriesPage";
+import { SeriesDetailPage } from "./pages/SeriesDetailPage";
 
 // Statistics pulls in recharts (~340 kB); load it only when the tab is opened.
 const StatisticsPage = lazy(() =>
@@ -222,6 +224,7 @@ export default function App() {
         <main id="main" tabIndex={-1} className="mt-6">
           <Routes>
             <Route path="/games/:id" element={<GameDetailPage />} />
+            <Route path="/series/:slug" element={<SeriesDetailPage />} />
             <Route path="/leaderboard/games/:id" element={<GameComparePage />} />
             <Route
               path="*"
@@ -229,6 +232,7 @@ export default function App() {
                 <>
                   {tab === "home" && <HomePage />}
                   {tab === "games" && <GamesPage summary={summary} />}
+                  {tab === "series" && <SeriesPage />}
                   {tab === "achievements" && <AchievementsPage />}
                   {tab === "activity" && <ActivityPage />}
                   {tab === "accounts" && <AccountsPage />}
