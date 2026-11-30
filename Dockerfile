@@ -17,7 +17,7 @@ WORKDIR /app
 # zlib1g is named explicitly so the layer upgrades the base image's vulnerable
 # build to the fixed trixie-security version (issue #24); libpq5 arrives with
 # postgresql-client and likewise resolves to the fixed 17.12-0+deb13u1.
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client zlib1g \
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client zlib1g fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # pip is not a lockfile dep (pip-tools marks it unsafe for hashed files); pin it

@@ -7,12 +7,12 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, backup, config, db, hltb as hltb_names, milestones as milestones_def, ratelimit
+from app import auth, backup, config, db, hltb as hltb_names, milestones as milestones_def, ratelimit, recap
 from app.db import _fetch, _fetchrow
 from app.platforms import PLATFORMS
 from app.platforms import trueachievements
@@ -1388,6 +1388,35 @@ async def statistics(user: dict = Depends(require_user)):
         log.exception("statistics endpoint failed")
         raise
 
+
+
+@app.get("/api/recap/{year}")
+async def get_recap(year: int = Path(ge=recap.MIN_YEAR), user: dict = Depends(require_user)):
+    """The user's year-in-review stats, served from the recaps cache when present."""
+    recap.validate_year(year)
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        return await recap.get_or_compute(conn, user["id"], year, refresh=False)
+
+@app.post("/api/recap/{year}/refresh")
+async def refresh_recap(year: int = Path(ge=recap.MIN_YEAR), user: dict = Depends(require_user)):
+    """Recompute the recap now (e.g. after a sync) and refresh the cache."""
+    recap.validate_year(year)
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        return await recap.get_or_compute(conn, user["id"], year, refresh=True)
+
+@app.get("/api/recap/{year}/share.png")
+async def recap_share_png(year: int = Path(ge=recap.MIN_YEAR), user: dict = Depends(require_user)):
+    """The closing summary card rendered server-side as a 1080x1920 PNG."""
+    recap.validate_year(year)
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        payload = await recap.get_or_compute(conn, user["id"], year, refresh=False)
+    goty = payload.get("game_of_the_year")
+    cover = await recap.fetch_cover_bytes(goty["cover_url"]) if goty else None
+    png = recap.render_share_card(payload, user, cover)
+    return Response(content=png, media_type="image/png")
 
 _ACHIEVEMENT_TIERS = dict(milestones_def.ACHIEVEMENT_MILESTONES)
 _MASTERED_TIERS = dict(milestones_def.MASTERED_MILESTONES)
