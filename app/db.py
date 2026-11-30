@@ -479,6 +479,28 @@ async def _fetch(conn, query: str, *args):
         await cur.execute(query, args)
         return await cur.fetchall()
 
+async def get_cached_recap(conn, user_id: int, year: int) -> dict | None:
+    """The stored recap payload for (user, year), or None when never computed."""
+    return await _fetchrow(
+        conn,
+        "SELECT payload, computed_at FROM recaps WHERE user_id = %s AND year = %s",
+        user_id, year,
+    )
+
+async def upsert_recap(conn, user_id: int, year: int, payload: dict):
+    """Store the recap payload; returns the row's computed_at timestamp."""
+    row = await _fetchrow(
+        conn,
+        """
+        INSERT INTO recaps (user_id, year, payload) VALUES (%s, %s, %s)
+        ON CONFLICT (user_id, year)
+        DO UPDATE SET payload = EXCLUDED.payload, computed_at = now()
+        RETURNING computed_at
+        """,
+        user_id, year, Jsonb(payload),
+    )
+    return row["computed_at"]
+
 
 async def upsert_linked_account(conn, user_id: int, platform: str, external_id: str) -> int:
     row = await _fetchrow(

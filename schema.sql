@@ -196,3 +196,14 @@ CREATE TABLE IF NOT EXISTS profile (
     CHECK (id = 1)
 );
 INSERT INTO profile (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Per-(user, year) cache of the computed recap payload (GET /api/recap/{year}
+-- serves this; POST /api/recap/{year}/refresh recomputes and upserts it).
+CREATE TABLE IF NOT EXISTS recaps (
+    id          SERIAL PRIMARY KEY,
+    user_id     INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    year        INT NOT NULL,
+    payload     JSONB NOT NULL,
+    computed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (user_id, year)
+);

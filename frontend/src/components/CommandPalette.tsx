@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Gamepad2, Search, Trophy, X } from "lucide-react";
+import { Gamepad2, Search, Sparkles, Trophy, X } from "lucide-react";
 import { api } from "../api";
 import { platformLabel } from "../lib/platforms";
 import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
@@ -32,7 +32,8 @@ export type Result =
       platform: string;
       icon: string | null;
       rarity: number | null;
-    };
+    }
+  | { kind: "page"; id: string; name: string; href: string };
 
 export function toResults(games: Game[], achievements: AchievementSearchResult[]): Result[] {
   return [
@@ -65,6 +66,7 @@ export function toResults(games: Game[], achievements: AchievementSearchResult[]
 
 /** Where selecting a result takes you. Achievements live on their game's page. */
 export function hrefFor(r: Result): string {
+  if (r.kind === "page") return r.href;
   return r.kind === "game" ? `/games/${r.id}` : `/games/${r.gameId}`;
 }
 
@@ -137,7 +139,17 @@ export function CommandPalette() {
         api.searchAchievements({ q: term, page_size: PER_KIND, sort: "rarity" }).catch(() => null),
       ]);
       if (mine !== seq.current) return;
-      setResults(toResults(games?.games ?? [], achievements?.achievements ?? []));
+      const pageResults: Result[] = /^(recap|wrapped)/i.test(term)
+        ? [
+            {
+              kind: "page",
+              id: "recap",
+              name: `Year recap ${new Date().getFullYear()}`,
+              href: `/recap/${new Date().getFullYear()}`,
+            },
+          ]
+        : [];
+      setResults([...pageResults, ...toResults(games?.games ?? [], achievements?.achievements ?? [])]);
       setActive(0);
       setLoading(false);
     }, DEBOUNCE_MS);
@@ -239,7 +251,11 @@ export function CommandPalette() {
                           i === active ? "bg-ink-700" : "hover:bg-ink-800"
                         }`}
                       >
-                        {r.icon ? (
+                        {r.kind === "page" ? (
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-ink-800 text-accent">
+                            <Sparkles size={14} />
+                          </div>
+                        ) : r.icon ? (
                           <img src={r.icon} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                         ) : (
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-ink-800 text-faint">
@@ -249,13 +265,15 @@ export function CommandPalette() {
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-sm font-medium text-slate-100">{r.name}</div>
                           <div className="truncate text-xs text-muted">
-                            {r.kind === "game"
-                              ? `Game · ${platformLabel(r.platform)}`
-                              : `${r.gameName} · ${platformLabel(r.platform)}`}
+                            {r.kind === "page"
+                              ? "Year recap"
+                              : r.kind === "game"
+                                ? `Game · ${platformLabel(r.platform)}`
+                                : `${r.gameName} · ${platformLabel(r.platform)}`}
                           </div>
                         </div>
                         <div className="shrink-0 text-xs font-semibold tabular-nums">
-                          {r.kind === "game" ? (
+                          {r.kind === "page" ? null : r.kind === "game" ? (
                             <span className="text-muted">{Math.round(r.pct)}%</span>
                           ) : r.rarity !== null ? (
                             <span className={RARITY_TIER_CLASS[rarityTier(r.rarity)]}>{r.rarity}%</span>

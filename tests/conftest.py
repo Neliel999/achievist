@@ -34,7 +34,7 @@ TEST_DATABASE_URL = os.getenv(
 
 # Truncate order: children before parents, to satisfy FK constraints.
 _APP_TABLES = [
-    "sync_runs",
+    "recaps",  # references users; truncated with everything else per test
     "user_achievements",
     "achievements",
     "user_games",

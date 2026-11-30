@@ -70,3 +70,39 @@ textarea:focus-visible,
   font-size: 0.875rem;
   font-weight: 600;
 }
+
+/*
+ * Year recap story (/recap/:year). Card transitions are pure CSS so they stay
+ * cheap on phones; prefers-reduced-motion turns them off entirely.
+ */
+/* The card content sits above the tap zones; let side taps fall through to
+   them while links/buttons on the card stay clickable. */
+.recap-card {
+  pointer-events: none;
+  animation: recap-card-in 320ms ease-out both;
+}
+.recap-card a,
+.recap-card button {
+  pointer-events: auto;
+}
+@keyframes recap-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.recap-progress-segment {
+  transition: background-color 200ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .recap-card {
+    animation: none;
+  }
+  .recap-progress-segment {
+    transition: none;
+  }
+}
