@@ -56,7 +56,7 @@ from app import auth, config, db
 
 config.DATABASE_URL = {url!r}
 
-TABLES = ["sync_runs", "user_achievements", "achievements", "user_games",
+TABLES = ["sync_runs", "recaps", "user_achievements", "achievements", "user_games",
           "platform_games", "igdb_games", "sessions", "linked_accounts", "users"]
 
 async def main():
@@ -85,6 +85,16 @@ async def main():
                 a = await db.upsert_achievement(conn, wip, "w%d" % i, "Objective %d" % i, "", None, 10, 3.5 + i)
                 await db.upsert_user_achievement(
                     conn, account, a, i < 2, now - timedelta(days=1) if i < 2 else None)
+            # A handful of unlocks spread across the current year so the
+            # year recap page (/recap/:year) has data to show.
+            from datetime import timezone as _tz
+            year = now.astimezone(_tz.utc).year
+            spread = await db.upsert_platform_game(conn, "steam", "3", "A Spread Game", None, 8)
+            await db.upsert_user_game(conn, account, spread, 300, 8, 8, now - timedelta(days=10))
+            for i in range(8):
+                a = await db.upsert_achievement(conn, spread, "s%d" % i, "Spread %d" % i, "", None, 5, 10.0 + i)
+                at = datetime(year, (i * 3) % 12 + 1, (i * 5) % 27 + 1, i % 24, tzinfo=_tz.utc)
+                await db.upsert_user_achievement(conn, account, a, True, at)
             await conn.commit()
     finally:
         await pool.close()
