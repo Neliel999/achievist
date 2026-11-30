@@ -1021,6 +1021,34 @@ async def achievements_search(
     }
 
 
+@app.post("/api/games/group")
+async def group_games_endpoint(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
+    """Link platform entries into one canonical game (one deck in the library)."""
+    ids = sorted(set(ids))
+    if len(ids) < 2:
+        raise HTTPException(status_code=400, detail="select at least two games")
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        if await db.owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
+            raise HTTPException(status_code=404, detail="game not found")
+        target = await db.group_games(conn, _user["id"], ids)
+        await conn.commit()
+    return {"canonical_game_id": target}
+
+
+@app.post("/api/games/ungroup")
+async def ungroup_games_endpoint(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
+    """Detach platform entries from their canonical game."""
+    ids = sorted(set(ids))
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        if await db.owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
+            raise HTTPException(status_code=404, detail="game not found")
+        await db.ungroup_games(conn, ids)
+        await conn.commit()
+    return {"ungrouped": len(ids)}
+
+
 @app.get("/api/games/{platform_game_id}")
 async def game_detail(platform_game_id: int, user: dict = Depends(require_user)):
     pool = await db.get_pool()

@@ -136,6 +136,25 @@ ALTER TABLE platform_games ADD COLUMN IF NOT EXISTS guide_url TEXT;
 -- Clear previously stored store_ids so the improved title-match check re-validates them
 UPDATE platform_games SET store_id = NULL WHERE platform = 'xbox' AND store_id IS NOT NULL;
 
+-- Canonical game: one row per game that exists on several platforms.
+-- platform_games.canonical_game_id links a platform entry to it (NULL =
+-- ungrouped). Only ever written by user actions (/api/games/group,
+-- /api/games/ungroup) — never by sync or enrichment.
+CREATE TABLE IF NOT EXISTS games (
+    id                  SERIAL PRIMARY KEY,
+    name                TEXT NOT NULL,
+    igdb_id             BIGINT REFERENCES igdb_games(id)
+);
+ALTER TABLE platform_games ADD COLUMN IF NOT EXISTS canonical_game_id INT REFERENCES games(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_platform_games_canonical ON platform_games(canonical_game_id);
+-- Per-user "these two are NOT the same game" answers to grouping suggestions.
+CREATE TABLE IF NOT EXISTS game_group_dismissed (
+    user_id             INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    pg_a                INT NOT NULL REFERENCES platform_games(id) ON DELETE CASCADE,
+    pg_b                INT NOT NULL REFERENCES platform_games(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, pg_a, pg_b)
+);
+
 CREATE TABLE IF NOT EXISTS achievements (
     id                  SERIAL PRIMARY KEY,
     platform_game_id    INT NOT NULL REFERENCES platform_games(id) ON DELETE CASCADE,
