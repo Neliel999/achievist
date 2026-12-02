@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SeriesDetail } from "../../types";
@@ -45,7 +45,7 @@ const detail: SeriesDetail = {
       // merged from the steam + psn rows server-side
       platforms: ["psn", "steam"],
       order_index: 0,
-      entry_type: "main",
+      entry_types: ["main", "remake"],
       earned_achievements: 10,
       total_achievements: 10,
       completion_pct: 100,
@@ -61,7 +61,7 @@ const detail: SeriesDetail = {
       igdb_cover_url: null,
       platforms: ["steam"],
       order_index: 1,
-      entry_type: "spin-off",
+      entry_types: ["spin-off"],
       earned_achievements: 5,
       total_achievements: 10,
       completion_pct: 50,
@@ -87,7 +87,7 @@ beforeEach(() => {
 });
 
 describe("SeriesDetailPage", () => {
-  it("renders the header aggregates and the ordered game rows", async () => {
+  it("renders the header aggregates and the ordered game rows with their tags", async () => {
     vi.mocked(api.seriesDetail).mockResolvedValue(detail);
     renderPage();
 
@@ -104,8 +104,20 @@ describe("SeriesDetailPage", () => {
     expect(screen.getByText("5/10")).toBeTruthy();
     expect(screen.getByText("100%")).toBeTruthy();
     expect(screen.getByText("50%")).toBeTruthy();
-    expect(screen.getByText("Spin-off")).toBeTruthy();
-    expect(screen.getByText("Main")).toBeTruthy();
+    // admin rows render every tag as a toggle button (2 rows -> 2 toggles per label)
+    expect(screen.getAllByTitle(/tag Main$/)).toHaveLength(2);
+    expect(screen.getAllByTitle(/tag Remake$/)).toHaveLength(2);
+  });
+
+  it("filters the game rows by entry type when a filter chip is clicked", async () => {
+    vi.mocked(api.seriesDetail).mockResolvedValue(detail);
+    renderPage();
+    await screen.findByText("Sagas");
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter by Remake" }));
+    await waitFor(() => {
+      expect(api.seriesDetail).toHaveBeenCalledWith("sagas", "remake");
+    });
   });
 
   it("shows admin controls to admins only", async () => {

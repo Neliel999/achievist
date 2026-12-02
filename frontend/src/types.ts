@@ -400,7 +400,7 @@ export interface SeriesGame {
   igdb_cover_url: string | null;
   platforms: string[];
   order_index: number;
-  entry_type: string;
+  entry_types: string[];
   earned_achievements: number;
   total_achievements: number;
   completion_pct: number;

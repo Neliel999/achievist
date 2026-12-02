@@ -3,7 +3,7 @@ import type { SeriesGame } from "../../types";
 import { fmtPlaytime, fmtDate } from "../../lib/format";
 import { PlatformBadge } from "../../components/PlatformBadge";
 
-const ENTRY_TYPE_LABELS: Record<string, string> = {
+export const ENTRY_TYPE_LABELS: Record<string, string> = {
   main: "Main",
   "spin-off": "Spin-off",
   remake: "Remake",
@@ -14,15 +14,19 @@ export function SeriesGameRow({
   game,
   onClick,
   onRemove,
+  onToggleTag,
 }: {
   game: SeriesGame;
   onClick?: () => void;
   onRemove?: () => void;
+  // admin: render every tag as a toggle button (a game can carry several)
+  onToggleTag?: (game: SeriesGame, tag: string) => void;
 }) {
   const art = game.sgdb_cover_url || game.igdb_cover_url || game.icon_url || null;
   const pct = Math.round(game.completion_pct ?? 0);
   const playtime = fmtPlaytime(game.playtime_minutes);
   const played = fmtDate(game.last_played_at);
+  const tags = onToggleTag ? Object.keys(ENTRY_TYPE_LABELS) : game.entry_types;
 
   return (
     <div className="flex w-full items-center gap-2 rounded-lg border border-line bg-ink-850 px-3 py-2 transition hover:border-ink-600 hover:bg-ink-800">
@@ -51,9 +55,6 @@ export function SeriesGameRow({
               </span>
             )}
             {played && <span className="hidden text-faint sm:inline">{played}</span>}
-            <span className="rounded-md border border-line bg-ink-900 px-1.5 py-px text-[10px] font-medium text-muted">
-              {ENTRY_TYPE_LABELS[game.entry_type] ?? game.entry_type}
-            </span>
           </div>
         </div>
 
@@ -74,6 +75,42 @@ export function SeriesGameRow({
           ))}
         </span>
       </button>
+
+      {/* tags sit outside the main button so admin toggle chips stay clickable */}
+      <span className="flex flex-shrink-0 flex-wrap items-center gap-1">
+        {tags.map((t) => {
+          const label = ENTRY_TYPE_LABELS[t] ?? t;
+          if (onToggleTag) {
+            const active = game.entry_types.includes(t);
+            return (
+              <button
+                key={t}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleTag(game, t);
+                }}
+                title={active ? `Remove tag ${label}` : `Add tag ${label}`}
+                aria-pressed={active}
+                className={`rounded-md border px-1.5 py-px text-[10px] font-medium transition ${
+                  active
+                    ? "border-accent/40 bg-accent/20 text-accent"
+                    : "border-line bg-ink-900 text-faint hover:text-muted"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          }
+          return (
+            <span
+              key={t}
+              className="rounded-md border border-accent/40 bg-accent/20 px-1.5 py-px text-[10px] font-medium text-accent"
+            >
+              {label}
+            </span>
+          );
+        })}
+      </span>
 
       {onRemove && (
         <button

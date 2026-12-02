@@ -2,8 +2,10 @@
 
 Membership is per platform_games row, but the read paths merge member rows
 that share a positive igdb_id into one logical game, so a title owned on
-several platforms counts once per series entry. All SQL lives here; the
-endpoints are in app/routers/series.py.
+several platforms counts once per series entry. A membership can carry
+several tags (game_series_tag), and membership writes cascade across every
+platform row of the logical game. All SQL lives here; the endpoints are in
+app/routers/series.py.
 """
 
 from app.db import _fetch, _fetchrow
@@ -19,7 +21,6 @@ WITH members AS (
     SELECT
         gs.series_id,
         gs.order_index,
-        gs.entry_type,
         pg.id            AS platform_game_id,
         pg.platform,
         pg.name,
@@ -54,7 +55,13 @@ merged AS (
         series_id,
         game_key,
         MIN(order_index) AS order_index,
-        (array_agg(entry_type ORDER BY order_index, platform_game_id))[1] AS entry_type,
+        -- tags union across every member row of the logical game
+        COALESCE((
+            SELECT array_agg(DISTINCT t.entry_type ORDER BY t.entry_type)
+            FROM game_series_tag t
+            JOIN members m2 ON m2.series_id = t.series_id AND m2.platform_game_id = t.game_id
+            WHERE m2.series_id = ranked.series_id AND m2.game_key = ranked.game_key
+        ), ARRAY[]::text[]) AS entry_types,
         SUM(COALESCE(earned_achievements, 0))                 AS earned,
         SUM(COALESCE(total_achievements, catalog_total))      AS total,
         SUM(playtime_minutes)                                 AS playtime_minutes,
@@ -63,6 +70,15 @@ merged AS (
     FROM ranked
     GROUP BY series_id, game_key
 )
+"""
+
+# All platform rows of one logical game: the given row plus any sharing its
+# positive igdb_id. Membership writes cascade across this set so the read-side
+# merge never sees a half-updated game.
+GAME_ID_SET_SQL = """
+    SELECT m.id FROM platform_games m
+    WHERE m.id = %s
+       OR (m.igdb_id > 0 AND m.igdb_id = (SELECT igdb_id FROM platform_games WHERE id = %s))
 """
 
 
@@ -136,7 +152,14 @@ async def series_aggregate(conn, user_id: int, series_id: int) -> dict:
     return series_agg(agg)
 
 
-async def series_game_rows(conn, user_id: int, series_id: int) -> list[dict]:
+async def series_game_rows(conn, user_id: int, series_id: int, entry_type: str | None = None) -> list[dict]:
+    """Ordered merged game rows of a series; entry_type scopes only the rows
+    (the header aggregates stay series-wide, computed by series_aggregate)."""
+    row_filters = ["m.series_id = %s"]
+    row_params: list = [series_id]
+    if entry_type:
+        row_filters.append("m.entry_types @> ARRAY[%s]::text[]")
+        row_params.append(entry_type)
     rows = await _fetch(
         conn,
         f"""
@@ -150,7 +173,7 @@ async def series_game_rows(conn, user_id: int, series_id: int) -> list[dict]:
             COALESCE(rep.portrait_cover_url, ig.cover_url) AS igdb_cover_url,
             m.platforms,
             m.order_index,
-            m.entry_type,
+            m.entry_types,
             m.earned,
             m.total,
             m.playtime_minutes,
@@ -162,16 +185,16 @@ async def series_game_rows(conn, user_id: int, series_id: int) -> list[dict]:
         JOIN ranked rep
           ON rep.series_id = m.series_id AND rep.game_key = m.game_key AND rep.rep_rn = 1
         LEFT JOIN igdb_games ig ON ig.id = rep.igdb_id AND rep.igdb_id > 0
-        WHERE m.series_id = %s
+        WHERE {" AND ".join(row_filters)}
         ORDER BY m.order_index, rep.name, m.game_key
         """,
-        user_id, series_id,
+        user_id, *row_params,
     )
     return [
         {
             **{k: r[k] for k in (
                 "game_key", "platform_game_id", "name", "icon_url", "sgdb_cover_url",
-                "igdb_cover_url", "platforms", "order_index", "entry_type",
+                "igdb_cover_url", "platforms", "order_index", "entry_types",
                 "playtime_minutes", "last_played_at",
             )},
             "earned_achievements": int(r["earned"] or 0),
@@ -222,6 +245,15 @@ async def membership_exists(conn, series_id: int, game_id: int) -> bool:
     )
 
 
+async def existing_member_ids(conn, series_id: int, game_ids: list[int]) -> set[int]:
+    rows = await _fetch(
+        conn,
+        "SELECT game_id FROM game_series WHERE series_id = %s AND game_id = ANY(%s)",
+        series_id, game_ids,
+    )
+    return {r["game_id"] for r in rows}
+
+
 async def next_order_index(conn, series_id: int) -> int:
     row = await _fetchrow(
         conn,
@@ -231,13 +263,61 @@ async def next_order_index(conn, series_id: int) -> int:
     return row["next"]
 
 
-async def insert_membership(conn, series_id: int, game_id: int, order_index: int, entry_type: str) -> dict:
-    return await _fetchrow(
-        conn,
-        "INSERT INTO game_series (series_id, game_id, order_index, entry_type) "
-        "VALUES (%s, %s, %s, %s) RETURNING series_id, game_id, order_index, entry_type",
-        series_id, game_id, order_index, entry_type,
+async def _insert_membership_tags(conn, series_id: int, game_id: int, entry_types: list[str]) -> None:
+    # plain loop: AsyncConnection has no executemany, and the list is <= 4 tags
+    for t in entry_types:
+        await conn.execute(
+            "INSERT INTO game_series_tag (series_id, game_id, entry_type) VALUES (%s, %s, %s)",
+            (series_id, game_id, t),
+        )
+
+
+async def insert_membership(conn, series_id: int, game_id: int, order_index: int, entry_types: list[str]) -> None:
+    await conn.execute(
+        "INSERT INTO game_series (series_id, game_id, order_index) VALUES (%s, %s, %s)",
+        (series_id, game_id, order_index),
     )
+    await _insert_membership_tags(conn, series_id, game_id, entry_types)
+
+
+async def logical_game_member_ids(conn, game_id: int) -> list[int]:
+    rows = await _fetch(conn, GAME_ID_SET_SQL, game_id, game_id)
+    return [r["id"] for r in rows]
+
+
+async def set_membership_order(conn, series_id: int, game_id: int, order_index: int) -> None:
+    await conn.execute(
+        f"UPDATE game_series SET order_index = %s WHERE series_id = %s AND game_id IN ({GAME_ID_SET_SQL})",
+        (order_index, series_id, game_id, game_id),
+    )
+
+
+async def replace_membership_tags(conn, series_id: int, game_id: int, entry_types: list[str]) -> None:
+    """Retag a membership, cascading to the same-IGDB platform rows."""
+    member_ids = await logical_game_member_ids(conn, game_id)
+    await conn.execute(
+        f"DELETE FROM game_series_tag WHERE series_id = %s AND game_id IN ({GAME_ID_SET_SQL})",
+        (series_id, game_id, game_id),
+    )
+    for mid in member_ids:
+        await _insert_membership_tags(conn, series_id, mid, entry_types)
+
+
+async def get_membership(conn, series_id: int, game_id: int) -> dict | None:
+    row = await _fetchrow(
+        conn,
+        "SELECT order_index FROM game_series WHERE series_id = %s AND game_id = %s",
+        series_id, game_id,
+    )
+    if not row:
+        return None
+    tags = await _fetchrow(
+        conn,
+        "SELECT array_agg(entry_type ORDER BY entry_type) AS entry_types "
+        "FROM game_series_tag WHERE series_id = %s AND game_id = %s",
+        series_id, game_id,
+    )
+    return {"order_index": row["order_index"], "entry_types": tags["entry_types"] or []}
 
 
 async def delete_membership_cascade(conn, series_id: int, game_id: int) -> int:
@@ -247,16 +327,10 @@ async def delete_membership_cascade(conn, series_id: int, game_id: int) -> int:
     read-side merge on igdb_id.
     """
     cur = await conn.execute(
-        """
+        f"""
         DELETE FROM game_series
         WHERE series_id = %s
-          AND game_id IN (
-              SELECT m.id
-              FROM platform_games m
-              WHERE m.id = %s
-                 OR (m.igdb_id > 0
-                     AND m.igdb_id = (SELECT igdb_id FROM platform_games WHERE id = %s))
-          )
+          AND game_id IN ({GAME_ID_SET_SQL})
         """,
         (series_id, game_id, game_id),
     )

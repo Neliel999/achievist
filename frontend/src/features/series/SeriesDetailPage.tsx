@@ -3,14 +3,14 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Layers, Pencil, Plus, Search } from "lucide-react";
 import { api } from "../../api";
 import type { Game, SeriesDetail, SeriesGame } from "../../types";
-import { SeriesGameRow } from "../../components/SeriesGameRow";
+import { ENTRY_TYPE_LABELS, SeriesGameRow } from "../../components/SeriesGameRow";
 import { SeriesEditModal } from "../../components/SeriesEditModal";
 import { GameRowSkeleton } from "../../components/Skeleton";
 import { useAuth } from "../../lib/auth";
-import { useToast } from "../../lib/toast";
+import { useToast } from "../../components/Toast";
 import { fmtNum } from "../../lib/format";
 
-const ENTRY_TYPES = ["main", "spin-off", "remake", "collection"];
+const ENTRY_TYPES = Object.keys(ENTRY_TYPE_LABELS);
 
 export function SeriesDetailPage() {
   const { slug } = useParams();
@@ -20,16 +20,18 @@ export function SeriesDetailPage() {
   const [data, setData] = useState<SeriesDetail | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [entryFilter, setEntryFilter] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<Game[] | null>(null);
-  const [entryType, setEntryType] = useState("main");
+  const [panelTypes, setPanelTypes] = useState<string[]>(["main"]);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
 
   const load = useCallback(() => {
     if (!slug) return;
     api
-      .seriesDetail(slug)
+      .seriesDetail(slug, entryFilter ?? undefined)
       .then((d) => {
         setData(d);
         setNotFound(false);
@@ -40,7 +42,7 @@ export function SeriesDetailPage() {
         if (msg.startsWith("404")) setNotFound(true);
         else setError(msg);
       });
-  }, [slug]);
+  }, [slug, entryFilter]);
 
   useEffect(() => {
     load();
@@ -51,18 +53,49 @@ export function SeriesDetailPage() {
     if (!adding) return;
     const t = window.setTimeout(() => {
       api
-        .games({ search: search.trim() || undefined, page_size: 20 })
+        .games({ search: search.trim() || undefined, page_size: 50 })
         .then((r) => setResults(r.games))
         .catch(() => setResults([]));
     }, 250);
     return () => window.clearTimeout(t);
   }, [search, adding]);
 
-  async function addGame(gameId: number) {
+  function togglePanelType(t: string) {
+    setPanelTypes((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]));
+  }
+
+  function toggleSelected(gameId: number) {
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(gameId)) next.delete(gameId);
+      else next.add(gameId);
+      return next;
+    });
+  }
+
+  async function addOne(gameId: number) {
     if (!data) return;
     try {
-      await api.addSeriesGame(data.id, { game_id: gameId, entry_type: entryType });
+      await api.addSeriesGame(data.id, { game_id: gameId, entry_types: panelTypes });
       toast.success("Added to series");
+      load();
+    } catch (e) {
+      toast.error(String(e instanceof Error ? e.message : e));
+    }
+  }
+
+  async function addSelected() {
+    if (!data || selected.size === 0) return;
+    try {
+      const res = await api.addSeriesGamesBulk(data.id, {
+        game_ids: [...selected],
+        entry_types: panelTypes,
+      });
+      toast.success(
+        `Added ${res.added.length} game${res.added.length === 1 ? "" : "s"}` +
+          (res.skipped.length ? `, skipped ${res.skipped.length} already in the series` : ""),
+      );
+      setSelected(new Set());
       setAdding(false);
       setSearch("");
       load();
@@ -76,6 +109,23 @@ export function SeriesDetailPage() {
     try {
       await api.removeSeriesGame(data.id, g.platform_game_id);
       toast.success(`Removed ${g.name}`);
+      load();
+    } catch (e) {
+      toast.error(String(e instanceof Error ? e.message : e));
+    }
+  }
+
+  async function toggleTag(g: SeriesGame, tag: string) {
+    if (!data) return;
+    const next = g.entry_types.includes(tag)
+      ? g.entry_types.filter((t) => t !== tag)
+      : [...g.entry_types, tag];
+    if (next.length === 0) {
+      toast.error("A game needs at least one tag — remove the game from the series instead");
+      return;
+    }
+    try {
+      await api.updateSeriesGame(data.id, g.platform_game_id, { entry_types: next });
       load();
     } catch (e) {
       toast.error(String(e instanceof Error ? e.message : e));
@@ -179,27 +229,41 @@ export function SeriesDetailPage() {
 
           {adding && user.is_admin && (
             <div className="mt-4 rounded-card border border-line bg-ink-850 p-4">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Search size={14} className="flex-shrink-0 text-faint" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search your games…"
                   aria-label="Search your games"
-                  className="w-full bg-transparent text-sm text-slate-100 outline-none placeholder:text-faint"
+                  className="w-full min-w-40 flex-1 bg-transparent text-sm text-slate-100 outline-none placeholder:text-faint"
                 />
-                <select
-                  value={entryType}
-                  onChange={(e) => setEntryType(e.target.value)}
-                  aria-label="Entry type"
-                  className="flex-shrink-0 rounded-lg border border-line bg-ink-900 px-2 py-1 text-xs text-slate-200"
+                <span className="flex-shrink-0 text-[11px] font-medium text-muted">Tag as:</span>
+                {ENTRY_TYPES.map((t) => (
+                  <label
+                    key={t}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-medium transition ${
+                      panelTypes.includes(t)
+                        ? "border-accent/40 bg-accent/20 text-accent"
+                        : "border-line bg-ink-900 text-muted hover:text-slate-200"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={panelTypes.includes(t)}
+                      onChange={() => togglePanelType(t)}
+                      className="sr-only"
+                    />
+                    {ENTRY_TYPE_LABELS[t]}
+                  </label>
+                ))}
+                <button
+                  onClick={addSelected}
+                  disabled={selected.size === 0 || panelTypes.length === 0}
+                  className="ml-auto flex-shrink-0 rounded-md bg-accent px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-accent/90 disabled:opacity-50"
                 >
-                  {ENTRY_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                  Add selected ({selected.size})
+                </button>
               </div>
               {results !== null && results.length === 0 && (
                 <p className="mt-2 text-xs text-muted">No matching games.</p>
@@ -210,9 +274,18 @@ export function SeriesDetailPage() {
                     key={g.platform_game_id}
                     className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-ink-800"
                   >
-                    <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{g.name}</span>
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(g.platform_game_id)}
+                        onChange={() => toggleSelected(g.platform_game_id)}
+                        aria-label={`Select ${g.name}`}
+                        className="h-3.5 w-3.5 flex-shrink-0 accent-accent"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{g.name}</span>
+                    </label>
                     <button
-                      onClick={() => addGame(g.platform_game_id)}
+                      onClick={() => addOne(g.platform_game_id)}
                       className="flex-shrink-0 rounded-md bg-accent/20 px-2 py-1 text-xs font-semibold text-accent transition hover:bg-accent/30"
                     >
                       Add
@@ -223,18 +296,39 @@ export function SeriesDetailPage() {
             </div>
           )}
 
-          <div className="mt-4 flex flex-col gap-2">
+          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[11px] font-medium text-muted">Filter:</span>
+            <FilterChip
+              label="All"
+              active={entryFilter === null}
+              onClick={() => setEntryFilter(null)}
+            />
+            {ENTRY_TYPES.map((t) => (
+              <FilterChip
+                key={t}
+                label={ENTRY_TYPE_LABELS[t]}
+                active={entryFilter === t}
+                onClick={() => setEntryFilter(entryFilter === t ? null : t)}
+              />
+            ))}
+            <span className="ml-auto text-[11px] text-faint">
+              {data.games.length} shown
+            </span>
+          </div>
+
+          <div className="mt-2 flex flex-col gap-2">
             {data.games.map((g) => (
               <SeriesGameRow
                 key={g.game_key}
                 game={g}
                 onClick={() => navigate(`/games/${g.platform_game_id}`)}
                 onRemove={user.is_admin ? () => removeGame(g) : undefined}
+                onToggleTag={user.is_admin ? toggleTag : undefined}
               />
             ))}
             {data.games.length === 0 && (
               <div className="rounded-lg border border-line bg-ink-850 p-6 text-center text-sm text-muted">
-                No games in this series yet.
+                {entryFilter ? `No games tagged “${ENTRY_TYPE_LABELS[entryFilter] ?? entryFilter}”.` : "No games in this series yet."}
               </div>
             )}
           </div>
@@ -245,6 +339,31 @@ export function SeriesDetailPage() {
         <SeriesEditModal series={data} onClose={() => setEditing(false)} onSaved={load} />
       )}
     </div>
+  );
+}
+
+function FilterChip({
+  label,
+  active,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      aria-label={`Filter by ${label}`}
+      className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+        active
+          ? "border-accent/40 bg-accent/20 text-accent"
+          : "border-line bg-ink-900/40 text-muted hover:bg-ink-800/60 hover:text-slate-200"
+      }`}
+    >
+      {label}
+    </button>
   );
 }
 
