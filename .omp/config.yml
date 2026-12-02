@@ -1,14 +1,15 @@
 # Achievist fork agent team — model routing.
 # Roles are referenced as @lead / @dev / @test in .omp/agents/*.md frontmatter.
 # Project-layer model roles: re-tier an agent by editing one line here.
-# Policy (2026-11-10): only the orchestrator (lead) runs on mistral-large-4;
-# every worker/subagent runs on DeepSeek V4.1 Flash 1017 (mistral-hosted) to
-# keep fan-outs cheap. If a worker's output quality regresses, bump its role
-# back up here — one line.
+# Policy (2026-12-02): the interactive session opens on the global default
+# (glm-5.4) and plans there; prewalk hands the session to @smol
+# (glm-5.3-flash) at the first edit/write once a todo list exists. Workers
+# and scouts run on glm-5.3-flash.
 modelRoles:
-  lead: "mistral/mistral-large-4-0:high"
-  dev: "mistral/deepseek-v4-1-flash-1017"
-  test: "mistral/deepseek-v4-1-flash-1017"
+  lead: "zai/glm-5.4:low"
+  dev: "zai/glm-5.3-flash"
+  test: "zai/glm-5.3-flash"
+  smol: "zai/glm-5.3-flash:high"
 # Bundled agents (task/scout/sonic/reviewer/security-reviewer) have no project
 # frontmatter of ours, so route them to the flash roles here.
 task:
@@ -18,3 +19,8 @@ task:
     sonic: "@test"
     reviewer: "@test"
     security-reviewer: "@test"
+# One-shot handoff: @default (glm-5.4) plans, @smol (glm-5.3-flash) implements.
+prewalk:
+  enabled: true
+  from: "@default"
+  into: "@smol"
