@@ -126,19 +126,21 @@ async def test_membership_crud(db_conn, client):
 
     resp = await client.post(f"/api/series/{series['id']}/games", json={"game_id": game1})
     assert resp.status_code == 201
-    assert resp.json() == {"series_id": series["id"], "game_id": game1, "order_index": 0, "entry_type": "main"}
+    assert resp.json() == {"series_id": series["id"], "game_id": game1, "order_index": 0, "entry_types": ["main"]}
 
-    # order_index auto-increments; entry_type is validated
+    # order_index is honored; entry_types accepts several tags and validates them
     resp = await client.post(
-        f"/api/series/{series['id']}/games", json={"game_id": game2, "entry_type": "spin-off", "order_index": 5},
+        f"/api/series/{series['id']}/games",
+        json={"game_id": game2, "entry_types": ["spin-off", "remake"], "order_index": 5},
     )
     assert resp.status_code == 201
     assert resp.json()["order_index"] == 5
-    assert resp.json()["entry_type"] == "spin-off"
+    assert resp.json()["entry_types"] == ["spin-off", "remake"]
 
     resp = await client.post(f"/api/series/{series['id']}/games", json={"game_id": game2})
     assert resp.status_code == 409
-    assert (await client.post(f"/api/series/{series['id']}/games", json={"game_id": game1, "entry_type": "bogus"})).status_code == 400
+    assert (await client.post(f"/api/series/{series['id']}/games", json={"game_id": game1, "entry_types": ["bogus"]})).status_code == 400
+    assert (await client.post(f"/api/series/{series['id']}/games", json={"game_id": game1, "entry_types": []})).status_code == 400
     assert (await client.post(f"/api/series/{series['id']}/games", json={"game_id": 9999})).status_code == 404
     assert (await client.post("/api/series/9999/games", json={"game_id": game1})).status_code == 404
     assert (await client.post(f"/api/series/{series['id']}/games", json={})).status_code == 400
@@ -275,6 +277,8 @@ async def test_series_scoped_to_logged_in_user(db_conn, client):
     assert body["total_earned"] == 0
     assert body["completed_count"] == 0
     assert body["game_count"] == 1  # membership is global; progress is per-user
+
+
 async def test_game_detail_lists_series(db_conn, client):
     user_id = await _login(db_conn, client)
     acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
@@ -298,5 +302,98 @@ async def test_game_detail_lists_series(db_conn, client):
 async def test_detail_unknown_slug(db_conn, client):
     await _login(db_conn, client)
     assert (await client.get("/api/series/nope")).status_code == 404
+
+
+async def test_entry_types_multi_tag_and_filter(db_conn, client):
+    """A game can be main AND remake; ?entry_type= filters the game rows."""
+    user_id = await _login(db_conn, client)
+    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    remake = await _seed_game(db_conn, acct, "ff7r", "Final Fantasy VII Remake", earned=5, total=10)
+    og = await _seed_game(db_conn, acct, "ff7", "Final Fantasy VII", earned=10, total=10)
+    await db_conn.commit()
+    series = await _create_series(client, name="FF7")
+    await client.post(f"/api/series/{series['id']}/games", json={"game_id": remake, "entry_types": ["main", "remake"]})
+    await client.post(f"/api/series/{series['id']}/games", json={"game_id": og, "entry_types": ["main"]})
+
+    body = (await client.get("/api/series/ff7")).json()
+    by_name = {g["name"]: g for g in body["games"]}
+    assert by_name["Final Fantasy VII Remake"]["entry_types"] == ["main", "remake"]
+    assert by_name["Final Fantasy VII"]["entry_types"] == ["main"]
+    # header aggregates are series-wide, not filtered
+    assert body["game_count"] == 2
+
+    remakes = (await client.get("/api/series/ff7?entry_type=remake")).json()
+    assert [g["name"] for g in remakes["games"]] == ["Final Fantasy VII Remake"]
+    assert remakes["game_count"] == 2  # header still series-wide
+
+    mains = (await client.get("/api/series/ff7?entry_type=main")).json()
+    assert len(mains["games"]) == 2
+
+    collections = (await client.get("/api/series/ff7?entry_type=collection")).json()
+    assert collections["games"] == []
+
+    # invalid filter value -> 422 (Query pattern), same as /api/games filters
+    assert (await client.get("/api/series/ff7?entry_type=bogus")).status_code == 422
+
+
+async def test_bulk_add_skips_existing(db_conn, client):
+    user_id = await _login(db_conn, client)
+    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    g1 = await _seed_game(db_conn, acct, "a", "A")
+    g2 = await _seed_game(db_conn, acct, "b", "B")
+    g3 = await _seed_game(db_conn, acct, "c", "C")
+    await db_conn.commit()
+    series = await _create_series(client)
+    await client.post(f"/api/series/{series['id']}/games", json={"game_id": g1})  # already a member
+
+    resp = await client.post(
+        f"/api/series/{series['id']}/games/bulk",
+        json={"game_ids": [g1, g2, g3, g2], "entry_types": ["collection"]},
+    )
+    assert resp.status_code == 201
+    assert resp.json() == {"added": [g2, g3], "skipped": [g1]}
+
+    body = (await client.get("/api/series/persona?entry_type=collection")).json()
+    assert sorted(g["name"] for g in body["games"]) == ["B", "C"]
+    assert (await client.get("/api/series/persona?entry_type=main")).json()["games"][0]["name"] == "A"
+
+    # validation
+    assert (await client.post(f"/api/series/{series['id']}/games/bulk", json={"game_ids": []})).status_code == 400
+    assert (await client.post(f"/api/series/{series['id']}/games/bulk", json={"game_ids": [9999]})).status_code == 404
+    assert (await client.post("/api/series/9999/games/bulk", json={"game_ids": [g1]})).status_code == 404
+
+
+async def test_patch_membership_retags_and_cascades_to_same_igdb(db_conn, client):
+    user_id = await _login(db_conn, client)
+    steam = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    psn = await db.upsert_account(db_conn, user_id, "psn", "222", {})
+    await db.upsert_igdb_game(db_conn, 500, "God of War", None)
+    g_steam = await _seed_game(db_conn, steam, "gow-steam", "God of War", platform="steam", igdb_id=500)
+    g_psn = await _seed_game(db_conn, psn, "gow-psn", "God of War", platform="psn", igdb_id=500)
+    await db_conn.commit()
+    series = await _create_series(client, name="Sagas")
+    await client.post(f"/api/series/{series['id']}/games", json={"game_id": g_steam, "entry_types": ["main"]})
+    await client.post(f"/api/series/{series['id']}/games", json={"game_id": g_psn, "entry_types": ["main", "collection"]})
+
+    # retag via the STEAM row: both same-igdb memberships get the new set
+    resp = await client.patch(
+        f"/api/series/{series['id']}/games/{g_steam}",
+        json={"entry_types": ["remake"], "order_index": 7},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["entry_types"] == ["remake"]
+    assert resp.json()["order_index"] == 7
+
+    body = (await client.get("/api/series/sagas")).json()
+    gow = body["games"][0]
+    assert gow["entry_types"] == ["remake"]  # merged view shows the cascaded set
+    assert gow["order_index"] == 7
+
+    assert (await client.get("/api/series/sagas?entry_type=main")).json()["games"] == []
+    assert len((await client.get("/api/series/sagas?entry_type=remake")).json()["games"]) == 1
+
+    # unknown membership -> 404; bad tags -> 400
+    assert (await client.patch(f"/api/series/{series['id']}/games/9999", json={"entry_types": ["main"]})).status_code == 404
+    assert (await client.patch(f"/api/series/{series['id']}/games/{g_steam}", json={"entry_types": ["nope"]})).status_code == 400
 
 

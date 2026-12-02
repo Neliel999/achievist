@@ -1674,7 +1674,6 @@ WITH members AS (
     SELECT
         gs.series_id,
         gs.order_index,
-        gs.entry_type,
         pg.id            AS platform_game_id,
         pg.platform,
         pg.name,
@@ -1709,7 +1708,13 @@ merged AS (
         series_id,
         game_key,
         MIN(order_index) AS order_index,
-        (array_agg(entry_type ORDER BY order_index, platform_game_id))[1] AS entry_type,
+        -- tags union across every member row of the logical game
+        COALESCE((
+            SELECT array_agg(DISTINCT t.entry_type ORDER BY t.entry_type)
+            FROM game_series_tag t
+            JOIN members m2 ON m2.series_id = t.series_id AND m2.platform_game_id = t.game_id
+            WHERE m2.series_id = ranked.series_id AND m2.game_key = ranked.game_key
+        ), ARRAY[]::text[]) AS entry_types,
         SUM(COALESCE(earned_achievements, 0))                 AS earned,
         SUM(COALESCE(total_achievements, catalog_total))      AS total,
         SUM(playtime_minutes)                                 AS playtime_minutes,
@@ -1762,7 +1767,11 @@ async def list_series(user: dict = Depends(require_user)):
 
 
 @app.get("/api/series/{slug}")
-async def series_detail(slug: str, user: dict = Depends(require_user)):
+async def series_detail(
+    slug: str,
+    entry_type: str | None = Query(None, pattern="^(main|spin-off|remake|collection)$"),
+    user: dict = Depends(require_user),
+):
     pool = await db.get_pool()
     async with pool.connection() as conn:
         series = await _fetchrow(
@@ -1770,6 +1779,7 @@ async def series_detail(slug: str, user: dict = Depends(require_user)):
         )
         if not series:
             raise HTTPException(status_code=404, detail="Series not found")
+        # Header aggregates stay series-wide; entry_type scopes only the game rows.
         agg = await _fetchrow(
             conn,
             f"""
@@ -1787,6 +1797,11 @@ async def series_detail(slug: str, user: dict = Depends(require_user)):
             """,
             user["id"], series["id"],
         )
+        row_filters = ["m.series_id = %s"]
+        row_params: list = [series["id"]]
+        if entry_type:
+            row_filters.append("m.entry_types @> ARRAY[%s]::text[]")
+            row_params.append(entry_type)
         rows = await _fetch(
             conn,
             f"""
@@ -1800,7 +1815,7 @@ async def series_detail(slug: str, user: dict = Depends(require_user)):
                 COALESCE(rep.portrait_cover_url, ig.cover_url) AS igdb_cover_url,
                 m.platforms,
                 m.order_index,
-                m.entry_type,
+                m.entry_types,
                 m.earned,
                 m.total,
                 m.playtime_minutes,
@@ -1812,16 +1827,16 @@ async def series_detail(slug: str, user: dict = Depends(require_user)):
             JOIN ranked rep
               ON rep.series_id = m.series_id AND rep.game_key = m.game_key AND rep.rep_rn = 1
             LEFT JOIN igdb_games ig ON ig.id = rep.igdb_id AND rep.igdb_id > 0
-            WHERE m.series_id = %s
+            WHERE {" AND ".join(row_filters)}
             ORDER BY m.order_index, rep.name, m.game_key
             """,
-            user["id"], series["id"],
+            user["id"], *row_params,
         )
     games = [
         {
             **{k: r[k] for k in (
                 "game_key", "platform_game_id", "name", "icon_url", "sgdb_cover_url",
-                "igdb_cover_url", "platforms", "order_index", "entry_type",
+                "igdb_cover_url", "platforms", "order_index", "entry_types",
                 "playtime_minutes", "last_played_at",
             )},
             "earned_achievements": int(r["earned"] or 0),
@@ -1907,20 +1922,72 @@ async def update_series(series_id: int, payload: dict, _admin: dict = Depends(re
     return dict(row)
 
 
+def _validate_entry_types(payload: dict) -> list[str]:
+    """entry_types must be a non-empty list of known tags; defaults to ['main']."""
+    raw = payload.get("entry_types")
+    if raw is None:
+        return ["main"]
+    if (
+        not isinstance(raw, list)
+        or not raw
+        or any(not isinstance(t, str) or t not in _SERIES_ENTRY_TYPES for t in raw)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=f"entry_types must be a non-empty list of: {', '.join(_SERIES_ENTRY_TYPES)}",
+        )
+    return list(dict.fromkeys(raw))
+
+
+def _validate_order_index(payload: dict) -> int | None:
+    order_index = payload.get("order_index")
+    if order_index is not None and (not isinstance(order_index, int) or isinstance(order_index, bool)):
+        raise HTTPException(status_code=400, detail="order_index must be an int")
+    return order_index
+
+
+# All platform rows of one logical game: the given row plus any sharing its
+# positive igdb_id. Membership writes cascade across this set so the read-side
+# merge never sees a half-updated game.
+_SERIES_GAME_ID_SET_SQL = """
+    SELECT m.id FROM platform_games m
+    WHERE m.id = %s
+       OR (m.igdb_id > 0 AND m.igdb_id = (SELECT igdb_id FROM platform_games WHERE id = %s))
+"""
+
+
+async def _insert_membership_tags(conn, series_id: int, game_id: int, entry_types: list[str]) -> None:
+    # plain loop: AsyncConnection has no executemany, and the list is <= 4 tags
+    for t in entry_types:
+        await conn.execute(
+            "INSERT INTO game_series_tag (series_id, game_id, entry_type) VALUES (%s, %s, %s)",
+            (series_id, game_id, t),
+        )
+
+async def _insert_membership(conn, series_id: int, game_id: int, order_index: int, entry_types: list[str]) -> None:
+    await conn.execute(
+        "INSERT INTO game_series (series_id, game_id, order_index) VALUES (%s, %s, %s)",
+        (series_id, game_id, order_index),
+    )
+    await _insert_membership_tags(conn, series_id, game_id, entry_types)
+
+
+async def _next_order_index(conn, series_id: int) -> int:
+    row = await _fetchrow(
+        conn,
+        "SELECT COALESCE(MAX(order_index), -1) + 1 AS next FROM game_series WHERE series_id = %s",
+        series_id,
+    )
+    return row["next"]
+
+
 @app.post("/api/series/{series_id}/games", status_code=201)
 async def add_series_game(series_id: int, payload: dict, _admin: dict = Depends(require_admin)):
     game_id = payload.get("game_id")
     if not isinstance(game_id, int) or isinstance(game_id, bool):
         raise HTTPException(status_code=400, detail="game_id is required (int)")
-    entry_type = payload.get("entry_type") or "main"
-    if entry_type not in _SERIES_ENTRY_TYPES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"entry_type must be one of: {', '.join(_SERIES_ENTRY_TYPES)}",
-        )
-    order_index = payload.get("order_index")
-    if order_index is not None and (not isinstance(order_index, int) or isinstance(order_index, bool)):
-        raise HTTPException(status_code=400, detail="order_index must be an int")
+    entry_types = _validate_entry_types(payload)
+    order_index = _validate_order_index(payload)
     pool = await db.get_pool()
     async with pool.connection() as conn:
         if not await _fetchrow(conn, "SELECT id FROM series WHERE id = %s", series_id):
@@ -1932,19 +1999,91 @@ async def add_series_game(series_id: int, payload: dict, _admin: dict = Depends(
         ):
             raise HTTPException(status_code=409, detail="Game is already in this series")
         if order_index is None:
-            row = await _fetchrow(
-                conn,
-                "SELECT COALESCE(MAX(order_index), -1) + 1 AS next FROM game_series WHERE series_id = %s",
-                series_id,
+            order_index = await _next_order_index(conn, series_id)
+        await _insert_membership(conn, series_id, game_id, order_index, entry_types)
+    return {"series_id": series_id, "game_id": game_id, "order_index": order_index, "entry_types": entry_types}
+
+
+@app.post("/api/series/{series_id}/games/bulk", status_code=201)
+async def add_series_games_bulk(series_id: int, payload: dict, _admin: dict = Depends(require_admin)):
+    """Add many games at once; already-member games are skipped, not an error."""
+    game_ids = payload.get("game_ids")
+    if (
+        not isinstance(game_ids, list)
+        or not game_ids
+        or any(not isinstance(g, int) or isinstance(g, bool) for g in game_ids)
+    ):
+        raise HTTPException(status_code=400, detail="game_ids must be a non-empty list of ints")
+    entry_types = _validate_entry_types(payload)
+    unique_ids = list(dict.fromkeys(game_ids))
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        if not await _fetchrow(conn, "SELECT id FROM series WHERE id = %s", series_id):
+            raise HTTPException(status_code=404, detail="Series not found")
+        for gid in unique_ids:
+            if not await _fetchrow(conn, "SELECT id FROM platform_games WHERE id = %s", gid):
+                raise HTTPException(status_code=404, detail=f"Game {gid} not found")
+        existing = await _fetch(
+            conn,
+            "SELECT game_id FROM game_series WHERE series_id = %s AND game_id = ANY(%s)",
+            series_id, unique_ids,
+        )
+        existing_set = {r["game_id"] for r in existing}
+        added: list[int] = []
+        skipped: list[int] = []
+        order_index = await _next_order_index(conn, series_id)
+        for gid in unique_ids:
+            if gid in existing_set:
+                skipped.append(gid)
+                continue
+            await _insert_membership(conn, series_id, gid, order_index, entry_types)
+            order_index += 1
+            added.append(gid)
+    return {"added": added, "skipped": skipped}
+
+
+@app.patch("/api/series/{series_id}/games/{game_id}")
+async def update_series_game(series_id: int, game_id: int, payload: dict, _admin: dict = Depends(require_admin)):
+    """Retag/reorder a membership. Changes cascade to the same-IGDB platform rows."""
+    entry_types = _validate_entry_types(payload) if "entry_types" in payload else None
+    order_index = _validate_order_index(payload) if "order_index" in payload else None
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        if not await _fetchrow(
+            conn, "SELECT 1 FROM game_series WHERE series_id = %s AND game_id = %s", series_id, game_id,
+        ):
+            raise HTTPException(status_code=404, detail="Game is not in this series")
+        if order_index is not None:
+            await conn.execute(
+                f"UPDATE game_series SET order_index = %s WHERE series_id = %s "
+                f"AND game_id IN ({_SERIES_GAME_ID_SET_SQL})",
+                (order_index, series_id, game_id, game_id),
             )
-            order_index = row["next"]
+        if entry_types is not None:
+            member_ids = [r["id"] for r in await _fetch(conn, _SERIES_GAME_ID_SET_SQL, game_id, game_id)]
+            await conn.execute(
+                f"DELETE FROM game_series_tag WHERE series_id = %s AND game_id IN ({_SERIES_GAME_ID_SET_SQL})",
+                (series_id, game_id, game_id),
+            )
+            for mid in member_ids:
+                await _insert_membership_tags(conn, series_id, mid, entry_types)
         row = await _fetchrow(
             conn,
-            "INSERT INTO game_series (series_id, game_id, order_index, entry_type) "
-            "VALUES (%s, %s, %s, %s) RETURNING series_id, game_id, order_index, entry_type",
-            series_id, game_id, order_index, entry_type,
+            "SELECT order_index FROM game_series WHERE series_id = %s AND game_id = %s",
+            series_id, game_id,
         )
-    return dict(row)
+        tags = await _fetchrow(
+            conn,
+            "SELECT array_agg(entry_type ORDER BY entry_type) AS entry_types "
+            "FROM game_series_tag WHERE series_id = %s AND game_id = %s",
+            series_id, game_id,
+        )
+    return {
+        "series_id": series_id,
+        "game_id": game_id,
+        "order_index": row["order_index"],
+        "entry_types": tags["entry_types"] or [],
+    }
 
 
 @app.delete("/api/series/{series_id}/games/{game_id}", status_code=204)
@@ -1952,18 +2091,10 @@ async def remove_series_game(series_id: int, game_id: int, _admin: dict = Depend
     pool = await db.get_pool()
     async with pool.connection() as conn:
         cur = await conn.execute(
-            """
+            f"""
             DELETE FROM game_series
             WHERE series_id = %s
-              AND game_id IN (
-                  SELECT m.id
-                  FROM platform_games m
-                  WHERE m.id = %s
-                     -- removing one platform row of a game removes the others
-                     -- too, matching the read-side merge on igdb_id
-                     OR (m.igdb_id > 0
-                         AND m.igdb_id = (SELECT igdb_id FROM platform_games WHERE id = %s))
-              )
+              AND game_id IN ({_SERIES_GAME_ID_SET_SQL})
             """,
             (series_id, game_id, game_id),
         )
