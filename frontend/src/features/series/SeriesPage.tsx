@@ -49,12 +49,15 @@ export function SeriesPage() {
       )}
 
       {!series && !error && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="flex flex-col gap-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="rounded-card border border-line bg-ink-850 p-4">
-              <Skeleton className="h-5 w-1/2" />
-              <Skeleton className="mt-3 h-3 w-2/3" />
-              <Skeleton className="mt-3 h-1.5 w-full" />
+            <div key={i} className="flex items-center gap-4 rounded-card border border-line bg-ink-850 p-4">
+              <Skeleton className="h-14 w-14 flex-shrink-0 rounded-card" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-5 w-1/3" />
+                <Skeleton className="h-3 w-2/3" />
+                <Skeleton className="h-2 w-full max-w-md" />
+              </div>
             </div>
           ))}
         </div>
@@ -68,7 +71,7 @@ export function SeriesPage() {
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="flex flex-col gap-3">
         {series?.map((s) => (
           <SeriesCard key={s.id} series={s} onClick={() => navigate(`/series/${s.slug}`)} />
         ))}
@@ -84,39 +87,42 @@ function SeriesCard({ series: s, onClick }: { series: SeriesSummary; onClick: ()
   return (
     <button
       onClick={onClick}
-      className="group flex flex-col gap-2 rounded-card border border-line bg-ink-850 p-4 text-left transition hover:border-ink-600 hover:bg-ink-800"
+      className="group flex w-full items-center gap-4 rounded-card border border-line bg-ink-850 p-4 text-left transition hover:border-ink-600 hover:bg-ink-800 sm:p-5"
     >
-      <div className="flex items-center gap-2.5">
-        {s.icon_url ? (
-          <img
-            src={s.icon_url}
-            alt=""
-            className="h-9 w-9 flex-shrink-0 rounded-md object-cover"
-            loading="lazy"
-          />
-        ) : (
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md bg-ink-900 text-faint">
-            <Layers size={16} />
-          </div>
-        )}
-        <div className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-100">{s.name}</div>
-        <span className="flex-shrink-0 text-xs font-medium tabular-nums text-muted">{pct}%</span>
-      </div>
-      {s.description && <div className="truncate text-xs text-muted">{s.description}</div>}
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink-700">
-        <div
-          className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
-          style={{ width: `${pct}%` }}
+      {s.icon_url ? (
+        <img
+          src={s.icon_url}
+          alt=""
+          className="h-14 w-14 flex-shrink-0 rounded-card object-cover ring-1 ring-black/40"
+          loading="lazy"
         />
-      </div>
-      <div className="flex items-center gap-3 text-[11px] text-muted">
-        <span>
-          {s.completed_count}/{s.game_count} games
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <Trophy size={11} className="text-faint" />
-          {s.total_earned}/{s.total_possible}
-        </span>
+      ) : (
+        <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-card bg-ink-900 text-faint">
+          <Layers size={22} />
+        </div>
+      )}
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="truncate text-base font-semibold text-slate-100">{s.name}</div>
+          <span className="flex-shrink-0 text-sm font-semibold tabular-nums text-muted">{pct}%</span>
+        </div>
+        {s.description && <div className="mt-0.5 line-clamp-2 text-xs text-muted">{s.description}</div>}
+        <div className="mt-2 flex items-center gap-3 text-[11px] text-muted">
+          <span>
+            {s.completed_count}/{s.game_count} games
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Trophy size={11} className="text-faint" />
+            {s.total_earned}/{s.total_possible}
+          </span>
+        </div>
+        <div className="mt-2 h-2 w-full max-w-md overflow-hidden rounded-full bg-ink-700">
+          <div
+            className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
       </div>
     </button>
   );

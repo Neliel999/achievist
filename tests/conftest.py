@@ -40,6 +40,7 @@ _APP_TABLES = [
     "user_achievements",
     "achievements",
     "user_games",
+    "game_series_tag",
     "game_series",
     "series",
     "platform_games",

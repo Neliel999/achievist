@@ -55,6 +55,8 @@ EXPECTED_ROUTES: list[tuple[str, str, str]] = [
     ('/api/series', 'POST', 'create_series'),
     ('/api/series/{series_id}', 'PATCH', 'update_series'),
     ('/api/series/{series_id}/games', 'POST', 'add_series_game'),
+    ('/api/series/{series_id}/games/bulk', 'POST', 'add_series_games_bulk'),
+    ('/api/series/{series_id}/games/{game_id}', 'PATCH', 'update_series_game'),
     ('/api/series/{series_id}/games/{game_id}', 'DELETE', 'remove_series_game'),
     ('/api/statistics', 'GET', 'statistics'),
     ('/api/milestones', 'GET', 'milestones'),
