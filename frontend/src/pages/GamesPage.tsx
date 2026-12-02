@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search, List, LayoutGrid, Gamepad2 } from "lucide-react";
+import { Search, List, LayoutGrid, Gamepad2, ListChecks, Lightbulb } from "lucide-react";
 import { api } from "../api";
-import type { Game, Summary } from "../types";
+import { useToast } from "../components/Toast";
+import { GroupingSuggestionsModal } from "../components/GroupingSuggestionsModal";
+import type { Game, GroupingSuggestion, Summary } from "../types";
 import { GameCard } from "../components/GameCard";
 import { GameRow } from "../components/GameRow";
+import { GameDeckCard } from "../components/GameDeckCard";
 import { GameCardSkeleton, GameRowSkeleton } from "../components/Skeleton";
 import { platformLabel, psnConsoleLabel } from "../lib/platforms";
 
@@ -62,6 +65,24 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   const completion = searchParams.get("completion") || "";
   const search = searchParams.get("search") || "";
   const searchDebounced = useDebounce(search, 300);
+  // The deck whose per-platform cards are fanned out, from ?deck=<canonical id>.
+  const deckParam = searchParams.get("deck");
+  const expandedDeck = deckParam ? Number(deckParam) : null;
+  // Grouping mode: cards are selected instead of opened, then grouped or
+  // ungrouped in one go. A deck's front card stands for all of its members.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const toast = useToast();
+  // Entries the backend suspects are the same game; offered, never applied.
+  const [suggestions, setSuggestions] = useState<GroupingSuggestion[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const loadSuggestions = useCallback(
+    () => api.groupingSuggestions().then((r) => setSuggestions(r.suggestions)).catch(() => setSuggestions([])),
+    [],
+  );
+  useEffect(() => {
+    loadSuggestions();
+  }, [loadSuggestions]);
 
   function updateParam(key: string, value: string) {
     setSearchParams(
@@ -73,6 +94,43 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
       },
       { replace: true },
     );
+  }
+
+  const memberIds = (g: Game): number[] =>
+    g.deck ? g.deck.members.map((m) => m.platform_game_id) : [g.platform_game_id];
+  const isSelected = (g: Game) => memberIds(g).every((id) => selected.has(id));
+
+  function toggleSelected(g: Game) {
+    const ids = memberIds(g);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const allIn = ids.every((id) => next.has(id));
+      ids.forEach((id) => (allIn ? next.delete(id) : next.add(id)));
+      return next;
+    });
+  }
+
+  function exitSelecting() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
+
+  async function applyGrouping(action: "group" | "ungroup") {
+    const ids = [...selected];
+    try {
+      if (action === "group") {
+        await api.groupGames(ids);
+        toast.success(`Grouped ${ids.length} games`);
+      } else {
+        await api.ungroupGames(ids);
+        toast.success(`Ungrouped ${ids.length} ${ids.length === 1 ? "game" : "games"}`);
+      }
+      exitSelecting();
+      load(1, true);
+      loadSuggestions();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
   }
 
   // Build the platform filter from connected accounts (so a newly added account
@@ -292,7 +350,76 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
             <LayoutGrid size={16} />
           </button>
         </div>
+
+        <div className="flex rounded-lg border border-line bg-ink-850 p-1">
+          <button
+            onClick={() => {
+              if (selecting) exitSelecting();
+              else {
+                updateParam("deck", "");
+                setSelecting(true);
+              }
+            }}
+            title={selecting ? "Stop selecting" : "Group games"}
+            aria-pressed={selecting}
+            className={`rounded-md p-1.5 transition ${selecting ? "bg-ink-700 text-slate-100" : "text-muted hover:text-slate-200"}`}
+          >
+            <ListChecks size={16} />
+          </button>
+        </div>
+
+        {suggestions.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowSuggestions(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm font-medium text-warn transition hover:bg-warn/20"
+          >
+            <Lightbulb size={15} />
+            {suggestions.length} {suggestions.length === 1 ? "suggestion" : "suggestions"}
+          </button>
+        )}
       </div>
+
+      {showSuggestions && (
+        <GroupingSuggestionsModal
+          suggestions={suggestions}
+          onClose={() => setShowSuggestions(false)}
+          onGrouped={() => {
+            load(1, true);
+            loadSuggestions();
+          }}
+          onDismissed={loadSuggestions}
+        />
+      )}
+
+      {selecting && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-ink-850 px-3 py-2 text-sm text-slate-200">
+          <span className="mr-1 text-muted">{selected.size} selected</span>
+          <button
+            type="button"
+            disabled={selected.size < 2}
+            onClick={() => applyGrouping("group")}
+            className="rounded-md bg-accent/20 px-3 py-1 font-medium text-accent transition hover:bg-accent/30 disabled:opacity-50"
+          >
+            Group selected
+          </button>
+          <button
+            type="button"
+            disabled={selected.size < 1}
+            onClick={() => applyGrouping("ungroup")}
+            className="rounded-md px-3 py-1 font-medium text-muted transition hover:bg-ink-700 hover:text-slate-200 disabled:opacity-50"
+          >
+            Ungroup selected
+          </button>
+          <button
+            type="button"
+            onClick={exitSelecting}
+            className="rounded-md px-3 py-1 font-medium text-muted transition hover:bg-ink-700 hover:text-slate-200"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
 
       <div className="mb-3 text-xs uppercase tracking-wide text-faint">
         {total.toLocaleString()} {total === 1 ? "game" : "games"}
@@ -307,14 +434,40 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
         </div>
       ) : view === "grid" ? (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {games.map((g) => (
-            <GameCard
-              key={g.platform_game_id}
-              game={g}
-              showRemaining={sort === "fastest"}
-              onClick={() => openGame(g.platform_game_id)}
-            />
-          ))}
+          {games.map((g) => {
+            const isExpanded = g.deck !== null && g.canonical_game_id === expandedDeck;
+            const card =
+              g.deck !== null ? (
+                <GameDeckCard
+                  game={{ ...g, deck: g.deck }}
+                  expanded={isExpanded}
+                  selecting={selecting}
+                  selected={selecting ? isSelected(g) : undefined}
+                  showRemaining={sort === "fastest"}
+                  onExpand={() => updateParam("deck", String(g.canonical_game_id))}
+                  onCollapse={() => updateParam("deck", "")}
+                  onOpen={openGame}
+                  onToggleSelect={() => toggleSelected(g)}
+                />
+              ) : (
+                <GameCard
+                  game={g}
+                  showRemaining={sort === "fastest"}
+                  selected={selecting ? isSelected(g) : undefined}
+                  onClick={selecting ? () => toggleSelected(g) : () => openGame(g.platform_game_id)}
+                />
+              );
+            const key = g.deck ? `deck-${g.canonical_game_id}` : String(g.platform_game_id);
+            // While a deck is expanded only that game is shown; the others keep
+            // their grid slots so the expanded deck stays exactly where it was.
+            return expandedDeck !== null && !isExpanded ? (
+              <div key={key} className="invisible">
+                {card}
+              </div>
+            ) : (
+              <div key={key}>{card}</div>
+            );
+          })}
         </div>
       ) : (
         <div className="flex flex-col gap-1.5">
@@ -323,7 +476,8 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
               key={g.platform_game_id}
               game={g}
               showRemaining={sort === "fastest"}
-              onClick={() => openGame(g.platform_game_id)}
+              selected={selecting ? isSelected(g) : undefined}
+              onClick={selecting ? () => toggleSelected(g) : () => openGame(g.platform_game_id)}
             />
           ))}
         </div>

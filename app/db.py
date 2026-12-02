@@ -840,6 +840,116 @@ async def set_igdb_id(conn, platform_game_id: int, igdb_id: int) -> None:
     )
 
 
+# --- Canonical games (same game on several platforms) -----------------------
+# Grouping is only ever a user action: sync and enrichment never touch
+# canonical_game_id. A `games` row is global (shared by every user who owns
+# the linked platform entries); callers check ownership against the caller's
+# library first.
+
+async def owned_platform_game_ids(conn, user_id: int, ids: list[int]) -> set[int]:
+    """The subset of `ids` that is in `user_id`'s library."""
+    rows = await _fetch(
+        conn,
+        """
+        SELECT DISTINCT pg.id
+        FROM platform_games pg
+        JOIN user_games ug ON ug.platform_game_id = pg.id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id
+        WHERE la.user_id = %s AND pg.id = ANY(%s)
+        """,
+        user_id, ids,
+    )
+    return {r["id"] for r in rows}
+
+
+async def delete_orphan_games(conn) -> None:
+    """Drop canonical games with fewer than two platform entries left."""
+    await conn.execute(
+        """
+        DELETE FROM games g
+        WHERE (SELECT COUNT(*) FROM platform_games pg WHERE pg.canonical_game_id = g.id) < 2
+        """
+    )
+
+
+async def group_games(conn, user_id: int, ids: list[int]) -> int:
+    """Link every platform game in `ids` to one canonical game.
+
+    `ids` must already be validated (owned by user_id, >= 2 distinct). An
+    existing group among them is reused (the lowest id), merging the rest
+    into it; otherwise a new canonical game is created, named after the
+    representative entry (highest completion, then most playtime).
+    """
+    existing = await _fetch(
+        conn,
+        """
+        SELECT DISTINCT canonical_game_id
+        FROM platform_games
+        WHERE id = ANY(%s) AND canonical_game_id IS NOT NULL
+        ORDER BY 1
+        """,
+        ids,
+    )
+    if existing:
+        target = existing[0]["canonical_game_id"]
+    else:
+        rows = await _fetch(
+            conn,
+            """
+            SELECT pg.id, pg.name, pg.igdb_id, ug.completion_pct, ug.playtime_minutes
+            FROM platform_games pg
+            JOIN user_games ug ON ug.platform_game_id = pg.id
+            JOIN linked_accounts la ON la.id = ug.linked_account_id
+            WHERE la.user_id = %s AND pg.id = ANY(%s)
+            ORDER BY ug.completion_pct DESC, ug.playtime_minutes DESC NULLS LAST, pg.id
+            """,
+            user_id, ids,
+        )
+        igdb_ids = [r["igdb_id"] for r in rows if r["igdb_id"] and r["igdb_id"] > 0]
+        target = await _fetchrow(
+            conn,
+            "INSERT INTO games (name, igdb_id) VALUES (%s, %s) RETURNING id",
+            rows[0]["name"], min(igdb_ids) if igdb_ids else None,
+        )
+        target = target["id"]
+    if len(existing) > 1:
+        # The other groups are being absorbed: move what is left of them too.
+        await conn.execute(
+            "UPDATE platform_games SET canonical_game_id = %s WHERE canonical_game_id = ANY(%s)",
+            (target, [e["canonical_game_id"] for e in existing[1:]]),
+        )
+    await conn.execute(
+        "UPDATE platform_games SET canonical_game_id = %s WHERE id = ANY(%s)",
+        (target, ids),
+    )
+    await delete_orphan_games(conn)
+    return target
+
+
+async def ungroup_games(conn, ids: list[int]) -> None:
+    """Detach every platform game in `ids` from its canonical game."""
+    await conn.execute(
+        "UPDATE platform_games SET canonical_game_id = NULL WHERE id = ANY(%s)",
+        (ids,),
+    )
+    await delete_orphan_games(conn)
+
+
+async def set_igdb_aliases(conn, igdb_id: int, names: list[str]) -> None:
+    """Replace the cached IGDB alternative names of one game and stamp it fetched."""
+    await conn.execute("DELETE FROM igdb_game_aliases WHERE igdb_id = %s", (igdb_id,))
+    if names:
+        async with conn.cursor() as cur:
+            await cur.executemany(
+                "INSERT INTO igdb_game_aliases (igdb_id, name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                [(igdb_id, n) for n in names],
+            )
+    await conn.execute(
+        "UPDATE igdb_games SET aliases_fetched_at = now() WHERE id = %s",
+        (igdb_id,),
+    )
+
+
 async def set_sgdb_cover(conn, platform_game_id: int, cover_url: str) -> None:
     await conn.execute(
         "UPDATE platform_games SET sgdb_cover_url = %s WHERE id = %s",

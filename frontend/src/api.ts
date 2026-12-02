@@ -11,6 +11,7 @@ import type {
   GameComparison,
   GameDetail,
   GamesResponse,
+  GroupingSuggestionsResponse,
   LeaderboardResponse,
   PlatformSchema,
   Profile,
@@ -80,6 +81,11 @@ async function send<T>(url: string, method: string, body?: unknown): Promise<T> 
   return r.json().catch(() => undefined) as Promise<T>;
 }
 
+// ?ids=1&ids=2 — repeated params, as the grouping endpoints expect.
+function idsQuery(ids: number[]): string {
+  return ids.map((id) => `ids=${id}`).join("&");
+}
+
 export interface GamesQuery {
   sort?: string;
   platform?: string;
@@ -147,6 +153,12 @@ export const api = {
   },
 
   psnConsoles: () => get<{ consoles: string[] }>("/api/psn/consoles"),
+  // Group platform entries of the same game into one deck (and back apart).
+  groupGames: (ids: number[]) => send<{ canonical_game_id: number }>(`/api/games/group?${idsQuery(ids)}`, "POST"),
+  ungroupGames: (ids: number[]) => send<{ ungrouped: number }>(`/api/games/ungroup?${idsQuery(ids)}`, "POST"),
+  groupingSuggestions: () => get<GroupingSuggestionsResponse>("/api/games/grouping-suggestions"),
+  dismissGroupingSuggestion: (ids: number[]) =>
+    send<{ dismissed: number }>(`/api/games/grouping-suggestions/dismiss?${idsQuery(ids)}`, "POST"),
 
   gameDetail: (id: number) => get<GameDetail>(`/api/games/${id}`),
   gameAchievements: (id: number) => get<Achievement[]>(`/api/games/${id}/achievements`),

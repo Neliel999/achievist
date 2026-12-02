@@ -12,7 +12,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, backup, config, db, hltb as hltb_names, milestones as milestones_def, ratelimit
+from app import auth, backup, config, db, grouping, hltb as hltb_names, milestones as milestones_def, ratelimit
 from app.db import _fetch, _fetchrow
 from app.platforms import PLATFORMS
 from app.platforms import trueachievements
@@ -92,6 +92,39 @@ async def _enrich_igdb(retry_failed: bool = False) -> None:
                 await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
             except Exception:
                 log.exception("IGDB lookup failed for %s", row["name"])
+
+    await asyncio.gather(*[_lookup(row) for row in rows])
+
+
+async def _enrich_igdb_aliases() -> None:
+    """Cache IGDB alternative names for matched games (feeds grouping suggestions)."""
+    if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
+        return
+    from app.igdb import fetch_aliases
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        rows = await _fetch(
+            conn,
+            """
+            SELECT id FROM igdb_games
+            WHERE aliases_fetched_at IS NULL
+              AND id IN (SELECT igdb_id FROM platform_games WHERE igdb_id > 0)
+            """,
+        )
+    log.info("IGDB alias enrichment: %d games to look up", len(rows))
+    sem = asyncio.Semaphore(5)
+
+    async def _lookup(row):
+        async with sem:
+            try:
+                names = await fetch_aliases(row["id"])
+                async with pool.connection() as conn:
+                    await db.set_igdb_aliases(conn, row["id"], names)
+                    await conn.commit()
+                await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
+            except Exception:
+                # Left unstamped, so the next run looks again.
+                log.exception("IGDB alias lookup failed for %s", row["id"])
 
     await asyncio.gather(*[_lookup(row) for row in rows])
 
@@ -392,6 +425,7 @@ async def run_sync(account_id: int | None = None, user_id: int | None = None) ->
         _sync_progress["running"] = False
         asyncio.create_task(_enrich_hltb())
         asyncio.create_task(_enrich_igdb())
+        asyncio.create_task(_enrich_igdb_aliases())
         asyncio.create_task(_enrich_sgdb())
         asyncio.create_task(_enrich_exophase_360_icons())
 
@@ -443,6 +477,7 @@ async def lifespan(app: FastAPI):
     asyncio.create_task(run_sync())
     asyncio.create_task(_enrich_hltb())
     asyncio.create_task(_enrich_igdb())
+    asyncio.create_task(_enrich_igdb_aliases())
     asyncio.create_task(_enrich_sgdb())
 
     await _purge_expired_sessions()
@@ -801,6 +836,140 @@ _HLTB_REMAINING_SQL = """
 """
 
 
+# Platform entries of the same canonical game are shown as one deck. Every
+# row is bucketed by `gkey` (its canonical game, or -id for an entry on its
+# own); the g_* window values aggregate the whole bucket so a deck's totals
+# never depend on the active filters, and `rn = 1` picks the representative
+# entry (highest completion, then most playtime). For ungrouped entries each
+# g_* value is simply the entry's own.
+_DECK_KEY = "COALESCE(pg.canonical_game_id, -pg.id)"
+
+_BASE_CTE = f"""
+    WITH base AS (
+        SELECT
+            pg.id               AS platform_game_id,
+            pg.platform,
+            pg.platform_app_id,
+            CASE WHEN pg.platform = 'ubisoft' THEN COALESCE(ig.name, pg.name) ELSE pg.name END AS name,
+            COALESCE(pg.icon_url_override, pg.icon_url) AS icon_url,
+            pg.store_id,
+            pg.psn_console,
+            pg.sgdb_cover_url,
+            COALESCE(pg.portrait_cover_url, ig.cover_url) AS igdb_cover_url,
+            ug.playtime_minutes,
+            ug.earned_achievements,
+            ug.total_achievements,
+            ug.completion_pct,
+            ug.last_played_at,
+            {_HLTB_REMAINING_SQL} AS hltb_remaining,
+            pg.canonical_game_id,
+            g.name               AS canonical_name,
+            pg.name              AS raw_name,
+            {_DECK_KEY}          AS gkey,
+            MAX(ug.completion_pct) OVER w AS g_pct,
+            MAX(ug.earned_achievements) OVER w AS g_earned,
+            SUM(COALESCE(ug.playtime_minutes, 0)) OVER w AS g_play,
+            MAX(ug.last_played_at) OVER w AS g_last,
+            MIN(({_HLTB_REMAINING_SQL})) OVER w AS g_hltb,
+            ROW_NUMBER() OVER (PARTITION BY {_DECK_KEY}
+                ORDER BY ug.completion_pct DESC, ug.playtime_minutes DESC NULLS LAST, pg.id) AS rn
+        FROM user_games ug
+        JOIN platform_games pg ON pg.id = ug.platform_game_id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id
+        LEFT JOIN games g ON g.id = pg.canonical_game_id
+        LEFT JOIN igdb_games ig ON ig.id = pg.igdb_id AND pg.igdb_id > 0
+        WHERE ug.total_achievements > 0 AND la.user_id = %s
+        WINDOW w AS (PARTITION BY {_DECK_KEY})
+    )
+"""
+
+# Deck-level completion: completed = some entry at 100%, in progress =
+# something earned but no entry at 100%, not started = nothing earned anywhere.
+_DECK_COMPLETION_FILTERS = {
+    "completed": "g_pct >= 100",
+    "in_progress": "g_earned > 0 AND g_pct < 100",
+    "not_started": "g_earned = 0",
+}
+
+_DECK_ORDER = {
+    "completion": "g_pct DESC, gkey",
+    "recent": "g_last DESC NULLS LAST, gkey",
+    "playtime": "g_play DESC, gkey",
+    "name": "COALESCE(canonical_name, name) ASC, gkey",
+    # Already-mastered decks sort last however little time they'd "need":
+    # there's no remaining time to spend on a game that's already at 100%,
+    # so they'd otherwise pin themselves to the top of a list whose whole
+    # purpose is picking what to finish next.
+    "fastest": "CASE WHEN g_pct >= 100 THEN 1 ELSE 0 END, g_hltb ASC NULLS LAST, gkey",
+}
+
+# Columns that only exist to build decks; never part of the response.
+_DECK_HELPER_KEYS = frozenset({"gkey", "g_pct", "g_earned", "g_play", "g_last", "g_hltb", "rn", "raw_name"})
+
+
+def _clean_row(row: dict, deck: dict | None = None) -> dict:
+    out = {k: v for k, v in row.items() if k not in _DECK_HELPER_KEYS}
+    out["deck"] = deck
+    return out
+
+
+def _games_page(total: int, page: int, page_size: int, games: list[dict]) -> dict:
+    return {"total": total, "page": page, "page_size": page_size, "games": games}
+
+
+async def _build_decks(conn, user_id: int, rows: list[dict]) -> list[dict]:
+    """Turn grouped page rows into response rows, each carrying its deck."""
+    gkeys = sorted({r["gkey"] for r in rows if r["gkey"] > 0})
+    members: dict[int, list[dict]] = {}
+    progress: dict[int, dict] = {}
+    if gkeys:
+        # Every member of the user's group, whatever the active filters are.
+        member_rows = await _fetch(
+            conn,
+            _BASE_CTE
+            + """
+            SELECT * FROM base
+            WHERE canonical_game_id = ANY(%s)
+            ORDER BY gkey, completion_pct DESC, playtime_minutes DESC NULLS LAST, platform_game_id
+            """,
+            user_id, gkeys,
+        )
+        for m in member_rows:
+            members.setdefault(m["gkey"], []).append(m)
+        progress_rows = await _fetch(
+            conn,
+            """
+            SELECT pg.canonical_game_id AS gkey, pg.id AS platform_game_id,
+                   a.id AS achievement_id, a.name,
+                   COALESCE(ua.unlocked, FALSE) AS unlocked
+            FROM user_games ug
+            JOIN platform_games pg ON pg.id = ug.platform_game_id
+            JOIN linked_accounts la ON la.id = ug.linked_account_id
+            JOIN achievements a ON a.platform_game_id = pg.id
+            LEFT JOIN user_achievements ua
+                   ON ua.achievement_id = a.id AND ua.linked_account_id = ug.linked_account_id
+            WHERE la.user_id = %s AND ug.total_achievements > 0
+              AND pg.canonical_game_id = ANY(%s)
+            """,
+            user_id, gkeys,
+        )
+        progress = grouping.merge_progress([dict(r) for r in progress_rows])
+    out = []
+    for r in rows:
+        ms = members.get(r["gkey"], [])
+        deck = None
+        if r["gkey"] > 0 and len(ms) >= 2:
+            deck = {
+                "playtime_minutes": r["g_play"],
+                # A member without its own cover inherits the first one found.
+                "cover_url": next((m["sgdb_cover_url"] for m in ms if m["sgdb_cover_url"]), None),
+                "progress": progress.get(r["gkey"]),
+                "members": [_clean_row(m) for m in ms],
+            }
+        out.append(_clean_row(r, deck))
+    return out
+
+
 @app.get("/api/games")
 async def games(
     sort: str = Query("recent", pattern="^(completion|recent|playtime|name|fastest)$"),
@@ -812,97 +981,50 @@ async def games(
     page_size: int = Query(20, ge=1, le=200),
     user: dict = Depends(require_user),
 ):
-    # Every ordering ends with pg.id as a tiebreaker so paginated results are
-    # stable even when many rows share the same sort value (e.g. identical
-    # last_played_at) — otherwise Postgres can return the same row on two
-    # different pages, causing duplicates in infinite scroll.
-    order = {
-        "completion": "ug.completion_pct DESC, ug.earned_achievements DESC, pg.id",
-        "recent": "ug.last_played_at DESC NULLS LAST, pg.id",
-        "playtime": "ug.playtime_minutes DESC, pg.id",
-        "name": "pg.name ASC, pg.id",
-        # Already-mastered games sort last however little time they'd "need":
-        # there's no remaining time to spend on a game that's already at 100%,
-        # so they'd otherwise pin themselves to the top of a list whose whole
-        # purpose is picking what to finish next.
-        "fastest": (
-            "CASE WHEN ug.completion_pct >= 100 THEN 1 ELSE 0 END, "
-            f"({_HLTB_REMAINING_SQL}) ASC NULLS LAST, pg.id"
-        ),
-    }[sort]
-
-    filters = ["ug.total_achievements > 0", "la.user_id = %s"]
-    params: list = [user["id"]]
-
-    if platform:
-        filters.append("pg.platform = %s")
-        params.append(platform)
-    if console:
-        # Token match: a game tagged "PS5,PS4" appears under the PS5 filter too.
-        filters.append("strpos(',' || pg.psn_console || ',', %s) > 0")
-        params.append(f",{console},")
-    if search:
-        filters.append("pg.name ILIKE %s")
-        params.append(f"%{search}%")
-    if completion == "completed":
-        filters.append("ug.completion_pct >= 100")
-    elif completion == "in_progress":
-        filters.append("ug.earned_achievements > 0 AND ug.completion_pct < 100")
-    elif completion == "not_started":
-        filters.append("ug.earned_achievements = 0")
-
-    where = "WHERE " + " AND ".join(filters)
+    # One row per deck (or per ungrouped entry). Orderings end with the deck
+    # key — monotonic in pg.id for ungrouped entries — so paginated results
+    # stay stable however many rows share a sort value.
     offset = (page - 1) * page_size
-
     pool = await db.get_pool()
     async with pool.connection() as conn:
+        # Filters pick the decks to show: a deck matches when any member does.
+        filters: list[str] = []
+        params: list = [user["id"]]
+        if platform:
+            filters.append("platform = %s")
+            params.append(platform)
+        if console:
+            # Token match: a game tagged "PS5,PS4" appears under the PS5 filter too.
+            filters.append("strpos(',' || psn_console || ',', %s) > 0")
+            params.append(f",{console},")
+        if search:
+            # raw_name is the synced platform name; a deck also matches its canonical name.
+            filters.append("(raw_name ILIKE %s OR canonical_name ILIKE %s)")
+            params += [f"%{search}%"] * 2
+        if completion:
+            filters.append(f"({_DECK_COMPLETION_FILTERS[completion]})")
+        hit = "SELECT DISTINCT gkey FROM base"
+        if filters:
+            hit += " WHERE " + " AND ".join(filters)
+
         total_row = await _fetchrow(
             conn,
-            f"""
-            SELECT COUNT(*) AS cnt
-            FROM user_games ug
-            JOIN platform_games pg ON pg.id = ug.platform_game_id
-            JOIN linked_accounts la ON la.id = ug.linked_account_id
-            {where}
-            """,
+            _BASE_CTE + f"SELECT COUNT(*) AS cnt FROM ({hit}) AS hit",
             *params,
         )
         rows = await _fetch(
             conn,
-            f"""
-            SELECT
-                pg.id               AS platform_game_id,
-                pg.platform,
-                pg.platform_app_id,
-                CASE WHEN pg.platform = 'ubisoft' THEN COALESCE(ig.name, pg.name) ELSE pg.name END AS name,
-                COALESCE(pg.icon_url_override, pg.icon_url) AS icon_url,
-                pg.store_id,
-                pg.psn_console,
-                pg.sgdb_cover_url,
-                COALESCE(pg.portrait_cover_url, ig.cover_url) AS igdb_cover_url,
-                ug.playtime_minutes,
-                ug.earned_achievements,
-                ug.total_achievements,
-                ug.completion_pct,
-                ug.last_played_at,
-                {_HLTB_REMAINING_SQL} AS hltb_remaining
-            FROM user_games ug
-            JOIN platform_games pg ON pg.id = ug.platform_game_id
-            JOIN linked_accounts la ON la.id = ug.linked_account_id
-            LEFT JOIN igdb_games ig ON ig.id = pg.igdb_id AND pg.igdb_id > 0
-            {where}
-            ORDER BY {order}
+            _BASE_CTE
+            + f"""
+            SELECT base.* FROM base
+            JOIN ({hit}) AS hit USING (gkey)
+            WHERE rn = 1
+            ORDER BY {_DECK_ORDER[sort]}
             LIMIT %s OFFSET %s
             """,
             *params, page_size, offset,
         )
-
-    return {
-        "total": total_row["cnt"],
-        "page": page,
-        "page_size": page_size,
-        "games": [dict(r) for r in rows],
-    }
+        return _games_page(total_row["cnt"], page, page_size, await _build_decks(conn, user["id"], rows))
 
 
 @app.get("/api/psn/consoles")
@@ -1019,6 +1141,92 @@ async def achievements_search(
         "page_size": page_size,
         "achievements": [dict(r) for r in rows],
     }
+
+
+@app.post("/api/games/group")
+async def group_games_endpoint(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
+    """Link platform entries into one canonical game (one deck in the library)."""
+    ids = sorted(set(ids))
+    if len(ids) < 2:
+        raise HTTPException(status_code=400, detail="select at least two games")
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        if await db.owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
+            raise HTTPException(status_code=404, detail="game not found")
+        target = await db.group_games(conn, _user["id"], ids)
+        await conn.commit()
+    return {"canonical_game_id": target}
+
+
+@app.post("/api/games/ungroup")
+async def ungroup_games_endpoint(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
+    """Detach platform entries from their canonical game."""
+    ids = sorted(set(ids))
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        if await db.owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
+            raise HTTPException(status_code=404, detail="game not found")
+        await db.ungroup_games(conn, ids)
+        await conn.commit()
+    return {"ungrouped": len(ids)}
+
+
+@app.get("/api/games/grouping-suggestions")
+async def grouping_suggestions(user: dict = Depends(require_user)):
+    """Clusters of the user's platform entries that look like the same game."""
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        rows = await _fetch(
+            conn,
+            """
+            SELECT pg.id AS platform_game_id, pg.platform, pg.psn_console, pg.name,
+                   MAX(ug.completion_pct) AS completion_pct, pg.canonical_game_id,
+                   CASE WHEN pg.igdb_id > 0 THEN pg.igdb_id END AS igdb_id,
+                   (SELECT ig2.name FROM igdb_games ig2 WHERE ig2.id = pg.igdb_id) AS igdb_name,
+                   COALESCE((
+                       SELECT array_agg(a.name) FROM igdb_game_aliases a WHERE a.igdb_id = pg.igdb_id
+                   ), '{}') AS aliases
+            FROM user_games ug
+            JOIN platform_games pg ON pg.id = ug.platform_game_id
+            JOIN linked_accounts la ON la.id = ug.linked_account_id
+            WHERE la.user_id = %s AND ug.total_achievements > 0
+            GROUP BY pg.id
+            """,
+            user["id"],
+        )
+        dismissed = await _fetch(
+            conn,
+            "SELECT pg_a, pg_b FROM game_group_dismissed WHERE user_id = %s",
+            user["id"],
+        )
+    by_id = {r["platform_game_id"]: r for r in rows}
+    clusters = grouping.build_suggestions(
+        [dict(r) for r in rows],
+        {(d["pg_a"], d["pg_b"]) for d in dismissed},
+    )
+    return {"suggestions": [{"games": [by_id[i] for i in cluster]} for cluster in clusters]}
+
+
+@app.post("/api/games/grouping-suggestions/dismiss")
+async def dismiss_grouping_suggestion(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
+    """Remember, for this user, that these entries are not the same game."""
+    ids = sorted(set(ids))
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        if await db.owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
+            raise HTTPException(status_code=404, detail="game not found")
+        pairs = [(a, b) for i, a in enumerate(ids) for b in ids[i + 1:]]
+        if pairs:
+            async with conn.cursor() as cur:
+                await cur.executemany(
+                    """
+                    INSERT INTO game_group_dismissed (user_id, pg_a, pg_b)
+                    VALUES (%s, %s, %s) ON CONFLICT DO NOTHING
+                    """,
+                    [(_user["id"], a, b) for a, b in pairs],
+                )
+        await conn.commit()
+    return {"dismissed": len(pairs)}
 
 
 @app.get("/api/games/{platform_game_id}")

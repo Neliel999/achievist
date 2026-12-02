@@ -1,0 +1,63 @@
+"""
+A grouped game in the real library: select mode groups the two seeded games,
+clicking the deck fans the member cards out (the front card stays put), a
+member card opens its own detail page, Back lands on the still-expanded deck,
+and a second click on the deck collapses it.
+
+The database is seeded once per session and the layout tests rely on the
+seeded games being listed separately, so this ungroups them again at the end.
+"""
+
+from urllib.parse import parse_qs, urlparse
+
+
+async def _front_y(page) -> float:
+    box = await page.get_by_role("heading", name="A Finished Game").first.bounding_box()
+    return box["y"]
+
+
+async def test_grouped_entries_form_a_deck_that_expands_in_place(page, base_url):
+    listed = await page.request.get(f"{base_url}/api/games")
+    ids = [g["platform_game_id"] for g in (await listed.json())["games"]]
+    assert len(ids) == 2
+    try:
+        await page.goto(f"{base_url}/?tab=games", wait_until="networkidle")
+
+        # Group the two seeded entries from the library's select mode.
+        await page.get_by_title("Group games").click()
+        await page.get_by_role("heading", name="A Finished Game").click()
+        await page.get_by_role("heading", name="A Game In Progress").click()
+        await page.get_by_role("button", name="Group selected", exact=True).click()
+
+        front = page.get_by_role("heading", name="A Finished Game").first
+        await front.wait_for(timeout=5000)
+        # wait for the reload that turns the two entries into one deck:
+        # a single card left, so a single progress bar
+        await page.get_by_role("progressbar").first.wait_for(timeout=5000)
+        await page.wait_for_function("document.querySelectorAll('[role=progressbar]').length === 1")
+        # both entries are now one deck: the second one is no longer listed on its own
+        assert await page.get_by_role("heading", name="A Game In Progress").count() == 0
+        collapsed_y = await _front_y(page)
+
+        # clicking the deck fans the member cards out; the front card stays put
+        await front.click()
+        await page.get_by_role("heading", name="A Game In Progress").wait_for(timeout=5000)
+        assert parse_qs(urlparse(page.url).query)["deck"]
+        assert abs((await _front_y(page)) - collapsed_y) < 2
+
+        # a member card opens that entry's detail page; Back restores the deck
+        await page.get_by_role("heading", name="A Game In Progress").click()
+        await page.wait_for_url("**/games/*", timeout=5000)
+        await page.go_back(wait_until="networkidle")
+        await front.wait_for(timeout=5000)
+
+        # clicking the expanded deck again collapses it
+        await front.click()
+        await front.wait_for(timeout=5000)
+        assert "deck" not in parse_qs(urlparse(page.url).query)
+        await page.wait_for_timeout(300)
+        assert await page.get_by_role("heading", name="A Game In Progress").count() == 0
+    finally:
+        query = "&".join(f"ids={i}" for i in ids)
+        ungroup = await page.request.post(f"{base_url}/api/games/ungroup?{query}")
+        assert ungroup.status == 200, await ungroup.text()
