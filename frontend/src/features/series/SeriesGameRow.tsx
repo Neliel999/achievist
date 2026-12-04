@@ -1,6 +1,7 @@
 import { Clock, Trash2, Trophy } from "lucide-react";
 import type { SeriesGame } from "../../types";
 import { fmtPlaytime, fmtDate } from "../../lib/format";
+import { platformLabel } from "../../lib/platforms";
 import { PlatformBadge } from "../../components/PlatformBadge";
 
 export const ENTRY_TYPE_LABELS: Record<string, string> = {
@@ -69,10 +70,27 @@ export function SeriesGameRow({
 
         <span className="w-9 flex-shrink-0 text-right text-xs font-medium tabular-nums text-muted">{pct}%</span>
 
-        <span className="hidden flex-shrink-0 items-center gap-1 sm:flex">
-          {game.platforms.map((p) => (
-            <PlatformBadge key={p} platform={p} />
-          ))}
+        {/* the deck strip, same as on a Game tab deck card: one badge per
+            member platform row, with the console tag standing alone
+            ("PS5", "PS4", …) and the per-platform completion alongside */}
+        <span className="hidden flex-shrink-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-muted sm:flex">
+          {game.members.length > 1 ? (
+            game.members.map((m) => (
+              <span
+                key={m.platform_game_id}
+                aria-label={`${platformLabel(m.platform)} ${Math.round(m.completion_pct ?? 0)}%`}
+                className="inline-flex items-center gap-1"
+              >
+                <PlatformBadge platform={m.platform} console={m.psn_console} />
+                {Math.round(m.completion_pct ?? 0)}%
+              </span>
+            ))
+          ) : (
+            <PlatformBadge
+              platform={game.members[0]?.platform ?? game.platforms[0]}
+              console={game.members[0]?.psn_console}
+            />
+          )}
         </span>
       </button>
 

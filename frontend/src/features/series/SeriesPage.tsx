@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Layers, Plus, Trophy } from "lucide-react";
 import { api } from "../../api";
 import type { SeriesSummary } from "../../types";
-import { SeriesEditModal } from "../../components/SeriesEditModal";
+import { CardArt } from "../../components/CardArt";
+import { SeriesEditModal } from "./SeriesEditModal";
 import { Skeleton } from "../../components/Skeleton";
+import { Surface } from "../../components/ui";
+import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { useAuth } from "../../lib/auth";
 
 export function SeriesPage() {
   const { user } = useAuth();
-  const navigate = useNavigate();
   const [series, setSeries] = useState<SeriesSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -51,14 +53,7 @@ export function SeriesPage() {
       {!series && !error && (
         <div className="flex flex-col gap-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-4 rounded-card border border-line bg-ink-850 p-4">
-              <Skeleton className="h-14 w-14 flex-shrink-0 rounded-card" />
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-5 w-1/3" />
-                <Skeleton className="h-3 w-2/3" />
-                <Skeleton className="h-2 w-full max-w-md" />
-              </div>
-            </div>
+            <Skeleton key={i} className="h-36 w-full rounded-card" />
           ))}
         </div>
       )}
@@ -73,7 +68,7 @@ export function SeriesPage() {
 
       <div className="flex flex-col gap-3">
         {series?.map((s) => (
-          <SeriesCard key={s.id} series={s} onClick={() => navigate(`/series/${s.slug}`)} />
+          <SeriesCard key={s.id} series={s} />
         ))}
       </div>
 
@@ -82,48 +77,77 @@ export function SeriesPage() {
   );
 }
 
-function SeriesCard({ series: s, onClick }: { series: SeriesSummary; onClick: () => void }) {
+// Same card language as the Games tab: full-bleed SGDB hero covering the whole
+// card (falling back to the icon as ambient art), left gradient carrying the
+// text, progress bar at the bottom — a touch taller than a game card.
+function SeriesCard({ series: s }: { series: SeriesSummary }) {
   const pct = Math.round(s.completion_pct ?? 0);
+  const tag =
+    pct >= 100 ? { label: "Mastered", cls: "bg-accent/20 text-accent" } :
+    pct >= 80 ? { label: "Finished", cls: "bg-good/15 text-good" } :
+    null;
   return (
-    <button
-      onClick={onClick}
-      className="group flex w-full items-center gap-4 rounded-card border border-line bg-ink-850 p-4 text-left transition hover:border-ink-600 hover:bg-ink-800 sm:p-5"
+    <Surface
+      as={Link}
+      to={`/series/${s.slug}`}
+      hover
+      className="group relative flex h-36 w-full overflow-hidden text-left"
     >
-      {s.icon_url ? (
-        <img
-          src={s.icon_url}
-          alt=""
-          className="h-14 w-14 flex-shrink-0 rounded-card object-cover ring-1 ring-black/40"
-          loading="lazy"
-        />
-      ) : (
-        <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-card bg-ink-900 text-faint">
-          <Layers size={22} />
+      <CardArt wide={s.hero_url} fallback={s.icon_url} icon={<Layers size={22} />} />
+
+      {/* on the fallback path, show the icon crisply in a properly-fit box
+          instead of only as an unrecognizable blur */}
+      {s.icon_url && !s.hero_url && (
+        <div className="relative z-10 flex flex-shrink-0 items-center pl-4">
+          <img
+            src={imgUrl(s.icon_url)}
+            alt=""
+            onError={imgUrlFallback}
+            className="h-20 w-20 rounded-md object-cover ring-1 ring-black/40"
+            loading="lazy"
+          />
         </div>
       )}
 
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <div className="truncate text-base font-semibold text-slate-100">{s.name}</div>
-          <span className="flex-shrink-0 text-sm font-semibold tabular-nums text-muted">{pct}%</span>
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-center gap-1.5 px-4 py-3">
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="truncate text-[15px] font-semibold text-slate-100 drop-shadow-sm">{s.name}</h3>
+          {tag && (
+            <span className={`flex-shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${tag.cls}`}>
+              {tag.label}
+            </span>
+          )}
         </div>
-        {s.description && <div className="mt-0.5 line-clamp-2 text-xs text-muted">{s.description}</div>}
-        <div className="mt-2 flex items-center gap-3 text-[11px] text-muted">
+
+        {s.description && <div className="line-clamp-1 text-xs text-muted">{s.description}</div>}
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted">
           <span>
             {s.completed_count}/{s.game_count} games
           </span>
           <span className="inline-flex items-center gap-1">
-            <Trophy size={11} className="text-faint" />
+            <Trophy size={12} className="text-faint" />
             {s.total_earned}/{s.total_possible}
           </span>
         </div>
-        <div className="mt-2 h-2 w-full max-w-md overflow-hidden rounded-full bg-ink-700">
+
+        <div className="flex items-center gap-2">
           <div
-            className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
-            style={{ width: `${pct}%` }}
-          />
+            role="progressbar"
+            aria-label="Series progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+            className="h-1.5 max-w-56 flex-1 overflow-hidden rounded-full bg-ink-900/80"
+          >
+            <div
+              className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <span className="w-9 text-right text-[11px] font-medium tabular-nums text-muted">{pct}%</span>
         </div>
       </div>
-    </button>
+    </Surface>
   );
 }

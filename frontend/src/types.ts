@@ -382,6 +382,9 @@ export interface SeriesSummary {
   slug: string;
   description: string | null;
   icon_url: string | null;
+  // Landscape hero art (SteamGridDB) shown full-bleed on the series card; the
+  // API falls back to the first member game's SGDB cover when NULL.
+  hero_url: string | null;
   game_count: number;
   completed_count: number;
   total_earned: number;
@@ -389,8 +392,19 @@ export interface SeriesSummary {
   completion_pct: number;
 }
 
+// One platform row of a merged series game — the "deck" members, each with
+// its console tag so the UI can render the same per-console badges as the
+// Games tab (PS5/PS4/PS3/PS Vita instead of a generic "PlayStation").
+export interface SeriesGameMember {
+  platform_game_id: number;
+  platform: string;
+  psn_console: string | null;
+  completion_pct: number | null;
+}
+
 // One logical game inside a series: member platform rows sharing an IGDB id
-// are merged server-side, so `platforms` can hold several entries.
+// or a canonical (deck) group are merged server-side, so `platforms` and
+// `members` can hold several entries.
 export interface SeriesGame {
   game_key: number;
   platform_game_id: number;
@@ -399,6 +413,7 @@ export interface SeriesGame {
   sgdb_cover_url: string | null;
   igdb_cover_url: string | null;
   platforms: string[];
+  members: SeriesGameMember[];
   order_index: number;
   entry_types: string[];
   earned_achievements: number;

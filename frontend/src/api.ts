@@ -238,11 +238,22 @@ export const api = {
   seriesList: () => get<SeriesSummary[]>("/api/series"),
   seriesDetail: (slug: string, entryType?: string) =>
     get<SeriesDetail>(`/api/series/${encodeURIComponent(slug)}${entryType ? `?entry_type=${entryType}` : ""}`),
-  createSeries: (body: { name: string; slug?: string; description?: string | null; icon_url?: string | null }) =>
-    send<SeriesSummary>("/api/series", "POST", body),
+  createSeries: (body: {
+    name: string;
+    slug?: string;
+    description?: string | null;
+    icon_url?: string | null;
+    hero_url?: string | null;
+  }) => send<SeriesSummary>("/api/series", "POST", body),
   updateSeries: (
     id: number,
-    body: Partial<{ name: string; slug: string; description: string | null; icon_url: string | null }>,
+    body: Partial<{
+      name: string;
+      slug: string;
+      description: string | null;
+      icon_url: string | null;
+      hero_url: string | null;
+    }>,
   ) => send<SeriesSummary>(`/api/series/${id}`, "PATCH", body),
   addSeriesGame: (id: number, body: { game_id: number; order_index?: number; entry_types?: string[] }) =>
     send<{ series_id: number; game_id: number; order_index: number; entry_types: string[] }>(
