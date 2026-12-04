@@ -6,9 +6,17 @@ import { PlatformBreakdownWidget } from "./PlatformBreakdownWidget";
 import { QuickWinsWidget } from "./QuickWinsWidget";
 import { RecentUnlocksWidget } from "./RecentUnlocksWidget";
 import type { WidgetDefinition, WidgetId } from "./types";
-import type { HomeLayout } from "../types";
+import type { HomeLayout, PlatformChart, WidgetPrefs, WidgetSettings } from "../types";
 
-export type { WidgetContext, WidgetDefinition, WidgetId, QuickWinItem } from "./types";
+export type { WidgetContext, WidgetDefinition, WidgetId, WidgetSettingSpec, QuickWinItem } from "./types";
+
+/** Dashboard grid geometry. Sizes are spans, not pixels, so they survive any
+ * viewport; the server clamps to the same bounds (app/main.py HOME_GRID_COLS). */
+export const GRID_COLS = 6;
+export const MAX_W = 6;
+export const MAX_H = 8;
+export const DEFAULT_W = 6;
+export const DEFAULT_H = 3;
 
 /**
  * The Home dashboard's widget catalog.
@@ -56,7 +64,14 @@ export const WIDGETS: WidgetDefinition[] = [
     icon: <Gamepad2 size={14} />,
     defaultVisible: false,
     emptyHint: "No play dates recorded yet.",
-    render: (ctx) => (ctx.lastPlayed ? <LastPlayedWidget {...ctx} /> : null),
+    settings: [
+      { key: "count", kind: "number", label: "Games in the carousel", min: 1, max: 20, default: 5,
+        hint: "How many of your last played games the widget cycles through" },
+    ],
+    render: (ctx, prefs) =>
+      ctx.recentGames.length > 0 ? (
+        <LastPlayedWidget {...ctx} count={prefs.settings?.count ?? 5} />
+      ) : null,
   },
   {
     id: "recent-unlocks",
@@ -65,7 +80,14 @@ export const WIDGETS: WidgetDefinition[] = [
     icon: <Flame size={14} />,
     defaultVisible: false,
     emptyHint: "Nothing unlocked recently.",
-    render: (ctx) => (ctx.recentUnlocks.length > 0 ? <RecentUnlocksWidget {...ctx} /> : null),
+    settings: [
+      { key: "days", kind: "number", label: "Show last (days)", min: 1, max: 90, default: 7,
+        hint: "Look-back window for the unlock feed" },
+    ],
+    render: (ctx, prefs) =>
+      ctx.recentUnlocks.length > 0 ? (
+        <RecentUnlocksWidget {...ctx} days={prefs.settings?.days ?? 7} />
+      ) : null,
   },
   {
     id: "platform-breakdown",
@@ -74,7 +96,24 @@ export const WIDGETS: WidgetDefinition[] = [
     icon: <LayoutGrid size={14} />,
     defaultVisible: false,
     emptyHint: "No platforms synced yet.",
-    render: (ctx) => (ctx.byPlatform.length > 0 ? <PlatformBreakdownWidget {...ctx} /> : null),
+    settings: [
+      {
+        key: "chart",
+        kind: "select",
+        label: "Chart",
+        default: "list" as PlatformChart,
+        options: [
+          { value: "list", label: "List (default)" },
+          { value: "pie", label: "Pie chart" },
+          { value: "donut", label: "Donut chart" },
+          { value: "bar", label: "Bar graph" },
+        ],
+      },
+    ],
+    render: (ctx, prefs) =>
+      ctx.byPlatform.length > 0 ? (
+        <PlatformBreakdownWidget {...ctx} chart={prefs.settings?.chart ?? "list"} />
+      ) : null,
   },
 ];
 
@@ -121,7 +160,80 @@ export function normalizeHomeLayout(raw: HomeLayout | null | undefined): HomeLay
   }
 
   if (order.length === 0) return { ...DEFAULT_HOME_LAYOUT };
-  return { order, hidden };
+  const result: HomeLayout = { order, hidden };
+
+  // Per-widget prefs (sizes + settings). The server is the strict validator on
+  // save; here we just clamp to the same bounds so a hand-edited row or a
+  // newer server value can never break rendering.
+  const rawWidgets = (raw as HomeLayout).widgets;
+  if (rawWidgets && typeof rawWidgets === "object" && !Array.isArray(rawWidgets)) {
+    const norm: Record<string, WidgetPrefs> = {};
+    for (const [id, prefs] of Object.entries(rawWidgets)) {
+      if (!known.has(id) || !prefs || typeof prefs !== "object") continue;
+      const entry: WidgetPrefs = {};
+      if (Number.isInteger(prefs.w)) entry.w = Math.min(Math.max(prefs.w as number, 1), MAX_W);
+      if (Number.isInteger(prefs.h)) entry.h = Math.min(Math.max(prefs.h as number, 1), MAX_H);
+      const spec = WIDGETS.find((w) => w.id === id)?.settings ?? [];
+      if (prefs.settings && typeof prefs.settings === "object") {
+        const ns: WidgetSettings = {};
+        for (const s of spec) {
+          const v = prefs.settings[s.key];
+          if (v === undefined) continue;
+          if (s.kind === "number" && Number.isInteger(v)) {
+            (ns as Record<string, unknown>)[s.key] = Math.min(Math.max(v as number, s.min), s.max);
+          } else if (s.kind === "select" && s.options.some((o) => o.value === v)) {
+            (ns as Record<string, unknown>)[s.key] = v;
+          }
+        }
+        if (Object.keys(ns).length > 0) entry.settings = ns;
+      }
+      if (Object.keys(entry).length > 0) norm[id] = entry;
+    }
+    if (Object.keys(norm).length > 0) result.widgets = norm;
+  }
+  return result;
+}
+
+/** This widget's stored prefs (empty object when never customized). */
+export function widgetPrefs(layout: HomeLayout, id: WidgetId): WidgetPrefs {
+  return layout.widgets?.[id] ?? {};
+}
+
+/** The widget's grid spans, clamped, with defaults for an untouched layout. */
+export function widgetSpan(layout: HomeLayout, id: WidgetId): { w: number; h: number } {
+  const prefs = widgetPrefs(layout, id);
+  return {
+    w: Number.isInteger(prefs.w) ? Math.min(Math.max(prefs.w as number, 1), MAX_W) : DEFAULT_W,
+    h: Number.isInteger(prefs.h) ? Math.min(Math.max(prefs.h as number, 1), MAX_H) : DEFAULT_H,
+  };
+}
+
+/** One setting with its spec default as fallback. */
+export function widgetSetting<K extends "count" | "days" | "chart">(
+  layout: HomeLayout,
+  id: WidgetId,
+  key: K,
+): NonNullable<WidgetSettings[K]> | undefined {
+  const spec = WIDGETS.find((w) => w.id === id)?.settings?.find((s) => s.key === key);
+  const v = layout.widgets?.[id]?.settings?.[key];
+  if (v !== undefined) return v as NonNullable<WidgetSettings[K]>;
+  return spec?.default as NonNullable<WidgetSettings[K]> | undefined;
+}
+
+/** Merge a prefs patch for one widget into the layout (settings deep-merged,
+ * undefined values dropped so the saved payload stays clean). */
+export function setWidgetPrefs(layout: HomeLayout, id: WidgetId, patch: WidgetPrefs): HomeLayout {
+  const current = layout.widgets?.[id] ?? {};
+  const merged: WidgetPrefs = {
+    ...current,
+    ...patch,
+    settings: { ...current.settings, ...patch.settings },
+  };
+  const clean: WidgetPrefs = {};
+  if (merged.w !== undefined) clean.w = merged.w;
+  if (merged.h !== undefined) clean.h = merged.h;
+  if (merged.settings && Object.keys(merged.settings).length > 0) clean.settings = merged.settings;
+  return { ...layout, widgets: { ...layout.widgets, [id]: clean } };
 }
 
 /** The widgets in render order, hidden ones removed. */

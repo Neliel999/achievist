@@ -1,6 +1,11 @@
-import type { ReactNode } from "react";
-import { ChevronDown, ChevronUp, GripVertical, X } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
+import { ChevronDown, ChevronUp, GripVertical, SlidersHorizontal, X } from "lucide-react";
 import { Surface } from "./ui";
+import { WidgetSettings } from "./WidgetSettings";
+import { MAX_H, MAX_W } from "../widgets/registry";
+import type { WidgetSettingSpec } from "../widgets/types";
+
+export type ResizeDir = "wider" | "narrower" | "taller" | "shorter";
 
 /**
  * One widget's frame: title bar, its body, and — only in customize mode —
@@ -34,6 +39,15 @@ export function WidgetShell({
   canMoveUp = false,
   canMoveDown = false,
   onHide,
+  style,
+  fill = false,
+  span,
+  onResize,
+  settingsSpec,
+  settingsValues,
+  onSetting,
+  settingsOpen = false,
+  onToggleSettings,
 }: {
   title: string;
   icon?: ReactNode;
@@ -51,16 +65,32 @@ export function WidgetShell({
   canMoveUp?: boolean;
   canMoveDown?: boolean;
   onHide?: () => void;
+  /** Grid placement, set by the dashboard grid on the card itself. */
+  style?: CSSProperties;
+  /** Grid mode: the card fills its grid cell and the body scrolls. */
+  fill?: boolean;
+  /** Current spans, for disabling resize buttons at the bounds. */
+  span?: { w: number; h: number };
+  onResize?: (dir: ResizeDir) => void;
+  settingsSpec?: WidgetSettingSpec[];
+  settingsValues?: Record<string, number | string>;
+  onSetting?: (key: string, value: number | string) => void;
+  settingsOpen?: boolean;
+  onToggleSettings?: () => void;
 }) {
   const control =
     "flex h-7 w-7 items-center justify-center rounded-md border border-line/70 bg-ink-800 text-muted transition hover:bg-ink-700 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-ink-800";
 
+  const resizeBtn =
+    "flex h-7 min-w-7 items-center justify-center rounded-md border border-line/70 bg-ink-800 px-1 text-[11px] font-semibold text-muted transition hover:bg-ink-700 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-ink-800";
+
   return (
     <Surface
       variant={framed ? "solid" : "glass"}
+      style={style}
       className={`${framed ? "" : "border-transparent bg-transparent"} ${
-        dragging ? "opacity-50" : ""
-      } ${isDropTarget ? "ring-2 ring-accent/60" : ""}`}
+        fill ? "flex h-full flex-col overflow-hidden" : ""
+      } ${dragging ? "opacity-50" : ""} ${isDropTarget ? "ring-2 ring-accent/60" : ""}`}
       // Drag lives on the wrapper so the whole card is the drag source; the
       // handler is a no-op outside customize mode, where `draggable` is off.
       draggable={customizing}
@@ -85,6 +115,57 @@ export function WidgetShell({
             >
               <GripVertical size={14} />
             </span>
+            {onResize && span && (
+              <span className="flex items-center gap-0.5" role="group" aria-label={`Resize ${title}`}>
+                <button
+                  type="button"
+                  onClick={() => onResize("narrower")}
+                  disabled={span.w <= 1}
+                  aria-label={`Make ${title} narrower`}
+                  className={resizeBtn}
+                >
+                  W−
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onResize("wider")}
+                  disabled={span.w >= MAX_W}
+                  aria-label={`Make ${title} wider`}
+                  className={resizeBtn}
+                >
+                  W+
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onResize("shorter")}
+                  disabled={span.h <= 1}
+                  aria-label={`Make ${title} shorter`}
+                  className={resizeBtn}
+                >
+                  H−
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onResize("taller")}
+                  disabled={span.h >= MAX_H}
+                  aria-label={`Make ${title} taller`}
+                  className={resizeBtn}
+                >
+                  H+
+                </button>
+              </span>
+            )}
+            {settingsSpec && settingsSpec.length > 0 && onSetting && (
+              <button
+                type="button"
+                onClick={onToggleSettings}
+                aria-pressed={settingsOpen}
+                aria-label={`Settings for ${title}`}
+                className={`${control} ${settingsOpen ? "border-accent/50 bg-accent/15 text-accent" : ""}`}
+              >
+                <SlidersHorizontal size={14} />
+              </button>
+            )}
             <button
               type="button"
               onClick={onMoveUp}
@@ -114,7 +195,12 @@ export function WidgetShell({
           </div>
         )}
       </div>
-      <div className={framed ? "p-4 pt-2" : "pb-1"}>{children}</div>
+      {customizing && settingsOpen && settingsSpec && onSetting && (
+        <WidgetSettings specs={settingsSpec} values={settingsValues ?? {}} onChange={onSetting} />
+      )}
+      <div className={`${framed ? "p-4 pt-2" : "pb-1"} ${fill ? "min-h-0 flex-1 overflow-y-auto" : ""}`}>
+        {children}
+      </div>
     </Surface>
   );
 }

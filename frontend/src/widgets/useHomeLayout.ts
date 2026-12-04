@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useToast } from "../components/Toast";
-import type { HomeLayout } from "../types";
+import type { HomeLayout, WidgetPrefs } from "../types";
 import {
   DEFAULT_HOME_LAYOUT,
   moveWidget,
   normalizeHomeLayout,
   reorderWidgets,
+  setWidgetPrefs,
   setWidgetVisibility,
   visibleWidgetIds,
 } from "./registry";
@@ -127,6 +128,10 @@ export function useHomeLayout() {
     [apply],
   );
   const reset = useCallback(() => apply({ ...DEFAULT_HOME_LAYOUT }), [apply]);
+  const setPrefs = useCallback(
+    (id: WidgetId, patch: WidgetPrefs) => apply(setWidgetPrefs(layoutRef.current, id, patch)),
+    [apply],
+  );
 
   return {
     layout,
@@ -140,5 +145,6 @@ export function useHomeLayout() {
     move,
     reorder,
     reset,
+    setPrefs,
   };
 }
