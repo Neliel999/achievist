@@ -1,229 +1,57 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
-import { ChevronDown, Crown, Gamepad2, History, Medal, Target, Trophy, Zap } from "lucide-react";
+import { Check, Gamepad2, Pencil } from "lucide-react";
 import { api } from "../../api";
-import { platformLabel } from "../../lib/platforms";
-import { fmtDate, fmtRelative } from "../../lib/format";
-import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
-import { milestoneTier } from "../../lib/milestoneTier";
-import { FADE_UP, usePageTransition } from "../../lib/motion";
-import { ProgressBar, ProgressRing, SectionHeading, Surface } from "../../components/ui";
-import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
-import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../../types";
+import { SectionHeading, Surface } from "../../components/ui";
+import { WidgetPicker } from "../../components/WidgetPicker";
+import { WidgetShell } from "../../components/WidgetShell";
+import { widgetById, type QuickWinItem, type WidgetContext, type WidgetId } from "../../widgets/registry";
+import { useHomeLayout } from "../../widgets/useHomeLayout";
+import type {
+  ChaseListItem,
+  FamilyUnlockEvent,
+  Game,
+  MilestonesResponse,
+  PlatformSummary,
+} from "../../types";
 
 /**
- * The forward-looking half of the app: what to play next, what's nearly done,
- * and which landmarks you just passed. These panels started out bolted onto
- * the Statistics page, which turned out to be the wrong home for them —
- * Statistics is where you go to look back, not to decide what to do next.
+ * The dashboard: what to play next, what's nearly done, and what just landed.
+ *
+ * These panels started out bolted onto the Statistics page, then became a
+ * fixed stack here. Now they come out of the widget registry
+ * (widgets/registry.tsx) in whatever order the player saved — add, move and
+ * remove happen in customize mode, and the layout lives on their user row so
+ * it follows them between devices.
+ *
+ * Everything one widget needs is fetched here, once, and handed to the
+ * widgets as data: a widget is a pure function of `WidgetContext`, so
+ * reordering the grid never re-runs a request.
  */
-
-interface QuickWinItem {
-  platform_game_id: number;
-  name: string;
-  platform: string;
-  icon_url: string | null;
-  earned_achievements: number;
-  total_achievements: number;
-  completion_pct: number;
-  remaining: number;
-}
-
-// A milestone crossed within this many days still reads as "just happened",
-// and gets the celebratory treatment rather than being filed away as history.
-const MILESTONE_FRESH_DAYS = 30;
-
-function daysSince(iso: string): number {
-  return (Date.now() - new Date(iso).getTime()) / 86_400_000;
-}
-
-function MilestoneTrackCard({
-  label,
-  unit,
-  icon,
-  track,
-}: {
-  label: string;
-  // Takes the count because the first milestone in both tracks can be 1
-  // ("1 game mastered", not "1 games mastered").
-  unit: (n: number) => string;
-  icon: React.ReactNode;
-  track: MilestoneTrack;
-}) {
-  const latest = track.reached[0] ?? null;
-  const badge = milestoneTier(latest?.tier);
-  const fresh = !!latest?.reached_at && daysSince(latest.reached_at) <= MILESTONE_FRESH_DAYS;
-  const next = track.next;
-  // Progress runs from zero rather than from the last milestone: "1,240 of
-  // 2,500" is the number people actually track toward, and it keeps the gauge
-  // comparable between the two cards. It is drawn once, as the ring around the
-  // number — a second bar underneath said the same thing twice.
-  const pct = next ? Math.min(100, (next.current / next.threshold) * 100) : 100;
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const navigate = useNavigate();
-  // One panel id per card, so the History toggle's aria-controls points at the
-  // list it actually owns (the two tracks render the same component twice).
-  const historyId = `milestone-history-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-
-  return (
-    <Surface variant={fresh ? "accent-strong" : "solid"} className="relative p-4">
-      <div className="flex items-center justify-between gap-2 text-xs uppercase tracking-wide text-faint">
-        <span className="flex items-center gap-2">
-          {icon}
-          {label}
-        </span>
-        {track.points_earned > 0 && (
-          <span className="tabular-nums normal-case tracking-normal">
-            {track.points_earned.toLocaleString()} pts
-          </span>
-        )}
-      </div>
-
-      {latest ? (
-        <div className="mt-3 flex items-center gap-3">
-          {/* The landmark number lives in the ring, and the ring is filled by
-              progress toward the *next* one — the number you passed and the
-              distance to the next are one object instead of two. */}
-          <ProgressRing
-            pct={pct}
-            size={68}
-            stroke={5}
-            label={latest.threshold.toLocaleString()}
-            labelClassName="text-lg font-bold"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-sm text-muted">{unit(latest.threshold)}</span>
-              <span
-                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${badge.pill} ${badge.text}`}
-              >
-                {badge.label}
-              </span>
-              {fresh && (
-                <span className="rounded-md bg-accent/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-accent">
-                  New
-                </span>
-              )}
-            </div>
-            <div className="mt-1 truncate text-xs text-muted">
-              {latest.achievement_name
-                ? `${latest.achievement_name} · ${latest.game_name}`
-                : latest.game_name ?? "milestone passed"}
-            </div>
-            <div className={`mt-0.5 text-[11px] font-semibold tabular-nums ${badge.text}`}>
-              +{latest.points.toLocaleString()} pts
-            </div>
-            {latest.reached_at && (
-              <div className="mt-0.5 text-[11px] text-faint">
-                {fresh ? fmtRelative(latest.reached_at) : fmtDate(latest.reached_at)}
-              </div>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="mt-3 text-sm text-muted">No milestones yet — the first one's in reach.</div>
-      )}
-
-      {next && (
-        <div className="mt-3 flex items-baseline justify-between gap-2 text-xs">
-          <span className="min-w-0 text-muted">
-            Next: <span className="font-semibold text-slate-200">{next.threshold.toLocaleString()}</span>
-            <span className={`ml-1.5 font-medium ${milestoneTier(next.tier).text}`}>
-              {milestoneTier(next.tier).label} · +{next.points.toLocaleString()}
-            </span>
-          </span>
-          <span className="shrink-0 tabular-nums text-faint">{next.remaining.toLocaleString()} to go</span>
-        </div>
-      )}
-
-      {track.reached.length > 0 && (
-        // z-20 keeps the toggle above the card-wide link overlay at the bottom
-        // of this component, so it is still clickable (and still focusable).
-        <div className="relative z-20 mt-3 border-t border-line/60 pt-2">
-          <button
-            type="button"
-            onClick={() => setHistoryOpen((open) => !open)}
-            aria-expanded={historyOpen}
-            aria-controls={historyId}
-            className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted transition hover:bg-ink-800 hover:text-slate-200"
-          >
-            <History size={12} />
-            History
-            <span className="tabular-nums text-faint">({track.reached.length})</span>
-            <ChevronDown
-              size={12}
-              className={`transition-transform ${historyOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-          {historyOpen && (
-            <ol id={historyId} className="mt-1 max-h-56 space-y-1 overflow-y-auto pr-1">
-              {track.reached.map((m) => {
-                const t = milestoneTier(m.tier);
-                return (
-                  <li
-                    key={m.threshold}
-                    className="flex items-center gap-2 rounded-md bg-ink-800/60 px-2 py-1.5"
-                  >
-                    {m.icon_url ? (
-                      <img src={imgUrl(m.icon_url)} onError={imgUrlFallback} alt="" className="h-6 w-6 shrink-0 rounded" />
-                    ) : (
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-ink-700 text-faint">
-                        <Trophy size={12} />
-                      </span>
-                    )}
-                    <span className="w-10 shrink-0 text-right text-xs font-bold tabular-nums text-slate-100">
-                      {m.threshold.toLocaleString()}
-                    </span>
-                    <span
-                      className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-semibold uppercase ${t.pill} ${t.text}`}
-                    >
-                      {t.label}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
-                      {m.achievement_name
-                        ? `${m.achievement_name} · ${m.game_name}`
-                        : m.game_name ?? "milestone passed"}
-                    </span>
-                    {fmtDate(m.reached_at) && (
-                      <span className="shrink-0 text-[10px] text-faint">{fmtDate(m.reached_at)}</span>
-                    )}
-                    <span className={`shrink-0 text-[10px] font-semibold tabular-nums ${t.text}`}>
-                      +{m.points.toLocaleString()}
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </div>
-      )}
-      {/* The whole card opens the Achievements page, but as a separate
-          absolutely-positioned button rather than a click handler (or
-          role="button") on the card itself: a button role would flatten the
-          milestone numbers into one opaque accessible name, and a nested
-          History button inside it would be invalid. Last in the DOM so it
-          paints above the card's text; the History block above it re-raises
-          itself with z-20 so it keeps its own clicks. */}
-      <button
-        type="button"
-        onClick={() => navigate("/achievements")}
-        aria-label={`Open ${label.toLowerCase()} in Achievements`}
-        title="Open in Achievements"
-        className="absolute inset-0 rounded-card outline-none transition hover:ring-1 hover:ring-accent/25 focus-visible:ring-2 focus-visible:ring-accent/70"
-      />
-    </Surface>
-  );
-}
-
 export function HomePage() {
-  const pageTrans = usePageTransition();
+  const navigate = useNavigate();
+  const {
+    visibleIds,
+    isCustomizing,
+    saving,
+    startCustomizing,
+    stopCustomizing,
+    setVisible,
+    move,
+    reorder,
+    reset,
+  } = useHomeLayout();
+
   const [milestones, setMilestones] = useState<MilestonesResponse | null>(null);
   const [quickWins, setQuickWins] = useState<QuickWinItem[]>([]);
   const [chaseList, setChaseList] = useState<ChaseListItem[]>([]);
+  const [lastPlayed, setLastPlayed] = useState<Game | null>(null);
+  const [recentUnlocks, setRecentUnlocks] = useState<FamilyUnlockEvent[]>([]);
+  const [byPlatform, setByPlatform] = useState<PlatformSummary[]>([]);
   const [hasAnyAccount, setHasAnyAccount] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
+  const [dragging, setDragging] = useState<WidgetId | null>(null);
+  const [dropTarget, setDropTarget] = useState<WidgetId | null>(null);
 
   useEffect(() => {
     const accounts = api
@@ -256,7 +84,30 @@ export function HomePage() {
 
     const chase = api.chaseList().then(setChaseList).catch(() => setChaseList([]));
 
-    Promise.allSettled([accounts, milestonesReq, wins, chase]).finally(() => setLoading(false));
+    // "recent" sorts last_played_at DESC NULLS LAST, so the first row with a
+    // date is the game you actually touched last — a library of never-played
+    // games still yields null rather than an arbitrary title.
+    const recent = api
+      .games({ sort: "recent", page_size: 5 })
+      .then((r) => setLastPlayed(r.games.find((g) => g.last_played_at) ?? null))
+      .catch(() => setLastPlayed(null));
+
+    // The same feed App.tsx polls for its unlock toasts, read as a list. The
+    // server hands it back oldest-first (it's an append buffer), so this
+    // reverses before taking the newest few.
+    const unlocks = api
+      .familyActivity("")
+      .then((r) => setRecentUnlocks([...r.events].reverse().slice(0, 5)))
+      .catch(() => setRecentUnlocks([]));
+
+    const platforms = api
+      .summary()
+      .then((s) => setByPlatform(s.by_platform))
+      .catch(() => setByPlatform([]));
+
+    Promise.allSettled([accounts, milestonesReq, wins, chase, recent, unlocks, platforms]).finally(() =>
+      setLoading(false),
+    );
   }, []);
 
   if (loading) return <div className="py-16 text-center text-muted">Loading…</div>;
@@ -271,6 +122,16 @@ export function HomePage() {
     );
   }
 
+  const ctx: WidgetContext = {
+    milestones,
+    quickWins,
+    chaseList,
+    lastPlayed,
+    recentUnlocks,
+    byPlatform,
+    navigate,
+  };
+
   const nothingTracked =
     quickWins.length === 0 &&
     chaseList.length === 0 &&
@@ -279,114 +140,116 @@ export function HomePage() {
 
   return (
     <div className="space-y-6">
-      <motion.div {...FADE_UP} transition={pageTrans}>
-        <SectionHeading as="h1" size="lg" gradient>
-          Welcome back
-        </SectionHeading>
-        <p className="mt-1 text-sm text-muted">
-          What to play next, what's nearly done, and what just landed.
-        </p>
-      </motion.div>
+      <div className="animate-fade-up flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <SectionHeading as="h1" size="lg" gradient>
+            Welcome back
+          </SectionHeading>
+          <p className="mt-1 text-sm text-muted">
+            What to play next, what's nearly done, and what just landed.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={isCustomizing ? stopCustomizing : startCustomizing}
+          aria-pressed={isCustomizing}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+            isCustomizing
+              ? "border-accent/50 bg-accent/15 text-accent"
+              : "border-line/40 bg-ink-900/40 text-muted hover:bg-ink-800/60 hover:text-slate-200"
+          }`}
+        >
+          {isCustomizing ? <Check size={13} /> : <Pencil size={13} />}
+          {isCustomizing ? "Done" : "Customize"}
+        </button>
+      </div>
 
-      {milestones && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <MilestoneTrackCard
-            label="Achievement milestones"
-            unit={(n) => (n === 1 ? "achievement" : "achievements")}
-            icon={<Medal size={13} />}
-            track={milestones.achievements}
-          />
-          <MilestoneTrackCard
-            label="Mastered-game milestones"
-            unit={(n) => (n === 1 ? "game mastered" : "games mastered")}
-            icon={<Crown size={13} />}
-            track={milestones.mastered}
-          />
+      {/* Saving is debounced, so it can be in flight while the pointer is
+          somewhere else entirely; a live region is the only way that reaches a
+          screen reader without stealing focus. */}
+      <span aria-live="polite" className="sr-only">
+        {saving ? "Saving your Home layout" : ""}
+      </span>
+
+      {isCustomizing && (
+        <WidgetPicker
+          visibleIds={visibleIds}
+          onToggle={setVisible}
+          onReset={reset}
+        />
+      )}
+
+      {visibleIds.length === 0 && (
+        <Surface className="p-4 text-sm text-muted">
+          Your dashboard is empty.{" "}
+          {isCustomizing
+            ? "Tick a widget above to put it back."
+            : "Hit Customize to choose what goes here."}
+        </Surface>
+      )}
+
+      {nothingTracked && visibleIds.length > 0 && (
+        <div className="rounded-card border border-line bg-ink-850 p-4 text-sm text-muted">
+          Nothing synced yet — hit <span className="font-medium text-slate-200">Sync all</span> to pull in your
+          library, and this page will fill up with what to play next.
         </div>
       )}
 
-      {nothingTracked && (
-        <Surface className="p-4 text-sm text-muted">
-          Nothing synced yet — hit <span className="font-medium text-slate-200">Sync all</span> to pull in your
-          library, and this page will fill up with what to play next.
-        </Surface>
-      )}
+      <div className="space-y-4">
+        {visibleIds.map((id, index) => {
+          const widget = widgetById(id);
+          if (!widget) return null;
+          const body = widget.render(ctx);
+          // An empty panel is dropped before it ever draws its frame — except
+          // in customize mode, where an empty panel still has to be visible to
+          // be moved or removed.
+          if (!body && !isCustomizing) return null;
 
-      {quickWins.length > 0 && (
-        <Surface className="p-4">
-          <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
-            <Zap size={15} className="text-faint" /> Quick wins
-            <span className="font-normal text-faint">— closest to done</span>
-          </div>
-          <div className="space-y-2">
-            {quickWins.map((g) => (
-              <button
-                key={g.platform_game_id}
-                onClick={() => navigate(`/games/${g.platform_game_id}`)}
-                className="flex w-full items-center gap-3 rounded-lg bg-ink-800 px-3 py-2 text-left transition hover:bg-ink-700"
-              >
-                {g.icon_url ? (
-                  <img src={imgUrl(g.icon_url)} onError={imgUrlFallback} alt="" className="h-8 w-8 shrink-0 rounded" />
-                ) : (
-                  <div className="h-8 w-8 shrink-0 rounded bg-ink-700" />
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium text-slate-100">{g.name}</div>
-                  <div className="mt-1 flex items-center gap-2">
-                    <ProgressBar pct={g.completion_pct} className="h-1.5 max-w-40 flex-1" label={`${g.name} completion`} />
-                    <span className="shrink-0 text-[11px] text-muted">{platformLabel(g.platform)}</span>
-                  </div>
-                </div>
-                <div className="shrink-0 text-right text-xs font-semibold text-slate-200">
-                  {g.remaining} left
-                  <div className="font-normal text-faint">{Math.round(g.completion_pct)}%</div>
-                </div>
-              </button>
-            ))}
-          </div>
-        </Surface>
-      )}
-
-      {chaseList.length > 0 && (
-        <Surface className="p-4">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-              <Target size={15} className="text-faint" /> Chase list
-              <span className="font-normal text-faint">— rarest locked, in what you're playing now</span>
-            </div>
-            <button
-              onClick={() => navigate("/achievements?unlocked=false&sort=rarity")}
-              className="shrink-0 text-xs text-muted transition hover:text-slate-200"
+          return (
+            <WidgetShell
+              key={id}
+              title={widget.title}
+              icon={widget.icon}
+              framed={widget.framed !== false}
+              customizing={isCustomizing}
+              dragging={dragging === id}
+              isDropTarget={dropTarget === id && dragging !== id}
+              onDragStart={(e) => {
+                // Firefox won't start a drag at all unless some data is
+                // attached to the transfer; the payload itself is unused (the
+                // dragged widget is held in state).
+                e.dataTransfer?.setData("text/plain", id);
+                setDragging(id);
+              }}
+              onDragOver={(e) => {
+                if (!dragging || dragging === id) return;
+                // Only preventDefault marks this element as a valid drop
+                // target; without it the browser shows "no drop" and the drop
+                // event never fires.
+                e.preventDefault();
+                if (dropTarget !== id) setDropTarget(id);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragging && dragging !== id) reorder(dragging, id);
+                setDragging(null);
+                setDropTarget(null);
+              }}
+              onDragEnd={() => {
+                setDragging(null);
+                setDropTarget(null);
+              }}
+              onMoveUp={() => move(id, -1)}
+              onMoveDown={() => move(id, 1)}
+              canMoveUp={index > 0}
+              canMoveDown={index < visibleIds.length - 1}
+              onHide={() => setVisible(id, false)}
             >
-              See rarest locked in your whole library →
-            </button>
-          </div>
-          <div className="space-y-2">
-            {chaseList.map((a) => (
-              <button
-                key={`${a.platform_game_id}-${a.platform_ach_id}`}
-                onClick={() => navigate(`/games/${a.platform_game_id}`)}
-                className="flex w-full items-center gap-3 rounded-lg bg-ink-800 px-3 py-2 text-left transition hover:bg-ink-700"
-              >
-                {a.icon_url ? (
-                  <img src={imgUrl(a.icon_url)} onError={imgUrlFallback} alt="" className="h-8 w-8 shrink-0 rounded grayscale" />
-                ) : (
-                  <div className="h-8 w-8 shrink-0 rounded bg-ink-700" />
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium text-slate-100">{a.name}</div>
-                  <div className="truncate text-xs text-muted">
-                    {a.game_name} · {platformLabel(a.platform)}
-                  </div>
-                </div>
-                <div className={`shrink-0 text-xs font-semibold ${RARITY_TIER_CLASS[rarityTier(a.rarity_pct)]}`}>
-                  {a.rarity_pct}%
-                </div>
-              </button>
-            ))}
-          </div>
-        </Surface>
-      )}
+              {body ?? <p className="text-sm text-muted">{widget.emptyHint}</p>}
+            </WidgetShell>
+          );
+        })}
+      </div>
     </div>
   );
 }

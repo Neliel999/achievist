@@ -12,6 +12,7 @@ import type {
   GameDetail,
   GamesResponse,
   GroupingSuggestionsResponse,
+  HomeLayout,
   LeaderboardResponse,
   PlatformSchema,
   Profile,
@@ -124,6 +125,14 @@ export const api = {
   profile: () => get<Profile>("/api/profile"),
   updateProfile: (p: Profile) =>
     send<Profile>("/api/profile", "PUT", p).then((saved) => {
+      notifyProfileUpdated(saved);
+      return saved;
+    }),
+  // PATCH, not PUT: the dashboard edits only the layout, and a PUT would
+  // carry display_name/background_url/share_stats along with it — the
+  // customize panel has no idea what those currently are.
+  updateHomeLayout: (layout: HomeLayout) =>
+    send<Profile>("/api/profile", "PATCH", { home_layout: layout }).then((saved) => {
       notifyProfileUpdated(saved);
       return saved;
     }),
