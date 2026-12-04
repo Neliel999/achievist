@@ -34,14 +34,37 @@ export function PlatformBreakdownWidget({
       games: p.games,
       platform: p.platform,
     }));
+    // Pie/donut get the legend beside the chart (a row); the bar graph is
+    // wide enough that its legend stays underneath.
+    const sideLegend = chart === "pie" || chart === "donut";
+    const legend = (
+      <ul className={`flex ${sideLegend ? "flex-col justify-center gap-1.5" : "mt-2 flex-wrap gap-x-3 gap-y-1"}`}>
+        {data.map((d, i) => (
+          <li key={d.platform}>
+            <button
+              type="button"
+              onClick={() => gamesPage(d.platform)}
+              className="flex items-center gap-1.5 text-[11px] text-muted transition hover:text-slate-200"
+            >
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ background: PALETTE[i % PALETTE.length] }}
+              />
+              {d.name} <span className="tabular-nums text-faint">{d.pct}%</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
     return (
-      <div>
+      <div className={sideLegend ? "flex items-center gap-4" : ""}>
         <div
           role="img"
           aria-label={`Platform breakdown ${chart} chart: ${data
             .map((d) => `${d.name} ${d.pct}%`)
             .join(", ")}`}
-          className="h-52 w-full"
+          className={`h-52 ${sideLegend ? "min-w-0 flex-1" : "w-full"}`}
         >
           <ResponsiveContainer width="100%" height="100%">
             {chart === "bar" ? (
@@ -91,24 +114,7 @@ export function PlatformBreakdownWidget({
         </div>
         {/* HTML legend rather than the chart's, so each entry is a real button
             that keeps the click-through in every input modality. */}
-        <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-          {data.map((d, i) => (
-            <li key={d.platform}>
-              <button
-                type="button"
-                onClick={() => gamesPage(d.platform)}
-                className="flex items-center gap-1.5 text-[11px] text-muted transition hover:text-slate-200"
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 rounded-full"
-                  style={{ background: PALETTE[i % PALETTE.length] }}
-                />
-                {d.name} <span className="tabular-nums text-faint">{d.pct}%</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        {legend}
       </div>
     );
   }

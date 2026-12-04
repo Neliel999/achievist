@@ -70,7 +70,12 @@ export const WIDGETS: WidgetDefinition[] = [
     ],
     render: (ctx, prefs) =>
       ctx.recentGames.length > 0 ? (
-        <LastPlayedWidget {...ctx} count={prefs.settings?.count ?? 5} />
+        <LastPlayedWidget
+          {...ctx}
+          count={prefs.settings?.count ?? 5}
+          // wide enough to show the hero art instead of the compact row
+          wide={(prefs.w ?? DEFAULT_W) >= 3}
+        />
       ) : null,
   },
   {
