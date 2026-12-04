@@ -460,3 +460,30 @@ async def get_activity_feed(conn, user_id: int) -> list[dict]:
         """,
         user_id,
     )
+
+
+async def recent_family_unlocks(conn, user_ids: list[int], since, limit: int) -> list[dict]:
+    """Newest unlocked achievements across the given users with unlocked_at >= since.
+
+    The /api/activity/family feed reads an in-memory ring buffer that only
+    lives for the process and caps at a few hundred events — fine for toast
+    polling, useless for a "last N days" panel. This reads user_achievements
+    directly, so a time window is exact and survives restarts.
+    """
+    return await _fetch(
+        conn,
+        """
+        SELECT la.user_id, ua.unlocked_at, pg.name AS game_name, pg.platform,
+               pg.id AS platform_game_id, a.name AS achievement_name, a.icon_url, a.points
+        FROM user_achievements ua
+        JOIN achievements a ON a.id = ua.achievement_id
+        JOIN platform_games pg ON pg.id = a.platform_game_id
+        JOIN linked_accounts la ON la.id = ua.linked_account_id
+        WHERE la.user_id = ANY(%s) AND ua.unlocked = TRUE AND ua.unlocked_at >= %s
+        ORDER BY ua.unlocked_at DESC
+        LIMIT %s
+        """,
+        user_ids,
+        since,
+        limit,
+    )
