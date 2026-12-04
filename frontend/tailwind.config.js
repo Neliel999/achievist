@@ -46,9 +46,19 @@ export default {
           "0%": { opacity: "0", transform: "translateY(8px)" },
           "100%": { opacity: "1", transform: "translateY(0)" },
         },
+        // Opacity-only variant for containers that must never carry a
+        // transform: with fill-mode "both" a transformed element keeps its
+        // transform forever, and a transformed ancestor becomes the
+        // containing block for fixed-position descendants — which is how
+        // GameDetailPage's full-screen backdrop got pinned to <main>.
+        fade: {
+          "0%": { opacity: "0" },
+          "100%": { opacity: "1" },
+        },
       },
       animation: {
         "fade-up": "fade-up 300ms ease-out both",
+        fade: "fade 300ms ease-out both",
       },
     },
   },

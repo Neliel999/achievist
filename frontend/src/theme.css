@@ -106,7 +106,8 @@
 @media (prefers-reduced-motion: reduce) {
   .ambient-default::before,
   .ambient-layer,
-  .animate-fade-up {
+  .animate-fade-up,
+  .animate-fade {
     animation: none !important;
   }
   .hover-lift:hover {
