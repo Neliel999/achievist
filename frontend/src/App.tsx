@@ -226,8 +226,11 @@ export default function App() {
         )}
 
         {/* key={tab}: a tab switch remounts the pane, which restarts the
-            fade-up instead of letting the old content swap in place. */}
-        <main id="main" tabIndex={-1} key={tab} className="mt-6 animate-fade-up">
+            fade instead of letting the old content swap in place. Opacity
+            only — animate-fade-up here would leave a permanent transform on
+            <main> (fill-mode "both") and trap the game detail page's
+            fixed full-screen backdrop inside <main>'s box. */}
+        <main id="main" tabIndex={-1} key={tab} className="mt-6 animate-fade">
           <Routes>
             <Route path="/games/:id" element={<GameDetailPage />} />
             <Route path="/leaderboard/games/:id" element={<GameComparePage />} />
