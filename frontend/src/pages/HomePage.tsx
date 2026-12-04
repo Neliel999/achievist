@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Crown, Gamepad2, Medal, Target, Trophy, Zap } from "lucide-react";
+import { ChevronDown, Crown, Gamepad2, History, Medal, Target, Trophy, Zap } from "lucide-react";
 import { api } from "../api";
 import { platformLabel } from "../lib/platforms";
 import { fmtDate, fmtRelative } from "../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
 import { milestoneTier } from "../lib/milestoneTier";
-import { SectionHeading } from "../components/ui";
+import { ProgressRing, SectionHeading } from "../components/ui";
 import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../types";
 
 /**
@@ -49,18 +49,23 @@ function MilestoneTrackCard({
   track: MilestoneTrack;
 }) {
   const latest = track.reached[0] ?? null;
-  const older = track.reached.slice(1);
   const badge = milestoneTier(latest?.tier);
   const fresh = !!latest?.reached_at && daysSince(latest.reached_at) <= MILESTONE_FRESH_DAYS;
   const next = track.next;
   // Progress runs from zero rather than from the last milestone: "1,240 of
-  // 2,500" is the number people actually track toward, and it keeps the bar
-  // comparable between the two cards.
+  // 2,500" is the number people actually track toward, and it keeps the gauge
+  // comparable between the two cards. It is drawn once, as the ring around the
+  // number — a second bar underneath said the same thing twice.
   const pct = next ? Math.min(100, (next.current / next.threshold) * 100) : 100;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const navigate = useNavigate();
+  // One panel id per card, so the History toggle's aria-controls points at the
+  // list it actually owns (the two tracks render the same component twice).
+  const historyId = `milestone-history-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
   return (
     <div
-      className={`rounded-card border bg-ink-850 p-4 ${
+      className={`relative rounded-card border bg-ink-850 p-4 ${
         fresh ? "border-accent/60 ring-1 ring-accent/25" : "border-line"
       }`}
     >
@@ -77,19 +82,19 @@ function MilestoneTrackCard({
       </div>
 
       {latest ? (
-        <div className="mt-3 flex items-start gap-3">
-          {latest.icon_url ? (
-            <img src={latest.icon_url} alt="" className="h-10 w-10 shrink-0 rounded" />
-          ) : (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-ink-800">
-              <Trophy size={16} className="text-faint" />
-            </div>
-          )}
+        <div className="mt-3 flex items-center gap-3">
+          {/* The landmark number lives in the ring, and the ring is filled by
+              progress toward the *next* one — the number you passed and the
+              distance to the next are one object instead of two. */}
+          <ProgressRing
+            pct={pct}
+            size={68}
+            stroke={5}
+            label={latest.threshold.toLocaleString()}
+            labelClassName="text-lg font-bold"
+          />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xl font-bold tabular-nums text-slate-100">
-                {latest.threshold.toLocaleString()}
-              </span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-sm text-muted">{unit(latest.threshold)}</span>
               <span
                 className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${badge.pill} ${badge.text}`}
@@ -102,7 +107,7 @@ function MilestoneTrackCard({
                 </span>
               )}
             </div>
-            <div className="mt-0.5 truncate text-xs text-muted">
+            <div className="mt-1 truncate text-xs text-muted">
               {latest.achievement_name
                 ? `${latest.achievement_name} · ${latest.game_name}`
                 : latest.game_name ?? "milestone passed"}
@@ -122,38 +127,93 @@ function MilestoneTrackCard({
       )}
 
       {next && (
-        <div className="mt-4">
-          <div className="mb-1 flex items-baseline justify-between text-xs">
-            <span className="text-muted">
-              Next: <span className="font-semibold text-slate-200">{next.threshold.toLocaleString()}</span>
-              <span className={`ml-1.5 font-medium ${milestoneTier(next.tier).text}`}>
-                {milestoneTier(next.tier).label} · +{next.points.toLocaleString()}
-              </span>
+        <div className="mt-3 flex items-baseline justify-between gap-2 text-xs">
+          <span className="min-w-0 text-muted">
+            Next: <span className="font-semibold text-slate-200">{next.threshold.toLocaleString()}</span>
+            <span className={`ml-1.5 font-medium ${milestoneTier(next.tier).text}`}>
+              {milestoneTier(next.tier).label} · +{next.points.toLocaleString()}
             </span>
-            <span className="tabular-nums text-faint">{next.remaining.toLocaleString()} to go</span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-ink-700">
-            <div className="h-full rounded-full bg-accent-soft" style={{ width: `${pct}%` }} />
-          </div>
+          </span>
+          <span className="shrink-0 tabular-nums text-faint">{next.remaining.toLocaleString()} to go</span>
         </div>
       )}
 
-      {older.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {older.map((m) => {
-            const t = milestoneTier(m.tier);
-            return (
-              <span
-                key={m.threshold}
-                title={`${t.label} · +${m.points.toLocaleString()} pts`}
-                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${t.pill} ${t.text}`}
-              >
-                {m.threshold.toLocaleString()}
-              </span>
-            );
-          })}
+      {track.reached.length > 0 && (
+        // z-20 keeps the toggle above the card-wide link overlay at the bottom
+        // of this component, so it is still clickable (and still focusable).
+        <div className="relative z-20 mt-3 border-t border-line/60 pt-2">
+          <button
+            type="button"
+            onClick={() => setHistoryOpen((open) => !open)}
+            aria-expanded={historyOpen}
+            aria-controls={historyId}
+            className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted transition hover:bg-ink-800 hover:text-slate-200"
+          >
+            <History size={12} />
+            History
+            <span className="tabular-nums text-faint">({track.reached.length})</span>
+            <ChevronDown
+              size={12}
+              className={`transition-transform ${historyOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          {historyOpen && (
+            <ol id={historyId} className="mt-1 max-h-56 space-y-1 overflow-y-auto pr-1">
+              {track.reached.map((m) => {
+                const t = milestoneTier(m.tier);
+                return (
+                  <li
+                    key={m.threshold}
+                    className="flex items-center gap-2 rounded-md bg-ink-800/60 px-2 py-1.5"
+                  >
+                    {m.icon_url ? (
+                      <img src={m.icon_url} alt="" className="h-6 w-6 shrink-0 rounded" />
+                    ) : (
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-ink-700 text-faint">
+                        <Trophy size={12} />
+                      </span>
+                    )}
+                    <span className="w-10 shrink-0 text-right text-xs font-bold tabular-nums text-slate-100">
+                      {m.threshold.toLocaleString()}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-semibold uppercase ${t.pill} ${t.text}`}
+                    >
+                      {t.label}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
+                      {m.achievement_name
+                        ? `${m.achievement_name} · ${m.game_name}`
+                        : m.game_name ?? "milestone passed"}
+                    </span>
+                    {fmtDate(m.reached_at) && (
+                      <span className="shrink-0 text-[10px] text-faint">{fmtDate(m.reached_at)}</span>
+                    )}
+                    <span className={`shrink-0 text-[10px] font-semibold tabular-nums ${t.text}`}>
+                      +{m.points.toLocaleString()}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
         </div>
       )}
+
+      {/* The whole card opens the Achievements tab, but as a separate
+          absolutely-positioned button rather than a click handler (or
+          role="button") on the card itself: a button role would flatten the
+          milestone numbers into one opaque accessible name, and a nested
+          History button inside it would be invalid. Last in the DOM so it
+          paints above the card's text; the History block above it re-raises
+          itself with z-20 so it keeps its own clicks. */}
+      <button
+        type="button"
+        onClick={() => navigate("/?tab=achievements")}
+        aria-label={`Open ${label.toLowerCase()} in Achievements`}
+        title="Open in Achievements"
+        className="absolute inset-0 rounded-card outline-none transition hover:ring-1 hover:ring-accent/25 focus-visible:ring-2 focus-visible:ring-accent/70"
+      />
     </div>
   );
 }
