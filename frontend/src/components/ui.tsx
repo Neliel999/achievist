@@ -55,18 +55,33 @@ export function Surface({
 
 /**
  * The completion bar. Sizing (height, width, flex) comes from `className` so
- * the same fill can sit in a card, a row or a milestone panel.
+ * the same fill can sit in a card, a row or a milestone panel. It carries the
+ * progressbar role itself so callers can't forget the aria wiring; `title` is
+ * for the extra context a bare percentage can't express (e.g. the raw
+ * achieved/unlocked counts behind a deck's merged figure).
  */
 export function ProgressBar({
   pct,
   className = "",
+  label = "Progress",
+  title,
 }: {
   pct: number;
   className?: string;
+  label?: string;
+  title?: string;
 }) {
   const clamped = Math.max(0, Math.min(100, pct));
   return (
-    <div className={`overflow-hidden rounded-full bg-ink-900/80 ${className}`}>
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={clamped}
+      title={title}
+      className={`overflow-hidden rounded-full bg-ink-900/80 ${className}`}
+    >
       <div
         className="h-full rounded-full bg-gradient-to-r from-accent-soft via-accent to-accent-violet"
         style={{ width: `${clamped}%` }}

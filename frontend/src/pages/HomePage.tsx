@@ -6,6 +6,7 @@ import { platformLabel } from "../lib/platforms";
 import { fmtDate, fmtRelative } from "../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
 import { milestoneTier } from "../lib/milestoneTier";
+import { SectionHeading } from "../components/ui";
 import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../types";
 
 /**
@@ -219,6 +220,15 @@ export function HomePage() {
 
   return (
     <div className="space-y-6">
+      <div className="animate-fade-up">
+        <SectionHeading as="h1" size="lg" gradient>
+          Welcome back
+        </SectionHeading>
+        <p className="mt-1 text-sm text-muted">
+          What to play next, what's nearly done, and what just landed.
+        </p>
+      </div>
+
       {milestones && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <MilestoneTrackCard
