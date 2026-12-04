@@ -1,0 +1,115 @@
+/*
+ * UI vibrancy layer (phase 1).
+ *
+ * Everything here is plain CSS on purpose: it is imported after index.css and
+ * carries only raw keyframes/utilities plus the ambient backdrop, so it never
+ * needs to be retuned alongside the Tailwind tokens in tailwind.config.js.
+ * No assets, no dependencies — the "art" is gradients.
+ */
+
+:root {
+  --ach-accent: #5b8cff;
+  --ach-violet: #8b5cf6;
+  --ach-grid-line: rgba(124, 138, 165, 0.055);
+
+  /*
+   * Ambient backdrop: a blue halo behind the header, a violet one off to the
+   * right so the two together read as a light source rather than a spotlight,
+   * and a very faint grid for texture. The grid lives in two repeating
+   * gradients instead of an image so it inherits the viewport size for free.
+   */
+  --ach-ambient:
+    radial-gradient(
+      70rem 42rem at 50% -14%,
+      rgba(91, 140, 255, 0.16),
+      transparent 62%
+    ),
+    radial-gradient(
+      48rem 30rem at 88% -6%,
+      rgba(139, 92, 246, 0.13),
+      transparent 66%
+    ),
+    repeating-linear-gradient(
+      to right,
+      var(--ach-grid-line) 0,
+      var(--ach-grid-line) 1px,
+      transparent 1px,
+      transparent 48px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      var(--ach-grid-line) 0,
+      var(--ach-grid-line) 1px,
+      transparent 1px,
+      transparent 48px
+    );
+
+  /* The glow alone, without the grid: used as the default behind the app
+     shell so pages have depth even when no custom background is set. */
+  --ach-ambient-soft:
+    radial-gradient(
+      70rem 42rem at 50% -16%,
+      rgba(91, 140, 255, 0.11),
+      transparent 62%
+    ),
+    radial-gradient(
+      48rem 30rem at 88% -8%,
+      rgba(139, 92, 246, 0.09),
+      transparent 66%
+    );
+}
+
+/*
+ * The default backdrop, painted by a fixed pseudo-element at -z-30: below
+ * AppBackground's custom art (-z-20), above the page colour. Negative z-index
+ * is why this is a pseudo-element and not a background on the wrapper — a
+ * background on the wrapper would paint over the user's own background art.
+ */
+.ambient-default::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -30;
+  pointer-events: none;
+  background-image: var(--ach-ambient-soft);
+  background-repeat: no-repeat;
+  animation: ach-ambient-breathe 10s ease-in-out infinite alternate;
+}
+
+/* Same backdrop as a real layer, for AppBackground's no-custom-url case. */
+.ambient-layer {
+  pointer-events: none;
+  background-image: var(--ach-ambient);
+  background-repeat: no-repeat;
+  animation: ach-ambient-breathe 10s ease-in-out infinite alternate;
+}
+
+/*
+ * Barely-there breathing on the halo. Opacity only, so it composites on the
+ * GPU and never triggers layout; the 0.82 floor keeps it from ever looking
+ * like a flicker.
+ */
+@keyframes ach-ambient-breathe {
+  from {
+    opacity: 0.82;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/*
+ * Reduced motion: kill the new animations outright. The hover lifts are
+ * decoration too, so they are pinned back into place instead of half-moving
+ * (the class is applied next to the Tailwind hover:-translate-y utilities).
+ */
+@media (prefers-reduced-motion: reduce) {
+  .ambient-default::before,
+  .ambient-layer,
+  .animate-fade-up {
+    animation: none !important;
+  }
+  .hover-lift:hover {
+    transform: none !important;
+  }
+}
