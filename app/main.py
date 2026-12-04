@@ -2617,6 +2617,45 @@ async def family_activity(since: str = "", user: dict = Depends(require_user)):
     return {"events": enriched, "you_share": user["share_stats"]}
 
 
+@app.get("/api/activity/family/recent")
+async def family_recent_unlocks(days: int = 7, limit: int = 10, user: dict = Depends(require_user)):
+    """
+    DB-backed "what unlocked lately" across visible family members, newest
+    first — the widget feed, as opposed to /api/activity/family, which is the
+    in-memory polling buffer behind the unlock toasts.
+
+    `days` is the look-back window (clamped to 1..90, default 7); `limit`
+    caps the rows returned (clamped to 1..50, default 10). Same privacy gate
+    as /api/activity/family: opted-in family members plus the requester.
+    """
+    days = min(max(days, 1), 90)
+    limit = min(max(limit, 1), 50)
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        visible = await db.list_visible_users(conn, user["id"])
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        rows = await db.recent_family_unlocks(conn, [u["id"] for u in visible], since, limit)
+    visible_map = {u["id"]: u for u in visible}
+    events = []
+    for r in rows:
+        u = visible_map[r["user_id"]]
+        events.append({
+            "user_id": r["user_id"],
+            "unlocked_at": r["unlocked_at"].isoformat(),
+            "game_name": r["game_name"],
+            "platform": r["platform"],
+            "platform_game_id": r["platform_game_id"],
+            "achievement_name": r["achievement_name"],
+            "icon_url": r["icon_url"],
+            "points": r["points"],
+            "username": u["username"],
+            "display_name": u["display_name"],
+            "avatar_url": u["avatar_url"],
+            "is_you": r["user_id"] == user["id"],
+        })
+    return {"events": events, "you_share": user["share_stats"]}
+
+
 @app.post("/api/sync", status_code=202)
 async def trigger_sync(user: dict = Depends(require_user)):
     if _sync_lock.locked():
