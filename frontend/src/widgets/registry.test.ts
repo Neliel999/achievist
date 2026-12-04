@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
+import type { WidgetSettings } from "../types";
 import {
   DEFAULT_HOME_LAYOUT,
+  MAX_H,
+  MAX_W,
   WIDGETS,
   WIDGET_IDS,
   moveWidget,
   normalizeHomeLayout,
   reorderWidgets,
+  setWidgetPrefs,
   setWidgetVisibility,
   visibleWidgetIds,
+  widgetSetting,
+  widgetSpan,
 } from "./registry";
 
 /**
@@ -172,5 +178,79 @@ describe("registry", () => {
       expect(w.description.length).toBeGreaterThan(0);
       expect(w.emptyHint.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("widget prefs (sizes + settings)", () => {
+  it("clamps spans to the grid and keeps only settings the widget declares", () => {
+    const layout = normalizeHomeLayout({
+      order: ["last-played"],
+      hidden: [],
+      widgets: {
+        // a hand-edited or newer-server row: clamp, don't crash
+        "last-played": { w: 99, h: -2, settings: { count: 500, bogus: 1 } as unknown as WidgetSettings },
+        "platform-breakdown": { settings: { chart: "pie" } },
+        "retired-widget": { w: 2 },
+      },
+    });
+    expect(layout.widgets).toEqual({
+      "last-played": { w: MAX_W, h: 1, settings: { count: 20 } },
+      "platform-breakdown": { settings: { chart: "pie" } },
+    });
+  });
+
+  it("leaves the widgets key absent when nothing valid remains", () => {
+    const layout = normalizeHomeLayout({
+      order: ["milestones"],
+      hidden: [],
+      widgets: { "retired-widget": { w: 2 } },
+    });
+    expect(layout.widgets).toBeUndefined();
+  });
+
+  it("widgetSpan defaults to a full-width card", () => {
+    expect(widgetSpan({ order: [], hidden: [] }, "milestones")).toEqual({ w: MAX_W, h: 3 });
+    expect(widgetSpan({ order: [], hidden: [], widgets: { milestones: { w: 2, h: 5 } } }, "milestones")).toEqual({
+      w: 2,
+      h: 5,
+    });
+  });
+
+  it("widgetSetting falls back to the widget's declared default", () => {
+    const empty = { order: [], hidden: [] };
+    expect(widgetSetting(empty, "recent-unlocks", "days")).toBe(7);
+    expect(widgetSetting(empty, "last-played", "count")).toBe(5);
+    expect(widgetSetting(empty, "platform-breakdown", "chart")).toBe("list");
+    expect(
+      widgetSetting(
+        { order: [], hidden: [], widgets: { "recent-unlocks": { settings: { days: 30 } } } },
+        "recent-unlocks",
+        "days",
+      ),
+    ).toBe(30);
+  });
+
+  it("setWidgetPrefs deep-merges settings and keeps the other spans", () => {
+    const base = {
+      order: ["last-played"],
+      hidden: [],
+      widgets: { "last-played": { w: 2, settings: { count: 5 } } },
+    };
+    const next = setWidgetPrefs(base, "last-played", { settings: { count: 9 } });
+    expect(next.widgets?.["last-played"]).toEqual({ w: 2, settings: { count: 9 } });
+    // and a resize patch leaves settings alone
+    const resized = setWidgetPrefs(base, "last-played", { w: 4 });
+    expect(resized.widgets?.["last-played"]).toEqual({ w: 4, settings: { count: 5 } });
+  });
+
+  it("every declared setting key is one the server validates", () => {
+    // the two halves of the contract drift apart easily; the specs here and
+    // WIDGET_INT_SETTINGS / WIDGET_ENUM_SETTINGS in app/main.py must agree
+    for (const w of WIDGETS) {
+      for (const s of w.settings ?? []) {
+        expect(["count", "days", "chart"]).toContain(s.key);
+      }
+    }
+    expect(MAX_H).toBeGreaterThan(0);
   });
 });

@@ -12,7 +12,7 @@ vi.mock("../api", () => ({
     chaseList: vi.fn(),
     profile: vi.fn(),
     updateHomeLayout: vi.fn(),
-    familyActivity: vi.fn(),
+    familyRecent: vi.fn(),
     summary: vi.fn(),
   },
 }));
@@ -30,6 +30,14 @@ vi.mock("../components/Toast", () => ({ useToast: () => toast }));
 // imported after the mocks so HomePage picks up the stubs
 const { api } = await import("../api");
 const { HomePage } = await import("./HomePage");
+
+// recharts' ResponsiveContainer needs ResizeObserver, which jsdom doesn't have
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+(globalThis as Record<string, unknown>).ResizeObserver ??= ResizeObserverStub;
 
 const game = (over: Partial<Game> = {}): Game => ({
   platform_game_id: 7,
@@ -143,7 +151,8 @@ function setup({
     share_stats: false,
     home_layout: layout,
   } as never);
-  vi.mocked(api.familyActivity).mockResolvedValue(unlocks as never);
+  // the unlock feed is DB-backed and newest-first already
+  vi.mocked(api.familyRecent).mockResolvedValue(unlocks as never);
   vi.mocked(api.summary).mockResolvedValue({ by_platform: platforms } as never);
   vi.mocked(api.updateHomeLayout).mockImplementation((async (l: HomeLayout) => ({
     home_layout: l,
@@ -242,24 +251,11 @@ describe("the opt-in widgets", () => {
     expect(screen.queryByRole("heading", { name: "Last played" })).not.toBeInTheDocument();
   });
 
-  it("lists recent unlocks newest first", async () => {
+  it("lists recent unlocks newest first within the day window", async () => {
     setup({
       layout: { order: ["recent-unlocks"], hidden: [] },
       unlocks: {
         events: [
-          {
-            unlocked_at: "2026-03-01T10:00:00Z",
-            game_name: "Older Game",
-            platform: "steam",
-            platform_game_id: 1,
-            achievement_name: "Older Unlock",
-            icon_url: null,
-            points: 10,
-            username: "kid",
-            display_name: "Kiddo",
-            avatar_url: null,
-            is_you: false,
-          },
           {
             unlocked_at: "2026-03-02T10:00:00Z",
             game_name: "Newer Game",
@@ -273,6 +269,19 @@ describe("the opt-in widgets", () => {
             avatar_url: null,
             is_you: true,
           },
+          {
+            unlocked_at: "2026-03-01T10:00:00Z",
+            game_name: "Older Game",
+            platform: "steam",
+            platform_game_id: 1,
+            achievement_name: "Older Unlock",
+            icon_url: null,
+            points: 10,
+            username: "kid",
+            display_name: "Kiddo",
+            avatar_url: null,
+            is_you: false,
+          },
         ],
         you_share: true,
       },
@@ -284,6 +293,41 @@ describe("the opt-in widgets", () => {
     // whose unlock it was, since the panel spans the household
     expect(screen.getByText(/Kiddo · Older Game/)).toBeInTheDocument();
     expect(screen.getByText(/You · Newer Game/)).toBeInTheDocument();
+    // default window is 7 days, fetched from the DB-backed endpoint
+    expect(screen.getByText("Last 7 days")).toBeInTheDocument();
+    expect(api.familyRecent).toHaveBeenCalledWith(7, 10);
+  });
+
+  it("fetches the unlock feed with the widget's saved day window", async () => {
+    setup({
+      layout: {
+        order: ["recent-unlocks"],
+        hidden: [],
+        widgets: { "recent-unlocks": { settings: { days: 30 } } },
+      },
+      unlocks: {
+        events: [
+          {
+            unlocked_at: "2026-03-02T10:00:00Z",
+            game_name: "Some Game",
+            platform: "steam",
+            platform_game_id: 2,
+            achievement_name: "An Unlock",
+            icon_url: null,
+            points: 20,
+            username: "player",
+            display_name: null,
+            avatar_url: null,
+            is_you: true,
+          },
+        ],
+        you_share: true,
+      },
+    });
+
+    await screen.findByRole("heading", { name: "Recent unlocks" });
+    expect(screen.getByText("Last 30 days")).toBeInTheDocument();
+    expect(api.familyRecent).toHaveBeenCalledWith(30, 10);
   });
 
   it("breaks completion down per platform", async () => {
@@ -439,5 +483,179 @@ describe("customize mode", () => {
     expect(screen.queryByRole("button", { name: /hide milestones/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /move milestones up/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /customize home/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("widget sizing", () => {
+  it("resizes a card with the W/H buttons and saves the spans", async () => {
+    setup({
+      layout: {
+        order: ["quick-wins", "milestones", "chase-list"],
+        hidden: [],
+        widgets: { "quick-wins": { w: 2, h: 2 } },
+      },
+    });
+    await screen.findByRole("heading", { name: "Milestones" });
+    await userEvent.click(screen.getByRole("button", { name: /customize/i }));
+
+    const card = cardFor("Quick wins");
+    expect(card.style.gridColumn).toBe("span 2");
+    expect(card.style.gridRow).toBe("span 2");
+
+    await userEvent.click(screen.getByRole("button", { name: "Make Quick wins wider" }));
+    await userEvent.click(screen.getByRole("button", { name: "Make Quick wins taller" }));
+
+    expect(card.style.gridColumn).toBe("span 3");
+    expect(card.style.gridRow).toBe("span 3");
+    await waitFor(() =>
+      expect(api.updateHomeLayout).toHaveBeenLastCalledWith({
+        order: ["quick-wins", "milestones", "chase-list"],
+        hidden: [],
+        widgets: { "quick-wins": { w: 3, h: 3 } },
+      }),
+    );
+  });
+
+  it("disables the resize buttons at the grid bounds", async () => {
+    setup({
+      layout: {
+        order: ["milestones", "quick-wins", "chase-list"],
+        hidden: [],
+        widgets: { milestones: { w: 6, h: 8 } },
+      },
+    });
+    await screen.findByRole("heading", { name: "Milestones" });
+    await userEvent.click(screen.getByRole("button", { name: /customize/i }));
+
+    expect(screen.getByRole("button", { name: "Make Milestones wider" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Make Milestones taller" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Make Milestones narrower" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Make Milestones shorter" })).toBeEnabled();
+  });
+
+  it("clamps a stored span to the grid columns", async () => {
+    setup({
+      layout: {
+        order: ["milestones", "quick-wins", "chase-list"],
+        hidden: [],
+        widgets: { milestones: { w: 99, h: 99 } }, // hand-edited row
+      },
+    });
+    await screen.findByRole("heading", { name: "Milestones" });
+    const card = cardFor("Milestones");
+    expect(card.style.gridColumn).toBe("span 6");
+    expect(card.style.gridRow).toBe("span 8");
+  });
+});
+
+describe("per-widget settings", () => {
+  it("changes the last-played carousel size from the settings panel", async () => {
+    setup({ layout: { order: ["last-played"], hidden: [] }, recent: [game()] });
+    await screen.findByRole("heading", { name: "Last played" });
+    await userEvent.click(screen.getByRole("button", { name: /customize/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Settings for Last played" }));
+
+    const input = screen.getByLabelText("Games in the carousel");
+    fireEvent.change(input, { target: { value: "8" } });
+
+    await waitFor(() =>
+      expect(api.updateHomeLayout).toHaveBeenLastCalledWith({
+        // normalize appends the default-visible widgets the saved order never mentioned
+        order: ["last-played", "milestones", "quick-wins", "chase-list"],
+        hidden: [],
+        widgets: { "last-played": { settings: { count: 8 } } },
+      }),
+    );
+  });
+
+  it("switches the platform breakdown to a pie chart from the settings panel", async () => {
+    setup({ layout: { order: ["platform-breakdown"], hidden: [] }, platforms: [platform()] });
+    await screen.findByRole("heading", { name: "Platform breakdown" });
+    // the default view is the list
+    expect(screen.getByRole("button", { name: /show steam games/i })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /customize/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Settings for Platform breakdown" }));
+    await userEvent.selectOptions(screen.getByLabelText("Chart"), "pie");
+
+    await waitFor(() =>
+      expect(api.updateHomeLayout).toHaveBeenLastCalledWith({
+        order: ["platform-breakdown", "milestones", "quick-wins", "chase-list"],
+        hidden: [],
+        widgets: { "platform-breakdown": { settings: { chart: "pie" } } },
+      }),
+    );
+  });
+
+  it("renders a saved chart mode instead of the list", async () => {
+    setup({
+      layout: {
+        order: ["platform-breakdown"],
+        hidden: [],
+        widgets: { "platform-breakdown": { settings: { chart: "donut" } } },
+      },
+      platforms: [platform(), platform({ platform: "psn", pct: 25, earned: 5, possible: 20, games: 7 })],
+    });
+
+    await screen.findByRole("heading", { name: "Platform breakdown" });
+    // chart mode: an img-role chart plus an HTML legend, no list rows
+    expect(screen.getByRole("img", { name: /donut chart/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /show steam games/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /steam 50%/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /playstation 25%/i })).toBeInTheDocument();
+  });
+});
+
+describe("the last-played carousel", () => {
+  const threeGames = [
+    game({ platform_game_id: 1, name: "Game One" }),
+    game({ platform_game_id: 2, name: "Game Two" }),
+    game({ platform_game_id: 3, name: "Game Three" }),
+  ];
+
+  it("pages through the last games with the arrow buttons", async () => {
+    setup({ layout: { order: ["last-played"], hidden: [] }, recent: threeGames });
+    await screen.findByRole("heading", { name: "Last played" });
+
+    const region = screen.getByRole("region", { name: /recently played games/i });
+    expect(within(region).getByText("Game One")).toBeInTheDocument();
+    expect(within(region).getByText("1 / 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous game" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Next game" }));
+    expect(within(region).getByText("Game Two")).toBeInTheDocument();
+    expect(within(region).getByText("2 / 3")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Next game" }));
+    expect(within(region).getByText("Game Three")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next game" })).toBeDisabled();
+  });
+
+  it("swipes to the next game on touch, and back", async () => {
+    setup({ layout: { order: ["last-played"], hidden: [] }, recent: threeGames });
+    await screen.findByRole("heading", { name: "Last played" });
+    const region = screen.getByRole("region", { name: /recently played games/i });
+
+    fireEvent.touchStart(region, { touches: [{ clientX: 300 }] });
+    fireEvent.touchEnd(region, { changedTouches: [{ clientX: 100 }] });
+    expect(within(region).getByText("Game Two")).toBeInTheDocument();
+
+    fireEvent.touchStart(region, { touches: [{ clientX: 100 }] });
+    fireEvent.touchEnd(region, { changedTouches: [{ clientX: 300 }] });
+    expect(within(region).getByText("Game One")).toBeInTheDocument();
+  });
+
+  it("caps the carousel at the saved count setting", async () => {
+    setup({
+      layout: { order: ["last-played"], hidden: [], widgets: { "last-played": { settings: { count: 2 } } } },
+      recent: threeGames,
+    });
+    await screen.findByRole("heading", { name: "Last played" });
+    const region = screen.getByRole("region", { name: /recently played games/i });
+
+    expect(within(region).getByText("1 / 2")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next game" }));
+    expect(within(region).getByText("Game Two")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next game" })).toBeDisabled();
   });
 });
