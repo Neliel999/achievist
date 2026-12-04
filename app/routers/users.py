@@ -73,6 +73,81 @@ HOME_WIDGET_IDS = (
 # last-played/recent-unlocks/platform-breakdown are opt-in additions.
 DEFAULT_HOME_LAYOUT = {"order": ["milestones", "quick-wins", "chase-list"], "hidden": []}
 
+# Grid geometry and per-widget settings a saved layout may carry, mirrored by
+# the frontend (widgets/registry.tsx): sizes are spans on a 6-column grid, and
+# each widget's `settings` object is validated against its own rules here.
+HOME_GRID_COLS = 6
+HOME_GRID_MAX_ROWS = 8
+WIDGET_INT_SETTINGS = {
+    "last-played": {"count": (1, 20)},    # games held in the swipeable carousel
+    "recent-unlocks": {"days": (1, 90)},   # look-back window for the unlock feed
+}
+WIDGET_ENUM_SETTINGS = {
+    "platform-breakdown": {"chart": ("list", "pie", "donut", "bar")},
+}
+
+
+def _normalize_widget_prefs(widget_id: str, prefs, *, strict: bool) -> dict:
+    """Sanitize one widget's prefs ({"w", "h", "settings"}); {} when nothing valid remains.
+
+    Strict (a client submitting a layout) turns anything invalid into a 400;
+    lenient (re-reading a stored row) drops it, so a rule tightened in a later
+    release never breaks loading an old layout.
+    """
+    if not isinstance(prefs, dict):
+        if strict:
+            raise HTTPException(status_code=400, detail=f"home_layout.widgets.{widget_id} must be an object")
+        return {}
+    entry: dict = {}
+    for key, top in (("w", HOME_GRID_COLS), ("h", HOME_GRID_MAX_ROWS)):
+        value = prefs.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= top:
+            if strict:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"home_layout.widgets.{widget_id}.{key} must be an integer 1..{top}",
+                )
+            continue
+        entry[key] = value
+    settings = prefs.get("settings")
+    if settings is not None:
+        if not isinstance(settings, dict):
+            if strict:
+                raise HTTPException(
+                    status_code=400, detail=f"home_layout.widgets.{widget_id}.settings must be an object"
+                )
+        else:
+            int_rules = WIDGET_INT_SETTINGS.get(widget_id, {})
+            enum_rules = WIDGET_ENUM_SETTINGS.get(widget_id, {})
+            norm_settings: dict = {}
+            for key, value in settings.items():
+                if key in int_rules:
+                    lo, hi = int_rules[key]
+                    if isinstance(value, int) and not isinstance(value, bool) and lo <= value <= hi:
+                        norm_settings[key] = value
+                    elif strict:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"home_layout.widgets.{widget_id}.settings.{key} must be an integer {lo}..{hi}",
+                        )
+                elif key in enum_rules:
+                    if value in enum_rules[key]:
+                        norm_settings[key] = value
+                    elif strict:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"home_layout.widgets.{widget_id}.settings.{key} must be one of: {', '.join(enum_rules[key])}",
+                        )
+                elif strict:
+                    raise HTTPException(
+                        status_code=400, detail=f"unknown setting '{key}' for widget '{widget_id}'"
+                    )
+            if norm_settings:
+                entry["settings"] = norm_settings
+    return entry
+
 
 def normalize_home_layout(payload, *, strict: bool = True) -> dict:
     """Validate a submitted layout and return it in canonical shape.
@@ -116,7 +191,28 @@ def normalize_home_layout(payload, *, strict: bool = True) -> dict:
         if widget not in seen:
             seen.append(widget)
     hidden_set = set(hidden)
-    return {"order": seen, "hidden": [w for w in seen if w in hidden_set]}
+    result = {"order": seen, "hidden": [w for w in seen if w in hidden_set]}
+
+    # Optional per-widget prefs (grid spans + settings). Absent stays absent so
+    # a layout saved before this existed round-trips byte-identical.
+    widgets = payload.get("widgets")
+    if widgets is not None:
+        if not isinstance(widgets, dict):
+            raise HTTPException(
+                status_code=400, detail="home_layout.widgets must be an object keyed by widget id"
+            )
+        norm_widgets: dict = {}
+        for wid, prefs in widgets.items():
+            if wid not in HOME_WIDGET_IDS:
+                if strict:
+                    raise HTTPException(status_code=400, detail=f"unknown widget id(s): {wid}")
+                continue
+            entry = _normalize_widget_prefs(wid, prefs, strict=strict)
+            if entry:
+                norm_widgets[wid] = entry
+        if norm_widgets:
+            result["widgets"] = norm_widgets
+    return result
 
 
 def default_home_layout() -> dict:
