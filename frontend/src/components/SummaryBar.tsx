@@ -6,17 +6,14 @@ import { platformLabel } from "../lib/platforms";
 import { imgUrl, imgUrlFallback } from "../lib/imgUrl";
 import { api } from "../api";
 import { ProfileEditModal } from "./ProfileEditModal";
-import { Surface, Tag } from "./ui";
+import { ProgressBar, StatTile, Surface, Tag } from "./ui";
 
-function Stat({ icon, value, title }: { icon: React.ReactNode; value: string; title: string }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 text-slate-200" title={title}>
-      <span className="text-faint">{icon}</span>
-      <span className="font-semibold tabular-nums">{value}</span>
-    </span>
-  );
-}
-
+/**
+ * The profile header: avatar + name, then the account's headline numbers as
+ * tiles (same StatTile language as the game-detail hero, so the whole app
+ * speaks one visual dialect), then one chip per platform with its own mini
+ * progress bar. The overall completion tile carries the ring.
+ */
 export function SummaryBar({ summary }: { summary: Summary }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [editing, setEditing] = useState(false);
@@ -27,10 +24,7 @@ export function SummaryBar({ summary }: { summary: Summary }) {
       .catch(() => setProfile({ display_name: null, avatar_url: null, background_url: null, share_stats: false }));
   }, []);
 
-  const totalPlaytime = summary.by_platform.reduce(
-    (acc, p) => acc + (p.total_playtime_minutes ?? 0),
-    0,
-  );
+  const totalPlaytime = summary.by_platform.reduce((acc, p) => acc + (p.total_playtime_minutes ?? 0), 0);
   const platforms = [...summary.by_platform].sort((a, b) => b.earned - a.earned);
   const MAX_PILLS = 5;
   const visiblePlatforms = platforms.slice(0, MAX_PILLS);
@@ -38,72 +32,87 @@ export function SummaryBar({ summary }: { summary: Summary }) {
 
   return (
     <>
-    <Surface variant="glass" className="flex items-center gap-3 p-3 sm:gap-4 sm:p-4">
-      <button
-        onClick={() => setEditing(true)}
-        className="group relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-accent-violet p-[2px] text-muted shadow-glow sm:h-16 sm:w-16"
-        title="Edit profile"
-      >
-        {profile?.avatar_url ? (
-          <img src={imgUrl(profile.avatar_url)} onError={imgUrlFallback} alt="" className="h-full w-full rounded-full object-cover" />
-        ) : (
-          <span className="flex h-full w-full items-center justify-center rounded-full bg-ink-800">
-            <User size={24} className="sm:hidden" />
-            <User size={30} className="hidden sm:block" />
-          </span>
-        )}
-        <span className="absolute inset-[2px] hidden items-center justify-center rounded-full bg-black/50 group-hover:flex">
-          <Pencil size={16} className="text-slate-100" />
-        </span>
-      </button>
-      <div className="min-w-0">
-        <button
-          onClick={() => setEditing(true)}
-          className="group inline-flex items-center gap-1.5 text-lg font-bold text-slate-100 hover:text-slate-200"
-        >
-          {profile?.display_name || "Player"}
-          <Pencil size={13} className="text-faint opacity-0 transition group-hover:opacity-100" />
-        </button>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-          <Stat icon={<Trophy size={15} />} value={fmtNum(summary.total_earned)} title="Achievements earned" />
-          <span className="h-4 w-px bg-line" />
-          <Stat icon={<Target size={15} />} value={`${summary.overall_pct}%`} title="Overall completion" />
-          <span className="h-4 w-px bg-line" />
-          <Stat icon={<Gamepad2 size={15} />} value={fmtNum(summary.total_games)} title="Games" />
-          <span className="h-4 w-px bg-line" />
-          <Stat icon={<Crown size={15} />} value={fmtNum(summary.perfect_games)} title="Perfect games" />
-          <span className="h-4 w-px bg-line" />
-          <Stat icon={<Clock size={15} />} value={fmtPlaytime(totalPlaytime) ?? "0h"} title="Total playtime" />
+      <Surface variant="glass" className="p-3 sm:p-4">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <button
+            onClick={() => setEditing(true)}
+            className="group relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-accent-violet p-[2px] text-muted shadow-glow sm:h-16 sm:w-16"
+            title="Edit profile"
+          >
+            {profile?.avatar_url ? (
+              <img src={imgUrl(profile.avatar_url)} onError={imgUrlFallback} alt="" className="h-full w-full rounded-full object-cover" />
+            ) : (
+              <span className="flex h-full w-full items-center justify-center rounded-full bg-ink-800">
+                <User size={24} className="sm:hidden" />
+                <User size={30} className="hidden sm:block" />
+              </span>
+            )}
+            <span className="absolute inset-[2px] hidden items-center justify-center rounded-full bg-black/50 group-hover:flex">
+              <Pencil size={16} className="text-slate-100" />
+            </span>
+          </button>
+          <div className="min-w-0">
+            <button
+              onClick={() => setEditing(true)}
+              className="group inline-flex items-center gap-1.5 text-lg font-bold text-slate-100 hover:text-slate-200"
+            >
+              {profile?.display_name || "Player"}
+              <Pencil size={13} className="text-faint opacity-0 transition group-hover:opacity-100" />
+            </button>
+          </div>
         </div>
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+          <StatTile
+            label="Completion"
+            tone="good"
+            icon={<Target size={18} />}
+            value={`${Math.round(summary.overall_pct)}%`}
+            ringPct={summary.overall_pct}
+            ringSize={44}
+          />
+          <StatTile label="Achievements" tone="accent" icon={<Trophy size={18} />} value={fmtNum(summary.total_earned)} />
+          <StatTile label="Games" tone="accent" icon={<Gamepad2 size={18} />} value={fmtNum(summary.total_games)} />
+          <StatTile label="Perfect games" tone="warn" icon={<Crown size={18} />} value={fmtNum(summary.perfect_games)} />
+          <StatTile
+            label="Playtime"
+            tone="accent"
+            icon={<Clock size={18} />}
+            value={fmtPlaytime(totalPlaytime) ?? "0h"}
+            className="col-span-2 sm:col-span-1"
+          />
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
           {visiblePlatforms.map((p) => (
             <Tag
               key={p.platform}
-              className={`border border-line bg-ink-800 text-muted ${p.earned === 0 ? "opacity-45" : ""}`}
-              title={`${platformLabel(p.platform)} — ${fmtNum(p.earned)} earned`}
+              className={`relative overflow-hidden border border-line bg-ink-800 pb-1.5 text-muted ${
+                p.earned === 0 ? "opacity-45" : ""
+              }`}
+              title={`${platformLabel(p.platform)} — ${fmtNum(p.earned)} earned, ${Math.round(p.pct)}% complete`}
             >
-              {platformLabel(p.platform)} <span className="text-faint tabular-nums">{fmtNum(p.earned)}</span>
+              {platformLabel(p.platform)}{" "}
+              <span className="text-faint tabular-nums">{fmtNum(p.earned)}</span>
+              <ProgressBar pct={p.pct} className="absolute bottom-0 left-0 h-0.5 w-full" />
             </Tag>
           ))}
           {overflowPlatforms.length > 0 && (
             <span
               className="px-1 text-[11px] text-faint"
-              title={overflowPlatforms.map((p) => `${platformLabel(p.platform)} — ${fmtNum(p.earned)}`).join(", ")}
+              title={overflowPlatforms
+                .map((p) => `${platformLabel(p.platform)} — ${fmtNum(p.earned)} earned, ${Math.round(p.pct)}%`)
+                .join(", ")}
             >
               +{overflowPlatforms.length} more
             </span>
           )}
         </div>
-      </div>
-    </Surface>
+      </Surface>
 
-    {editing && profile && (
-      <ProfileEditModal
-        profile={profile}
-        onClose={() => setEditing(false)}
-        onSaved={setProfile}
-      />
-    )}
+      {editing && profile && (
+        <ProfileEditModal profile={profile} onClose={() => setEditing(false)} onSaved={setProfile} />
+      )}
     </>
   );
 }
