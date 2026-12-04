@@ -51,8 +51,8 @@ export function Nav({
             aria-current={tab === t.key ? "page" : undefined}
             className={`relative inline-flex flex-shrink-0 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium backdrop-blur-sm transition ${
               tab === t.key
-                ? "border-accent/40 bg-accent/20 text-accent"
-                : "border-line/40 bg-ink-900/40 text-muted hover:bg-ink-800/60 hover:text-slate-200"
+                ? "border-accent/40 bg-gradient-to-r from-accent/25 via-accent/15 to-accent-violet/25 text-accent shadow-glow"
+                : "border-line/40 bg-ink-900/40 text-muted hover:bg-ink-800/70 hover:text-slate-100"
             }`}
           >
             {t.icon}
