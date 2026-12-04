@@ -10,6 +10,7 @@ import { SummaryBar } from "./components/SummaryBar";
 import { BackToTop } from "./components/BackToTop";
 import { CommandPalette } from "./components/CommandPalette";
 import { useToast } from "./components/Toast";
+import { primaryButtonClass } from "./components/ui";
 import { HomePage } from "./pages/HomePage";
 import { GamesPage } from "./pages/GamesPage";
 import { AchievementsPage } from "./pages/AchievementsPage";
@@ -156,7 +157,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen ambient-default">
       {/* Invisible until focused. Without it the first Tab on every page
           walks the header and all eight nav tabs before reaching content. */}
       <a href="#main" className="skip-link">
@@ -166,8 +167,13 @@ export default function App() {
       <div className="mx-auto max-w-6xl px-3 py-4 sm:px-4 sm:py-6">
         <div className="mb-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Trophy size={20} className="text-accent" />
-            <span className="text-lg font-bold tracking-tight text-slate-100">Achievist</span>
+            <Trophy
+              size={20}
+              className="text-accent drop-shadow-[0_0_10px_rgba(91,140,255,0.45)]"
+            />
+            <span className="bg-gradient-to-r from-accent to-accent-violet bg-clip-text text-lg font-bold tracking-tight text-transparent">
+              Achievist
+            </span>
           </div>
           <div className="flex items-center gap-2">
           <CommandPalette />
@@ -201,7 +207,7 @@ export default function App() {
           <button
             onClick={syncAll}
             disabled={running}
-            className="inline-flex w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:bg-accent/90 disabled:opacity-60 sm:w-auto"
+            className={`${primaryButtonClass} w-full shrink-0 whitespace-nowrap sm:w-auto`}
           >
             <RefreshCw size={15} className={running ? "animate-spin" : ""} />
             {running ? "Syncing…" : "Sync all"}
@@ -219,7 +225,9 @@ export default function App() {
           </div>
         )}
 
-        <main id="main" tabIndex={-1} className="mt-6">
+        {/* key={tab}: a tab switch remounts the pane, which restarts the
+            fade-up instead of letting the old content swap in place. */}
+        <main id="main" tabIndex={-1} key={tab} className="mt-6 animate-fade-up">
           <Routes>
             <Route path="/games/:id" element={<GameDetailPage />} />
             <Route path="/leaderboard/games/:id" element={<GameComparePage />} />
