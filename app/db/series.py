@@ -14,8 +14,11 @@ SERIES_ENTRY_TYPES = ("main", "spin-off", "remake", "collection")
 
 # Member rows joined to the user's progress, ranked so the "representative"
 # row of each logical game (highest completion) can be picked, then merged
-# per (series_id, game_key). game_key = igdb_id when known (> 0), else the
-# platform_game's own id — rows without an IGDB match can't be deduped.
+# per (series_id, game_key). game_key = the negated canonical_game_id when the
+# row is part of a manually grouped deck (negative so a games.id can never
+# collide with a positive igdb_id/platform_games id), else the igdb_id when
+# known (> 0), else the platform_game's own id — rows without either can't be
+# deduped.
 _SERIES_MERGED_CTE = """
 WITH members AS (
     SELECT
@@ -23,6 +26,7 @@ WITH members AS (
         gs.order_index,
         pg.id            AS platform_game_id,
         pg.platform,
+        pg.psn_console,
         pg.name,
         pg.icon_url,
         pg.icon_url_override,
@@ -30,7 +34,7 @@ WITH members AS (
         pg.portrait_cover_url,
         pg.igdb_id,
         pg.total_achievements AS catalog_total,
-        COALESCE(NULLIF(pg.igdb_id, -1), pg.id) AS game_key,
+        COALESCE(-pg.canonical_game_id, NULLIF(pg.igdb_id, -1), pg.id) AS game_key,
         ug.earned_achievements,
         ug.total_achievements,
         ug.completion_pct,
@@ -66,19 +70,32 @@ merged AS (
         SUM(COALESCE(total_achievements, catalog_total))      AS total,
         SUM(playtime_minutes)                                 AS playtime_minutes,
         MAX(last_played_at)                                   AS last_played_at,
-        array_agg(DISTINCT platform ORDER BY platform)        AS platforms
+        array_agg(DISTINCT platform ORDER BY platform)        AS platforms,
+        -- the deck: one entry per member platform row, carrying the console
+        -- tag so the UI can render the same per-console badges as the Games tab
+        (SELECT jsonb_agg(jsonb_build_object(
+                'platform_game_id', r2.platform_game_id,
+                'platform', r2.platform,
+                'psn_console', r2.psn_console,
+                'completion_pct', r2.completion_pct
+            ) ORDER BY COALESCE(r2.completion_pct, 0) DESC, r2.platform_game_id)
+         FROM ranked r2
+         WHERE r2.series_id = ranked.series_id AND r2.game_key = ranked.game_key
+        )                                                     AS members
     FROM ranked
     GROUP BY series_id, game_key
 )
 """
 
 # All platform rows of one logical game: the given row plus any sharing its
-# positive igdb_id. Membership writes cascade across this set so the read-side
-# merge never sees a half-updated game.
+# positive igdb_id or its canonical (deck) group. Membership writes cascade
+# across this set so the read-side merge never sees a half-updated game.
 GAME_ID_SET_SQL = """
     SELECT m.id FROM platform_games m
     WHERE m.id = %s
        OR (m.igdb_id > 0 AND m.igdb_id = (SELECT igdb_id FROM platform_games WHERE id = %s))
+       OR (m.canonical_game_id IS NOT NULL
+           AND m.canonical_game_id = (SELECT canonical_game_id FROM platform_games WHERE id = %s))
 """
 
 
@@ -99,6 +116,9 @@ async def list_series(conn, user_id: int) -> list[dict]:
         {_SERIES_MERGED_CTE}
         SELECT
             s.id, s.name, s.slug, s.description, s.icon_url,
+            -- explicit hero art wins; otherwise the first member game's
+            -- SGDB cover serves as the card hero
+            COALESCE(s.hero_url, fb.cover_url) AS hero_url,
             COUNT(m.game_key) AS game_count,
             COUNT(*) FILTER (WHERE m.total > 0 AND m.earned >= m.total) AS completed_count,
             COALESCE(SUM(m.earned), 0)  AS total_earned,
@@ -108,26 +128,35 @@ async def list_series(conn, user_id: int) -> list[dict]:
                  ELSE 0 END AS completion_pct
         FROM series s
         LEFT JOIN merged m ON m.series_id = s.id
-        GROUP BY s.id
+        LEFT JOIN LATERAL (
+            SELECT rep.sgdb_cover_url AS cover_url
+            FROM merged m2
+            JOIN ranked rep
+              ON rep.series_id = m2.series_id AND rep.game_key = m2.game_key AND rep.rep_rn = 1
+            WHERE m2.series_id = s.id AND rep.sgdb_cover_url IS NOT NULL
+            ORDER BY m2.order_index, rep.name, m2.game_key
+            LIMIT 1
+        ) fb ON true
+        GROUP BY s.id, s.name, s.slug, s.description, s.icon_url, s.hero_url, fb.cover_url
         ORDER BY s.name, s.id
         """,
         user_id,
     )
     return [
-        {**{k: r[k] for k in ("id", "name", "slug", "description", "icon_url")}, **series_agg(r)}
+        {**{k: r[k] for k in ("id", "name", "slug", "description", "icon_url", "hero_url")}, **series_agg(r)}
         for r in rows
     ]
 
 
 async def get_series_by_slug(conn, slug: str) -> dict | None:
     return await _fetchrow(
-        conn, "SELECT id, name, slug, description, icon_url FROM series WHERE slug = %s", slug,
+        conn, "SELECT id, name, slug, description, icon_url, hero_url FROM series WHERE slug = %s", slug,
     )
 
 
 async def get_series_by_id(conn, series_id: int) -> dict | None:
     return await _fetchrow(
-        conn, "SELECT id, name, slug, description, icon_url FROM series WHERE id = %s", series_id,
+        conn, "SELECT id, name, slug, description, icon_url, hero_url FROM series WHERE id = %s", series_id,
     )
 
 
@@ -172,6 +201,7 @@ async def series_game_rows(conn, user_id: int, series_id: int, entry_type: str |
             rep.sgdb_cover_url,
             COALESCE(rep.portrait_cover_url, ig.cover_url) AS igdb_cover_url,
             m.platforms,
+            m.members,
             m.order_index,
             m.entry_types,
             m.earned,
@@ -197,6 +227,7 @@ async def series_game_rows(conn, user_id: int, series_id: int, entry_type: str |
                 "igdb_cover_url", "platforms", "order_index", "entry_types",
                 "playtime_minutes", "last_played_at",
             )},
+            "members": [dict(m) for m in r["members"]],
             "earned_achievements": int(r["earned"] or 0),
             "total_achievements": int(r["total"] or 0),
             "completion_pct": float(r["completion_pct"] or 0),
@@ -216,12 +247,14 @@ async def slug_in_use(conn, slug: str, exclude_id: int | None = None) -> bool:
     )
 
 
-async def create_series(conn, name: str, slug: str, description: str | None, icon_url: str | None) -> dict:
+async def create_series(
+    conn, name: str, slug: str, description: str | None, icon_url: str | None, hero_url: str | None,
+) -> dict:
     return await _fetchrow(
         conn,
-        "INSERT INTO series (name, slug, description, icon_url) VALUES (%s, %s, %s, %s) "
-        "RETURNING id, name, slug, description, icon_url, created_at",
-        name, slug, description, icon_url,
+        "INSERT INTO series (name, slug, description, icon_url, hero_url) VALUES (%s, %s, %s, %s, %s) "
+        "RETURNING id, name, slug, description, icon_url, hero_url, created_at",
+        name, slug, description, icon_url, hero_url,
     )
 
 
@@ -231,7 +264,7 @@ async def update_series(conn, series_id: int, updates: dict) -> dict:
     return await _fetchrow(
         conn,
         f"UPDATE series SET {sets} WHERE id = %s "
-        "RETURNING id, name, slug, description, icon_url, created_at",
+        "RETURNING id, name, slug, description, icon_url, hero_url, created_at",
         *updates.values(), series_id,
     )
 
@@ -281,23 +314,23 @@ async def insert_membership(conn, series_id: int, game_id: int, order_index: int
 
 
 async def logical_game_member_ids(conn, game_id: int) -> list[int]:
-    rows = await _fetch(conn, GAME_ID_SET_SQL, game_id, game_id)
+    rows = await _fetch(conn, GAME_ID_SET_SQL, game_id, game_id, game_id)
     return [r["id"] for r in rows]
 
 
 async def set_membership_order(conn, series_id: int, game_id: int, order_index: int) -> None:
     await conn.execute(
         f"UPDATE game_series SET order_index = %s WHERE series_id = %s AND game_id IN ({GAME_ID_SET_SQL})",
-        (order_index, series_id, game_id, game_id),
+        (order_index, series_id, game_id, game_id, game_id),
     )
 
 
 async def replace_membership_tags(conn, series_id: int, game_id: int, entry_types: list[str]) -> None:
-    """Retag a membership, cascading to the same-IGDB platform rows."""
+    """Retag a membership, cascading to the same-IGDB/deck platform rows."""
     member_ids = await logical_game_member_ids(conn, game_id)
     await conn.execute(
         f"DELETE FROM game_series_tag WHERE series_id = %s AND game_id IN ({GAME_ID_SET_SQL})",
-        (series_id, game_id, game_id),
+        (series_id, game_id, game_id, game_id),
     )
     for mid in member_ids:
         await _insert_membership_tags(conn, series_id, mid, entry_types)
@@ -332,7 +365,7 @@ async def delete_membership_cascade(conn, series_id: int, game_id: int) -> int:
         WHERE series_id = %s
           AND game_id IN ({GAME_ID_SET_SQL})
         """,
-        (series_id, game_id, game_id),
+        (series_id, game_id, game_id, game_id),
     )
     return cur.rowcount
 
@@ -340,8 +373,9 @@ async def delete_membership_cascade(conn, series_id: int, game_id: int) -> int:
 async def get_game_series(conn, platform_game_id: int) -> list[dict]:
     """The series a game belongs to, for the game-detail response.
 
-    A series membership on any platform row of the same IGDB game links this
-    game's page too, matching the series read merge.
+    A series membership on any platform row of the same logical game (same
+    manual deck or same IGDB game) links this game's page too, matching the
+    series read merge.
     """
     rows = await _fetch(
         conn,
@@ -352,7 +386,10 @@ async def get_game_series(conn, platform_game_id: int) -> list[dict]:
         JOIN platform_games m ON m.id = gs.game_id
         CROSS JOIN platform_games cur
         WHERE cur.id = %s
-          AND (m.id = cur.id OR (cur.igdb_id > 0 AND m.igdb_id = cur.igdb_id))
+          AND (m.id = cur.id
+               OR (cur.igdb_id > 0 AND m.igdb_id = cur.igdb_id)
+               OR (cur.canonical_game_id IS NOT NULL
+                   AND m.canonical_game_id = cur.canonical_game_id))
         ORDER BY s.name
         """,
         platform_game_id,

@@ -234,6 +234,9 @@ CREATE TABLE IF NOT EXISTS series (
     icon_url    TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Landscape hero art (SteamGridDB hero/grid) shown full-bleed on the series
+-- card; when NULL the list falls back to the first member game's SGDB cover.
+ALTER TABLE series ADD COLUMN IF NOT EXISTS hero_url TEXT;
 
 CREATE TABLE IF NOT EXISTS game_series (
     series_id   INT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
