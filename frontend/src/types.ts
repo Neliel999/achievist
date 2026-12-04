@@ -33,9 +33,35 @@ export interface Profile {
  * the wire; the ids the app knows live in widgets/registry.tsx and anything
  * else is dropped when the layout is read.
  */
+export type PlatformChart = "list" | "pie" | "donut" | "bar";
+
+/**
+ * Widget-local settings, validated per widget id by the server
+ * (app/main.py WIDGET_INT_SETTINGS / WIDGET_ENUM_SETTINGS — same contract).
+ */
+export interface WidgetSettings {
+  /** last-played: how many recent games the carousel holds (1..20). */
+  count?: number;
+  /** recent-unlocks: look-back window in days (1..90, default 7). */
+  days?: number;
+  /** platform-breakdown: which chart to draw. */
+  chart?: PlatformChart;
+}
+
+/** Per-widget prefs stored in the layout: grid spans plus settings. */
+export interface WidgetPrefs {
+  /** Columns spanned on the 6-col dashboard grid (1..6). */
+  w?: number;
+  /** Rows spanned (1..8); the body scrolls when content is taller. */
+  h?: number;
+  settings?: WidgetSettings;
+}
+
 export interface HomeLayout {
   order: string[];
   hidden: string[];
+  /** Optional; absent means "all defaults" (layouts saved before prefs existed). */
+  widgets?: Record<string, WidgetPrefs>;
 }
 
 export interface LeaderboardEntry {

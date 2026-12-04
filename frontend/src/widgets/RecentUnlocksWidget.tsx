@@ -3,16 +3,23 @@ import { fmtRelative } from "../lib/format";
 import type { WidgetContext } from "./types";
 
 /**
- * The newest unlocks across the household — the same feed App.tsx polls for
- * its toasts, read here as a list instead of a one-at-a-time popup, so
- * something unlocked while you weren't looking is still on screen.
+ * The newest unlocks across the household within the widget's day window
+ * (`days` setting, default 7) — read from the DB-backed
+ * /api/activity/family/recent rather than the in-memory toast buffer, so the
+ * window is exact and survives restarts. Shown as a list instead of a
+ * one-at-a-time popup, so something unlocked while you weren't looking is
+ * still on screen.
  *
- * Only opted-in family members appear (/api/activity/family applies the same
- * privacy gate as the leaderboard), so each row says whose unlock it was.
+ * Only opted-in family members appear (same privacy gate as the leaderboard),
+ * so each row says whose unlock it was.
  */
-export function RecentUnlocksWidget({ recentUnlocks, navigate }: WidgetContext) {
+export function RecentUnlocksWidget({ recentUnlocks, days, navigate }: WidgetContext & { days: number }) {
   return (
-    <ul className="space-y-1.5">
+    <div>
+      <p className="mb-1.5 text-[11px] text-faint">
+        Last {days} {days === 1 ? "day" : "days"}
+      </p>
+      <ul className="space-y-1.5">
       {recentUnlocks.map((e) => (
         <li key={`${e.username}-${e.unlocked_at}-${e.achievement_name}`}>
           <button
@@ -39,6 +46,7 @@ export function RecentUnlocksWidget({ recentUnlocks, navigate }: WidgetContext) 
           </button>
         </li>
       ))}
-    </ul>
+      </ul>
+    </div>
   );
 }

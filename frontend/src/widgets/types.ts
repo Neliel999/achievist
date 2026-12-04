@@ -4,7 +4,9 @@ import type {
   FamilyUnlockEvent,
   Game,
   MilestonesResponse,
+  PlatformChart,
   PlatformSummary,
+  WidgetPrefs,
 } from "../types";
 
 /**
@@ -43,11 +45,32 @@ export interface WidgetContext {
   chaseList: ChaseListItem[];
   /** Most recently played game, or null when nothing has a play date. */
   lastPlayed: Game | null;
-  /** Newest first. */
+  /** Recently played games, most recent first — the carousel behind last-played. */
+  recentGames: Game[];
+  /** Newest first, already filtered to the widget's day window. */
   recentUnlocks: FamilyUnlockEvent[];
   byPlatform: PlatformSummary[];
   navigate: (path: string) => void;
 }
+
+/** A per-widget setting control shown in customize mode. */
+export type WidgetSettingSpec =
+  | {
+      key: "count" | "days";
+      label: string;
+      min: number;
+      max: number;
+      default: number;
+      hint?: string;
+      kind: "number";
+    }
+  | {
+      key: "chart";
+      label: string;
+      options: { value: PlatformChart; label: string }[];
+      default: PlatformChart;
+      kind: "select";
+    };
 
 export interface QuickWinItem {
   platform_game_id: number;
@@ -84,9 +107,11 @@ export interface WidgetDefinition {
    * anyway, and `emptyHint` fills it so the panel can still be moved or
    * removed.
    */
-  render: (ctx: WidgetContext) => ReactNode;
+  render: (ctx: WidgetContext, prefs: WidgetPrefs) => ReactNode;
   /** Shown instead of the body when there is nothing to draw (customize mode). */
   emptyHint: string;
+  /** Per-widget settings editable in customize mode (sizes live on the shell). */
+  settings?: WidgetSettingSpec[];
   /**
    * Some panels bring their own card chrome (the milestone track cards are
    * already surfaces). Those render without the shell's frame.

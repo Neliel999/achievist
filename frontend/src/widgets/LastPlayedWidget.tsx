@@ -1,21 +1,15 @@
-import { Play } from "lucide-react";
+import { useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 import { ProgressBar } from "../components/ui";
 import { fmtPlaytime, fmtRelative } from "../lib/format";
 import { platformLabel } from "../lib/platforms";
+import type { Game } from "../types";
 import type { WidgetContext } from "./types";
 
-/**
- * What you had open last: cover, name, time played, achievements earned and
- * completion — the "pick up where you left off" panel, which is the thing a
- * console home screen is actually for.
- *
- * The data is the same /api/games the Games tab uses, sorted `recent` and
- * limited to one row, so there is no new endpoint behind this and no new
- * field to keep in sync.
- */
-export function LastPlayedWidget({ lastPlayed, navigate }: WidgetContext) {
-  const g = lastPlayed;
-  if (!g) return null;
+/** Swipe distance (px) that counts as a deliberate swipe, not a tap. */
+const SWIPE_PX = 40;
+
+function GameSlide({ g, navigate }: { g: Game; navigate: (path: string) => void }) {
   // The cover is the element that makes this read as a game rather than a
   // list row, so it falls back through the portrait/IGDB art the rest of the
   // app prefers before giving up on a plain icon.
@@ -76,5 +70,83 @@ export function LastPlayedWidget({ lastPlayed, navigate }: WidgetContext) {
         </div>
       </div>
     </button>
+  );
+}
+
+/**
+ * "Pick up where you left off": a swipeable carousel over your last played
+ * games. How many games the carousel holds is the widget's `count` setting
+ * (1..20, default 5); swiping works on touch, the arrow buttons cover mouse
+ * and keyboard, and the dots announce position to screen readers.
+ *
+ * The data is the same /api/games the Games tab uses, sorted `recent`, so
+ * there is no new endpoint behind this and no new field to keep in sync.
+ */
+export function LastPlayedWidget({ recentGames, count, navigate }: WidgetContext & { count: number }) {
+  const games = recentGames.slice(0, Math.max(1, Math.floor(count)));
+  const [index, setIndex] = useState(0);
+  const touchX = useRef<number | null>(null);
+
+  if (games.length === 0) return null;
+  const current = Math.min(index, games.length - 1);
+  const go = (delta: -1 | 1) =>
+    setIndex((i) => Math.min(Math.max(i + delta, 0), games.length - 1));
+
+  return (
+    <div
+      role="region"
+      aria-roledescription="carousel"
+      aria-label="Recently played games"
+      onTouchStart={(e) => {
+        touchX.current = e.touches[0].clientX;
+      }}
+      onTouchEnd={(e) => {
+        if (touchX.current === null) return;
+        const dx = e.changedTouches[0].clientX - touchX.current;
+        if (Math.abs(dx) >= SWIPE_PX) go(dx < 0 ? 1 : -1);
+        touchX.current = null;
+      }}
+    >
+      <div aria-live="polite">
+        <GameSlide g={games[current]} navigate={navigate} />
+      </div>
+      {games.length > 1 && (
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5" aria-hidden="true">
+            {games.map((g, i) => (
+              <span
+                key={g.platform_game_id}
+                className={`h-1.5 rounded-full transition-all ${
+                  i === current ? "w-4 bg-accent" : "w-1.5 bg-line"
+                }`}
+              />
+            ))}
+          </div>
+          <span className="text-[11px] tabular-nums text-faint" aria-hidden="true">
+            {current + 1} / {games.length}
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => go(-1)}
+              disabled={current === 0}
+              aria-label="Previous game"
+              className="flex h-7 w-7 items-center justify-center rounded-md border border-line/70 bg-ink-800 text-muted transition hover:bg-ink-700 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => go(1)}
+              disabled={current === games.length - 1}
+              aria-label="Next game"
+              className="flex h-7 w-7 items-center justify-center rounded-md border border-line/70 bg-ink-800 text-muted transition hover:bg-ink-700 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
