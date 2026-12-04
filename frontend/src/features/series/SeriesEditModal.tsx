@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ImageIcon, Search, X } from "lucide-react";
 import { api } from "../../api";
 import { useModal } from "../../lib/useModal";
-import type { SeriesSummary } from "../../types";
+import type { SeriesSummary, SgdbSearchResult } from "../../types";
 import { useToast } from "../../lib/toast";
 
 const inputCls =
@@ -22,9 +22,50 @@ export function SeriesEditModal({
   const [slug, setSlug] = useState(series?.slug ?? "");
   const [description, setDescription] = useState(series?.description ?? "");
   const [iconUrl, setIconUrl] = useState(series?.icon_url ?? "");
+  const [heroUrl, setHeroUrl] = useState(series?.hero_url ?? "");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [sgdbQuery, setSgdbQuery] = useState("");
+  const [sgdbResults, setSgdbResults] = useState<SgdbSearchResult[] | null>(null);
+  const [sgdbError, setSgdbError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const toast = useToast();
   const { titleId, dialogProps } = useModal(onClose);
+  const debounceRef = useRef<number>();
+
+  function runSgdbSearch(q: string) {
+    if (!q.trim()) {
+      setSgdbResults([]);
+      return;
+    }
+    setSgdbResults(null);
+    setSgdbError(null);
+    api
+      .sgdbSearch(q)
+      .then((r) => {
+        if (r.error) {
+          setSgdbError(r.error);
+          setSgdbResults([]);
+        } else {
+          setSgdbResults(r.games ?? []);
+        }
+      })
+      .catch((e) => {
+        setSgdbError(String(e instanceof Error ? e.message : e));
+        setSgdbResults([]);
+      });
+  }
+
+  // opening the picker searches by the series name right away
+  useEffect(() => {
+    if (pickerOpen) runSgdbSearch(sgdbQuery || name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickerOpen]);
+
+  function onSgdbQueryChange(v: string) {
+    setSgdbQuery(v);
+    window.clearTimeout(debounceRef.current);
+    debounceRef.current = window.setTimeout(() => runSgdbSearch(v), 350);
+  }
 
   async function save() {
     setSaving(true);
@@ -36,6 +77,7 @@ export function SeriesEditModal({
         slug: slug.trim() || undefined,
         description: description.trim() || null,
         icon_url: iconUrl.trim() || null,
+        hero_url: heroUrl.trim() || null,
       };
       if (series) {
         await api.updateSeries(series.id, body);
@@ -128,6 +170,86 @@ export function SeriesEditModal({
                 onError={(e) => (e.currentTarget.style.visibility = "hidden")}
                 onLoad={(e) => (e.currentTarget.style.visibility = "visible")}
               />
+            )}
+          </div>
+          <div>
+            <label htmlFor="series-hero-url" className={labelCls}>
+              Hero image (full-bleed on the series card)
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="series-hero-url"
+                value={heroUrl}
+                onChange={(e) => setHeroUrl(e.target.value)}
+                placeholder="https://… (SteamGridDB hero, or any landscape image)"
+                className={inputCls}
+              />
+              <button
+                type="button"
+                onClick={() => setPickerOpen((v) => !v)}
+                aria-pressed={pickerOpen}
+                title="Pick a hero from SteamGridDB"
+                className={`inline-flex flex-shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                  pickerOpen
+                    ? "border-accent/40 bg-accent/20 text-accent"
+                    : "border-line bg-ink-900 text-muted hover:text-slate-200"
+                }`}
+              >
+                <ImageIcon size={14} /> SteamGridDB
+              </button>
+            </div>
+            {heroUrl.trim() && (
+              <img
+                src={heroUrl.trim()}
+                alt=""
+                className="mt-2 h-16 w-32 rounded-md object-cover ring-1 ring-black/40"
+                onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                onLoad={(e) => (e.currentTarget.style.visibility = "visible")}
+              />
+            )}
+            {pickerOpen && (
+              <div className="mt-2 rounded-lg border border-line bg-ink-900 p-2">
+                <div className="flex items-center gap-2 rounded-md border border-line bg-ink-850 px-2 py-1.5">
+                  <Search size={13} className="flex-shrink-0 text-faint" />
+                  <input
+                    value={sgdbQuery}
+                    onChange={(e) => onSgdbQueryChange(e.target.value)}
+                    placeholder="Search SteamGridDB…"
+                    aria-label="Search SteamGridDB for a hero"
+                    className="w-full bg-transparent text-xs text-slate-100 outline-none placeholder:text-faint"
+                  />
+                </div>
+                <div className="mt-2 max-h-48 space-y-3 overflow-y-auto">
+                  {sgdbError && <div className="px-1 text-xs text-red-400">{sgdbError}</div>}
+                  {sgdbResults === null && !sgdbError && (
+                    <div className="px-1 py-2 text-xs text-muted">Searching…</div>
+                  )}
+                  {sgdbResults?.map((g) => (
+                    <div key={g.id}>
+                      <div className="mb-1 px-1 text-xs font-medium text-slate-200">{g.name}</div>
+                      {g.heroes.length === 0 ? (
+                        <div className="px-1 text-[11px] text-faint">No hero art for this game.</div>
+                      ) : (
+                        <div className="flex gap-1.5 overflow-x-auto pb-1">
+                          {g.heroes.map((u) => (
+                            <button
+                              key={u}
+                              type="button"
+                              onClick={() => setHeroUrl(u)}
+                              title={`Use this hero (${u})`}
+                              className={`flex-shrink-0 overflow-hidden rounded border transition hover:ring-1 hover:ring-accent ${
+                                heroUrl === u ? "border-accent ring-1 ring-accent" : "border-line"
+                              }`}
+                            >
+                              <img src={u} alt="" className="h-12 w-24 object-cover" loading="lazy" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 

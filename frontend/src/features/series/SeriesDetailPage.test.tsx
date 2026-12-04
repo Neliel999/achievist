@@ -29,6 +29,7 @@ const detail: SeriesDetail = {
   slug: "sagas",
   description: "God games",
   icon_url: null,
+  hero_url: null,
   game_count: 2,
   completed_count: 1,
   total_earned: 15,
@@ -44,6 +45,10 @@ const detail: SeriesDetail = {
       igdb_cover_url: null,
       // merged from the steam + psn rows server-side
       platforms: ["psn", "steam"],
+      members: [
+        { platform_game_id: 9, platform: "psn", psn_console: "PS5", completion_pct: 100 },
+        { platform_game_id: 8, platform: "steam", psn_console: null, completion_pct: 40 },
+      ],
       order_index: 0,
       entry_types: ["main", "remake"],
       earned_achievements: 10,
@@ -60,6 +65,7 @@ const detail: SeriesDetail = {
       sgdb_cover_url: null,
       igdb_cover_url: null,
       platforms: ["steam"],
+      members: [{ platform_game_id: 10, platform: "steam", psn_console: null, completion_pct: 50 }],
       order_index: 1,
       entry_types: ["spin-off"],
       earned_achievements: 5,
@@ -102,8 +108,14 @@ describe("SeriesDetailPage", () => {
     expect(names[0].textContent).toBe("God of War");
     expect(screen.getByText("10/10")).toBeTruthy();
     expect(screen.getByText("5/10")).toBeTruthy();
-    expect(screen.getByText("100%")).toBeTruthy();
+    // row pct + the psn deck member's pct both read 100%
+    expect(screen.getAllByText("100%").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("50%")).toBeTruthy();
+    // merged deck rows show the per-console badges like the Games tab (PS5
+    // stands alone, not "PlayStation"), with per-platform completion
+    expect(screen.getByText("PS5")).toBeTruthy();
+    expect(screen.getByLabelText("PlayStation 100%")).toBeTruthy();
+    expect(screen.getByLabelText("Steam 40%")).toBeTruthy();
     // admin rows render every tag as a toggle button (2 rows -> 2 toggles per label)
     expect(screen.getAllByTitle(/tag Main$/)).toHaveLength(2);
     expect(screen.getAllByTitle(/tag Remake$/)).toHaveLength(2);

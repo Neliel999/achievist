@@ -28,6 +28,7 @@ const persona: SeriesSummary = {
   slug: "persona",
   description: "JRPG saga",
   icon_url: null,
+  hero_url: null,
   game_count: 5,
   completed_count: 2,
   total_earned: 120,
@@ -83,5 +84,27 @@ describe("SeriesPage", () => {
     vi.mocked(api.seriesList).mockRejectedValue(new Error("500 boom"));
     renderPage();
     expect(await screen.findByText(/500 boom/)).toBeTruthy();
+  });
+
+  it("renders the SteamGridDB hero full-bleed on the card when hero_url is set", async () => {
+    vi.mocked(api.seriesList).mockResolvedValue([
+      { ...persona, hero_url: "https://img/sgdb/persona-hero.jpg" },
+    ]);
+    const { container } = renderPage();
+    await screen.findByText("Persona");
+    const hero = container.querySelector("img[src='https://img/sgdb/persona-hero.jpg']");
+    expect(hero).toBeTruthy();
+    // full-bleed: covers the whole card, not a small thumbnail
+    expect(hero!.className).toContain("inset-0");
+    expect(hero!.className).toContain("object-cover");
+  });
+
+  it("falls back to the icon as card art when there is no hero", async () => {
+    vi.mocked(api.seriesList).mockResolvedValue([
+      { ...persona, icon_url: "https://img/icon.png", hero_url: null },
+    ]);
+    const { container } = renderPage();
+    await screen.findByText("Persona");
+    expect(container.querySelector("img[src='https://img/icon.png']")).toBeTruthy();
   });
 });
