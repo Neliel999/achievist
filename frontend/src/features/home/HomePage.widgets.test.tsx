@@ -487,7 +487,7 @@ describe("customize mode", () => {
 });
 
 describe("widget sizing", () => {
-  it("resizes a card with the W/H buttons and saves the spans", async () => {
+  it("resizes a card by dragging its corner handle, previewing live and saving on release", async () => {
     setup({
       layout: {
         order: ["quick-wins", "milestones", "chase-list"],
@@ -502,35 +502,80 @@ describe("widget sizing", () => {
     expect(card.style.gridColumn).toBe("span 2");
     expect(card.style.gridRow).toBe("span 2");
 
-    await userEvent.click(screen.getByRole("button", { name: "Make Quick wins wider" }));
-    await userEvent.click(screen.getByRole("button", { name: "Make Quick wins taller" }));
-
-    expect(card.style.gridColumn).toBe("span 3");
+    // corner handle; jsdom has no layout, so the drag falls back to 48px per
+    // column and 104px per row: +96px x +104px = +2 cols, +1 row.
+    // jsdom has no PointerEvent either, so dispatch MouseEvents named
+    // pointer* with explicit coordinates.
+    const pointer = (type: string, x: number, y: number) =>
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+    const handle = card.querySelector('[data-resize="both"]') as HTMLElement;
+    expect(handle).not.toBeNull();
+    fireEvent(handle, pointer("pointerdown", 0, 0));
+    fireEvent(handle, pointer("pointermove", 96, 104));
+    // live preview, nothing saved yet
+    expect(card.style.gridColumn).toBe("span 4");
     expect(card.style.gridRow).toBe("span 3");
+    expect(api.updateHomeLayout).not.toHaveBeenCalled();
+
+    fireEvent(handle, pointer("pointerup", 96, 104));
     await waitFor(() =>
       expect(api.updateHomeLayout).toHaveBeenLastCalledWith({
         order: ["quick-wins", "milestones", "chase-list"],
         hidden: [],
-        widgets: { "quick-wins": { w: 3, h: 3 } },
+        widgets: { "quick-wins": { w: 4, h: 3 } },
       }),
     );
   });
 
-  it("disables the resize buttons at the grid bounds", async () => {
+  it("clamps a handle drag at the grid bounds", async () => {
     setup({
       layout: {
         order: ["milestones", "quick-wins", "chase-list"],
         hidden: [],
-        widgets: { milestones: { w: 6, h: 8 } },
+        widgets: { milestones: { w: 5, h: 8 } },
       },
     });
     await screen.findByRole("heading", { name: "Milestones" });
     await userEvent.click(screen.getByRole("button", { name: /customize/i }));
 
-    expect(screen.getByRole("button", { name: "Make Milestones wider" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Make Milestones taller" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Make Milestones narrower" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Make Milestones shorter" })).toBeEnabled();
+    const card = cardFor("Milestones");
+    const handle = card.querySelector('[data-resize="both"]') as HTMLElement;
+    const pointer = (type: string, x: number, y: number) =>
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+    fireEvent(handle, pointer("pointerdown", 0, 0));
+    // +960px = +20 cols (clamped to 6), -1040px = -10 rows (clamped to 1)
+    fireEvent(handle, pointer("pointermove", 960, -1040));
+    fireEvent(handle, pointer("pointerup", 960, -1040));
+
+    await waitFor(() =>
+      expect(api.updateHomeLayout).toHaveBeenLastCalledWith({
+        order: ["milestones", "quick-wins", "chase-list"],
+        hidden: [],
+        widgets: { milestones: { w: 6, h: 1 } }, // clamped to 6 cols / 1 row
+      }),
+    );
+  });
+
+  it("sets width and height from the settings panel steppers (keyboard path)", async () => {
+    setup({
+      layout: {
+        order: ["quick-wins", "milestones", "chase-list"],
+        hidden: [],
+        widgets: { "quick-wins": { w: 2, h: 2 } },
+      },
+    });
+    await screen.findByRole("heading", { name: "Milestones" });
+    await userEvent.click(screen.getByRole("button", { name: /customize/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Settings for Quick wins" }));
+
+    fireEvent.change(screen.getByLabelText("Width of Quick wins in columns"), { target: { value: "4" } });
+    await waitFor(() =>
+      expect(api.updateHomeLayout).toHaveBeenLastCalledWith({
+        order: ["quick-wins", "milestones", "chase-list"],
+        hidden: [],
+        widgets: { "quick-wins": { w: 4, h: 2 } },
+      }),
+    );
   });
 
   it("clamps a stored span to the grid columns", async () => {
@@ -604,6 +649,25 @@ describe("per-widget settings", () => {
     expect(screen.getByRole("button", { name: /steam 50%/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /playstation 25%/i })).toBeInTheDocument();
   });
+
+  it("puts the legend beside the pie chart, not below it", async () => {
+    setup({
+      layout: {
+        order: ["platform-breakdown"],
+        hidden: [],
+        widgets: { "platform-breakdown": { settings: { chart: "pie" } } },
+      },
+      platforms: [platform(), platform({ platform: "psn", pct: 25, earned: 5, possible: 20, games: 7 })],
+    });
+
+    await screen.findByRole("heading", { name: "Platform breakdown" });
+    const chart = screen.getByRole("img", { name: /pie chart/i });
+    const legend = screen.getByRole("list");
+    // chart and legend are siblings in one flex row
+    expect(chart.parentElement).toHaveClass("flex");
+    expect(chart.parentElement).toContainElement(legend);
+    expect(legend).toHaveClass("flex-col");
+  });
 });
 
 describe("the last-played carousel", () => {
@@ -631,18 +695,60 @@ describe("the last-played carousel", () => {
     expect(screen.getByRole("button", { name: "Next game" })).toBeDisabled();
   });
 
-  it("swipes to the next game on touch, and back", async () => {
+  it("swipes to the next game with a pointer drag (mouse or finger), and back", async () => {
     setup({ layout: { order: ["last-played"], hidden: [] }, recent: threeGames });
     await screen.findByRole("heading", { name: "Last played" });
     const region = screen.getByRole("region", { name: /recently played games/i });
 
-    fireEvent.touchStart(region, { touches: [{ clientX: 300 }] });
-    fireEvent.touchEnd(region, { changedTouches: [{ clientX: 100 }] });
+    const pointer = (type: string, x: number) =>
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 0 });
+    fireEvent(region, pointer("pointerdown", 300));
+    fireEvent(region, pointer("pointerup", 100));
     expect(within(region).getByText("Game Two")).toBeInTheDocument();
 
-    fireEvent.touchStart(region, { touches: [{ clientX: 100 }] });
-    fireEvent.touchEnd(region, { changedTouches: [{ clientX: 300 }] });
+    fireEvent(region, pointer("pointerdown", 100));
+    fireEvent(region, pointer("pointerup", 300));
     expect(within(region).getByText("Game One")).toBeInTheDocument();
+  });
+
+  it("ignores a small pointer drag (under the swipe threshold)", async () => {
+    setup({ layout: { order: ["last-played"], hidden: [] }, recent: threeGames });
+    await screen.findByRole("heading", { name: "Last played" });
+    const region = screen.getByRole("region", { name: /recently played games/i });
+
+    const pointer = (type: string, x: number) =>
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 0 });
+    fireEvent(region, pointer("pointerdown", 300));
+    fireEvent(region, pointer("pointerup", 285));
+    expect(within(region).getByText("Game One")).toBeInTheDocument();
+  });
+
+  it("fills the whole card with the hero art on a wide widget", async () => {
+    setup({
+      layout: { order: ["last-played"], hidden: [], widgets: { "last-played": { w: 6 } } },
+      recent: [game({ platform_game_id: 9, name: "Hero Game", sgdb_cover_url: "https://cdn.example/sgdb.jpg" })],
+    });
+    await screen.findByRole("heading", { name: "Last played" });
+    const card = cardFor("Last played");
+
+    // hero mode: full-bleed cover image
+    const heroImg = card.querySelector("img.absolute") as HTMLImageElement | null;
+    expect(heroImg).not.toBeNull();
+    expect(heroImg?.src).toContain("sgdb.jpg");
+    expect(within(card).getByText("Hero Game")).toBeInTheDocument();
+  });
+
+  it("keeps the compact row on a narrow widget", async () => {
+    setup({
+      layout: { order: ["last-played"], hidden: [], widgets: { "last-played": { w: 1 } } },
+      recent: [game({ platform_game_id: 9, name: "Narrow Game", sgdb_cover_url: "https://cdn.example/sgdb.jpg" })],
+    });
+    await screen.findByRole("heading", { name: "Last played" });
+    const card = cardFor("Last played");
+
+    expect(card.querySelector("img.absolute")).toBeNull();
+    expect(card.querySelector("img")?.getAttribute("src")).toContain("sgdb.jpg");
+    expect(within(card).getByText("Narrow Game")).toBeInTheDocument();
   });
 
   it("caps the carousel at the saved count setting", async () => {
