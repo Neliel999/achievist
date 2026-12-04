@@ -1,13 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, Gamepad2, Pencil } from "lucide-react";
 import { api } from "../../api";
 import { SectionHeading, Surface } from "../../components/ui";
 import { WidgetPicker } from "../../components/WidgetPicker";
-import { WidgetShell, type ResizeDir } from "../../components/WidgetShell";
+import { WidgetShell } from "../../components/WidgetShell";
 import {
-  MAX_H,
-  MAX_W,
   widgetById,
   widgetPrefs,
   widgetSetting,
@@ -93,6 +91,16 @@ export function HomePage() {
   const [dragging, setDragging] = useState<WidgetId | null>(null);
   const [dropTarget, setDropTarget] = useState<WidgetId | null>(null);
   const [settingsOpenId, setSettingsOpenId] = useState<WidgetId | null>(null);
+  // Live span while an edge/corner drag is in flight; committed on release.
+  const [resizePreview, setResizePreview] = useState<{ id: WidgetId; w: number; h: number } | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+
+  const GAP = 16;
+  const ROW_H = 88;
+  const getGridMetrics = () => {
+    const w = gridRef.current?.clientWidth ?? 0;
+    return { cellW: w > 0 ? (w - (gridCols - 1) * GAP) / gridCols : 0, rowH: ROW_H, gap: GAP };
+  };
 
   // The recent-unlocks widget's look-back window, from its saved settings
   // (default 7 days — the server clamps to 1..90).
@@ -254,32 +262,38 @@ export function HomePage() {
       )}
 
       <div
+        ref={gridRef}
         className="grid gap-4"
         style={{
           gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
-          gridAutoRows: "88px",
+          gridAutoRows: `${ROW_H}px`,
           gridAutoFlow: "dense",
+        }}
+        // Dropping on the grid itself (not on a card) moves the widget to the
+        // end — the dense flow then packs whatever fits next to it.
+        onDragOver={(e) => {
+          if (dragging) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const last = visibleIds[visibleIds.length - 1];
+          if (dragging && last && dragging !== last) reorder(dragging, last);
+          setDragging(null);
+          setDropTarget(null);
         }}
       >
         {visibleIds.map((id, index) => {
           const widget = widgetById(id);
           if (!widget) return null;
           const prefs = widgetPrefs(layout, id);
-          const span = widgetSpan(layout, id);
+          const span = resizePreview?.id === id
+            ? { w: resizePreview.w, h: resizePreview.h }
+            : widgetSpan(layout, id);
           const body = widget.render(ctx, prefs);
           // An empty panel is dropped before it ever draws its frame — except
           // in customize mode, where an empty panel still has to be visible to
           // be moved or removed.
           if (!body && !isCustomizing) return null;
-
-          const onResize = (dir: ResizeDir) => {
-            const next = { ...span };
-            if (dir === "wider") next.w = Math.min(span.w + 1, MAX_W);
-            if (dir === "narrower") next.w = Math.max(span.w - 1, 1);
-            if (dir === "taller") next.h = Math.min(span.h + 1, MAX_H);
-            if (dir === "shorter") next.h = Math.max(span.h - 1, 1);
-            setPrefs(id, { w: next.w, h: next.h });
-          };
 
           return (
             <WidgetShell
@@ -290,7 +304,12 @@ export function HomePage() {
               }}
               fill
               span={span}
-              onResize={onResize}
+              getGridMetrics={getGridMetrics}
+              onResizePreview={(w, h) => setResizePreview({ id, w, h })}
+              onResizeCommit={(w, h) => {
+                setResizePreview(null);
+                setPrefs(id, { w, h });
+              }}
               settingsSpec={widget.settings}
               settingsValues={(prefs.settings ?? {}) as Record<string, number | string>}
               onSetting={(key, value) =>
@@ -321,6 +340,9 @@ export function HomePage() {
               }}
               onDrop={(e) => {
                 e.preventDefault();
+                // don't let the drop bubble to the grid container, which
+                // would interpret the same drop as "move to the end"
+                e.stopPropagation();
                 if (dragging && dragging !== id) reorder(dragging, id);
                 setDragging(null);
                 setDropTarget(null);
