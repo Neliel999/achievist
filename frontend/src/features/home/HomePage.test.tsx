@@ -15,7 +15,7 @@ vi.mock("../../api", () => ({
     // the panels under test render.
     profile: vi.fn(),
     updateHomeLayout: vi.fn(),
-    familyActivity: vi.fn(),
+    familyRecent: vi.fn(),
     summary: vi.fn(),
   },
 }));
@@ -56,7 +56,7 @@ function primeApi() {
     share_stats: false,
     home_layout: null,
   } as never);
-  vi.mocked(api.familyActivity).mockResolvedValue({ events: [], you_share: false } as never);
+  vi.mocked(api.familyRecent).mockResolvedValue({ events: [], you_share: false } as never);
   vi.mocked(api.summary).mockResolvedValue({
     total_games: 0,
     total_earned: 0,

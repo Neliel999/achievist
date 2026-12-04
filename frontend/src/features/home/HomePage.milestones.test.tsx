@@ -14,7 +14,7 @@ vi.mock("../../api", () => ({
     // have to resolve here.
     profile: vi.fn(),
     updateHomeLayout: vi.fn(),
-    familyActivity: vi.fn(),
+    familyRecent: vi.fn(),
     summary: vi.fn(),
   },
 }));
@@ -93,7 +93,7 @@ function setup() {
   vi.mocked(api.games).mockResolvedValue({ games: [] } as never);
   vi.mocked(api.chaseList).mockResolvedValue([] as never);
   vi.mocked(api.profile).mockResolvedValue({ home_layout: null } as never);
-  vi.mocked(api.familyActivity).mockResolvedValue({ events: [], you_share: false } as never);
+  vi.mocked(api.familyRecent).mockResolvedValue({ events: [], you_share: false } as never);
   vi.mocked(api.summary).mockResolvedValue({ by_platform: [] } as never);
   return render(
     <MemoryRouter initialEntries={["/"]}>
