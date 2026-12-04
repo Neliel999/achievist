@@ -10,7 +10,19 @@ vi.mock("../api", () => ({
     milestones: vi.fn(),
     games: vi.fn(),
     chaseList: vi.fn(),
+    // The widget grid's own data (see HomePage.widgets.test.tsx); these only
+    // have to resolve here.
+    profile: vi.fn(),
+    updateHomeLayout: vi.fn(),
+    familyActivity: vi.fn(),
+    summary: vi.fn(),
   },
+}));
+
+// useHomeLayout reports failed saves through useToast, and these tests render
+// HomePage without the app's ToastProvider.
+vi.mock("../components/Toast", () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), achievement: vi.fn() }),
 }));
 
 // imported after the mock so HomePage picks up the stub
@@ -80,6 +92,9 @@ function setup() {
   );
   vi.mocked(api.games).mockResolvedValue({ games: [] } as never);
   vi.mocked(api.chaseList).mockResolvedValue([] as never);
+  vi.mocked(api.profile).mockResolvedValue({ home_layout: null } as never);
+  vi.mocked(api.familyActivity).mockResolvedValue({ events: [], you_share: false } as never);
+  vi.mocked(api.summary).mockResolvedValue({ by_platform: [] } as never);
   return render(
     <MemoryRouter initialEntries={["/"]}>
       <LocationProbe />
