@@ -204,3 +204,112 @@ def test_the_default_is_a_subset_of_the_allowlist():
     assert set(DEFAULT_HOME_LAYOUT["order"]) <= set(HOME_WIDGET_IDS)
     # and it is the layout Home had before it was customizable
     assert DEFAULT_HOME_LAYOUT["order"] == ["milestones", "quick-wins", "chase-list"]
+
+
+# ── Per-widget prefs (sizes + settings) ────────────────────────────────────
+
+
+async def test_patch_round_trips_widget_prefs(db_conn, client):
+    await _login(db_conn, client)
+    layout = {
+        "order": ["milestones", "last-played", "platform-breakdown"],
+        "hidden": [],
+        "widgets": {
+            "last-played": {"w": 3, "h": 2, "settings": {"count": 8}},
+            "platform-breakdown": {"settings": {"chart": "pie"}},
+        },
+    }
+    resp = await client.patch("/api/profile", json={"home_layout": layout})
+    assert resp.status_code == 200
+    assert resp.json()["home_layout"] == layout
+    assert (await client.get("/api/profile")).json()["home_layout"] == layout
+
+
+async def test_patch_without_widgets_keeps_the_key_absent(db_conn, client):
+    """A layout saved before prefs existed round-trips without gaining an empty widgets key."""
+    await _login(db_conn, client)
+    layout = {"order": ["milestones"], "hidden": []}
+    resp = await client.patch("/api/profile", json={"home_layout": layout})
+    assert resp.status_code == 200
+    assert resp.json()["home_layout"] == layout
+
+
+async def test_patch_rejects_unknown_widget_id_in_widgets(db_conn, client):
+    await _login(db_conn, client)
+    resp = await client.patch(
+        "/api/profile",
+        json={"home_layout": {"order": ["milestones"], "hidden": [], "widgets": {"trophy-cabinet": {"w": 2}}}},
+    )
+    assert resp.status_code == 400
+
+
+async def test_patch_rejects_out_of_range_sizes(db_conn, client):
+    await _login(db_conn, client)
+    for bad in ({"w": 0}, {"w": 7}, {"h": 0}, {"h": 9}, {"w": "wide"}, {"w": True}):
+        resp = await client.patch(
+            "/api/profile",
+            json={"home_layout": {"order": ["milestones"], "hidden": [], "widgets": {"milestones": bad}}},
+        )
+        assert resp.status_code == 400, bad
+
+
+async def test_patch_rejects_bad_settings(db_conn, client):
+    await _login(db_conn, client)
+    bad_settings = [
+        ("last-played", {"count": 0}),
+        ("last-played", {"count": 21}),
+        ("last-played", {"count": "five"}),
+        ("last-played", {"speed": 3}),            # unknown key for this widget
+        ("recent-unlocks", {"days": 0}),
+        ("recent-unlocks", {"days": 91}),
+        ("platform-breakdown", {"chart": "radar"}),
+        ("platform-breakdown", {"chart": "pie", "count": 3}),  # count not valid here
+    ]
+    for wid, settings in bad_settings:
+        resp = await client.patch(
+            "/api/profile",
+            json={"home_layout": {"order": ["milestones"], "hidden": [], "widgets": {wid: {"settings": settings}}}},
+        )
+        assert resp.status_code == 400, (wid, settings)
+
+
+async def test_stored_prefs_with_dropped_widget_or_bad_values_still_load(db_conn, client):
+    """Lenient read: retired widget ids and invalid values in a stored row are
+    dropped, never a 500 on profile load."""
+    await _login(db_conn, client)
+    uid = (await db._fetchrow(db_conn, "SELECT id FROM users WHERE username = 'player'"))["id"]
+    await db.set_user_home_layout(
+        db_conn,
+        uid,
+        {
+            "order": ["milestones", "last-played"],
+            "hidden": [],
+            "widgets": {
+                "trophy-cabinet": {"w": 2},                       # retired widget
+                "last-played": {"w": 99, "settings": {"count": 500, "nope": 1}},
+            },
+        },
+    )
+    await db_conn.commit()
+    resp = await client.get("/api/profile")
+    assert resp.status_code == 200
+    # everything invalid is dropped; nothing valid remained, so no widgets key
+    assert resp.json()["home_layout"] == {"order": ["milestones", "last-played"], "hidden": []}
+
+
+def test_normalize_keeps_valid_prefs_and_drops_invalid_ones_leniently():
+    layout = normalize_home_layout(
+        {
+            "order": ["last-played"],
+            "hidden": [],
+            "widgets": {
+                "last-played": {"w": 3, "settings": {"count": 8}},
+                "platform-breakdown": {"settings": {"chart": "pie"}},
+            },
+        },
+        strict=False,
+    )
+    assert layout["widgets"] == {
+        "last-played": {"w": 3, "settings": {"count": 8}},
+        "platform-breakdown": {"settings": {"chart": "pie"}},
+    }
