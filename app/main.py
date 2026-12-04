@@ -643,14 +643,103 @@ async def delete_user_account(user_id: int, admin: dict = Depends(require_admin)
     return {"status": "ok"}
 
 
-@app.get("/api/profile")
-async def get_profile(user: dict = Depends(require_user)):
+# ── Home dashboard layout ─────────────────────────────────────────────────
+# Which widgets a user may put on their Home dashboard. This is the server's
+# half of a contract: frontend/src/widgets/registry.tsx defines the widgets
+# themselves and the same ids, and the two lists have to stay in step — an id
+# the frontend knows but this tuple doesn't gets rejected on save, and one
+# that disappears here leaves a stale id the frontend drops on load.
+HOME_WIDGET_IDS = (
+    "milestones",
+    "quick-wins",
+    "chase-list",
+    "last-played",
+    "recent-unlocks",
+    "platform-breakdown",
+)
+
+# What everyone saw before the dashboard was customizable, so an install that
+# never touches the picker looks exactly as it did. Only the first three:
+# last-played/recent-unlocks/platform-breakdown are opt-in additions.
+DEFAULT_HOME_LAYOUT = {"order": ["milestones", "quick-wins", "chase-list"], "hidden": []}
+
+
+def normalize_home_layout(payload, *, strict: bool = True) -> dict:
+    """Validate a submitted layout and return it in canonical shape.
+
+    `order` is every widget the user has, visible or not, in render order;
+    `hidden` names the subset that renders nothing. Keeping hidden widgets in
+    `order` is what lets "hide then show again" put a widget back where it
+    was instead of at the bottom.
+
+    A submitted (`strict`) layout naming an id that isn't in
+    HOME_WIDGET_IDS is a 400: a client asking for a widget that no longer
+    exists should hear about it, not silently get something else. A *stored*
+    layout is read leniently instead — a widget that was renamed or dropped
+    in a later release must not turn every GET /api/profile into an error.
+    """
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="home_layout must be an object with 'order' and 'hidden' lists",
+        )
+    order = payload.get("order", [])
+    hidden = payload.get("hidden", [])
+    for name, value in (("order", order), ("hidden", hidden)):
+        if not isinstance(value, list) or not all(isinstance(w, str) for w in value):
+            raise HTTPException(status_code=400, detail=f"home_layout.{name} must be a list of widget ids")
+
+    unknown = sorted((set(order) | set(hidden)) - set(HOME_WIDGET_IDS))
+    if unknown and strict:
+        raise HTTPException(
+            status_code=400,
+            detail=f"unknown widget id(s): {', '.join(unknown)}",
+        )
+
+    # De-duplicated in place, and `hidden` folded to the ids that are actually
+    # in `order` — a hidden id with no order position could never be shown.
+    # Anything not in the allowlist is already a 400 in strict mode, so this
+    # filter only ever bites on a lenient re-read of stored data.
+    keep = [w for w in order if w in HOME_WIDGET_IDS]
+    seen: list[str] = []
+    for widget in keep:
+        if widget not in seen:
+            seen.append(widget)
+    hidden_set = set(hidden)
+    return {"order": seen, "hidden": [w for w in seen if w in hidden_set]}
+
+
+def default_home_layout() -> dict:
+    """A fresh copy of the default — callers may hand it to a response, and a
+    shared list would be one accidental mutation away from leaking."""
+    return {"order": list(DEFAULT_HOME_LAYOUT["order"]), "hidden": []}
+
+
+def _home_layout_for(user: dict) -> dict:
+    """The layout to serve: the stored one, or the default when never set."""
+    stored = user.get("home_layout")
+    # Nothing stored, or something that isn't a layout at all (a hand-edited
+    # row). A read must never fail over it — the default dashboard is a
+    # perfectly good answer, and the next save overwrites the nonsense.
+    if not isinstance(stored, dict) or not stored:
+        return default_home_layout()
+    return normalize_home_layout(stored, strict=False)
+
+
+def _profile_payload(user: dict) -> dict:
     return {
         "display_name": user["display_name"],
         "avatar_url": user["avatar_url"],
         "background_url": user["background_url"],
         "share_stats": user["share_stats"],
+        # Never null: the client doesn't have to know about the fallback.
+        "home_layout": _home_layout_for(user),
     }
+
+
+@app.get("/api/profile")
+async def get_profile(user: dict = Depends(require_user)):
+    return _profile_payload(user)
 
 
 @app.put("/api/profile")
@@ -667,7 +756,28 @@ async def update_profile(payload: dict, user: dict = Depends(require_user)):
         "avatar_url": avatar_url,
         "background_url": background_url,
         "share_stats": share_stats,
+        # Untouched by PUT (the profile form doesn't carry it) — echoed back
+        # so the response keeps the same shape as GET.
+        "home_layout": _home_layout_for(user),
     }
+
+
+@app.patch("/api/profile")
+async def patch_profile(payload: dict, user: dict = Depends(require_user)):
+    """Partial profile update.
+
+    Exists for the Home dashboard, whose customize mode saves on every edit.
+    It is a PATCH rather than a PUT because the dashboard knows nothing about
+    display_name/background_url and must not have to re-send them to avoid
+    clearing them.
+    """
+    if "home_layout" not in payload:
+        raise HTTPException(status_code=400, detail="nothing to update")
+    layout = normalize_home_layout(payload["home_layout"])
+    pool = await db.get_pool()
+    async with pool.connection() as conn:
+        await db.set_user_home_layout(conn, user["id"], layout)
+    return {**_profile_payload(user), "home_layout": layout}
 
 
 @app.get("/api/leaderboard")

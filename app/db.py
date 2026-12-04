@@ -116,11 +116,30 @@ async def list_visible_users(conn, requesting_user_id: int) -> list[dict]:
 
 async def update_user_profile(
     conn, user_id: int, display_name: str | None, avatar_url: str | None, share_stats: bool,
-    background_url: str | None = None,
+    background_url: str | None = None, home_layout: dict | None = None,
 ) -> None:
+    # home_layout is COALESCEd rather than assigned: the profile form doesn't
+    # carry it, so saving your name or background must leave the Home
+    # dashboard alone. Passing a layout is an explicit write (see
+    # set_user_home_layout for the customize path).
     await conn.execute(
-        "UPDATE users SET display_name = %s, avatar_url = %s, share_stats = %s, background_url = %s WHERE id = %s",
-        (display_name, avatar_url, share_stats, background_url, user_id),
+        """
+        UPDATE users
+        SET display_name = %s, avatar_url = %s, share_stats = %s, background_url = %s,
+            home_layout = COALESCE(%s, home_layout)
+        WHERE id = %s
+        """,
+        (display_name, avatar_url, share_stats, background_url,
+         Jsonb(home_layout) if home_layout is not None else None, user_id),
+    )
+
+
+async def set_user_home_layout(conn, user_id: int, home_layout: dict) -> None:
+    """Replace one user's Home dashboard layout. The caller validates the
+    widget ids against the server-side allowlist first — this only writes."""
+    await conn.execute(
+        "UPDATE users SET home_layout = %s WHERE id = %s",
+        (Jsonb(home_layout), user_id),
     )
 
 
@@ -444,7 +463,8 @@ async def create_session(conn, token: str, user_id: int, expires_at) -> None:
 async def get_session_user(conn, token: str) -> dict | None:
     return await _fetchrow(
         conn,
-        "SELECT u.id, u.username, u.display_name, u.avatar_url, u.background_url, u.is_admin, u.share_stats "
+        "SELECT u.id, u.username, u.display_name, u.avatar_url, u.background_url, u.is_admin, u.share_stats, "
+        "u.home_layout "
         "FROM sessions s JOIN users u ON u.id = s.user_id "
         "WHERE s.token = %s AND s.expires_at > now()",
         token,
