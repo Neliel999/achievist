@@ -25,18 +25,24 @@ export const primaryButtonClass =
  * Card wrapper. `glass` is the translucent variant the summary bar uses over
  * the ambient backdrop; `hover` adds the lift + glow used by clickable cards
  * (`hover-lift` is what the reduced-motion block in theme.css pins back).
+ *
+ * Any other div prop (draggable, onDragStart, role, aria-*) passes straight
+ * through to the div, so a caller that needs the card to be a drag source —
+ * the Home widget shell — doesn't have to rebuild the surface by hand and
+ * invent a fourth card padding.
  */
 export function Surface({
   children,
   className = "",
   variant = "solid",
   hover = false,
+  ...rest
 }: {
   children: ReactNode;
   className?: string;
   variant?: "solid" | "glass";
   hover?: boolean;
-}) {
+} & Omit<React.HTMLAttributes<HTMLDivElement>, "children" | "className">) {
   const skin =
     variant === "glass"
       ? "border-line/50 bg-ink-850/45 backdrop-blur-md"
@@ -48,6 +54,7 @@ export function Surface({
           ? "hover-lift transition duration-200 hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-glow"
           : ""
       } ${className}`}
+      {...rest}
     >
       {children}
     </div>

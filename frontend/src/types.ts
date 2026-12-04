@@ -14,6 +14,28 @@ export interface Profile {
   avatar_url: string | null;
   background_url: string | null;
   share_stats: boolean;
+  /**
+   * Home dashboard layout. Optional because the only other producers of a
+   * Profile are tests and the SummaryBar fallback, neither of which cares
+   * about it — and because the server has always sent it only since the
+   * dashboard became customizable. Absent (undefined or null) means "never
+   * customized": render the default.
+   */
+  home_layout?: HomeLayout | null;
+}
+
+/**
+ * Which widgets sit on Home, in what order.
+ *
+ * `order` is every widget the user has — including hidden ones, so hiding
+ * and re-showing puts a widget back where it was instead of at the bottom.
+ * `hidden` names the subset that renders nothing. Ids are plain strings on
+ * the wire; the ids the app knows live in widgets/registry.tsx and anything
+ * else is dropped when the layout is read.
+ */
+export interface HomeLayout {
+  order: string[];
+  hidden: string[];
 }
 
 export interface LeaderboardEntry {
