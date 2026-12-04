@@ -24,10 +24,10 @@ def _slugify(name: str) -> str:
     return slug or "series"
 
 
-def _validate_icon_url(url) -> str | None:
+def _validate_image_url(field: str, url) -> str | None:
     url = (url or "").strip() or None
     if url and not url.lower().startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="icon_url must be an http(s) URL or empty")
+        raise HTTPException(status_code=400, detail=f"{field} must be an http(s) URL or empty")
     return url
 
 
@@ -87,12 +87,13 @@ async def create_series(payload: dict, _admin: dict = Depends(require_admin)):
     if not _SLUG_RE.match(slug):
         raise HTTPException(status_code=400, detail="slug must be lowercase hyphenated (e.g. 'persona')")
     description = (payload.get("description") or "").strip() or None
-    icon_url = _validate_icon_url(payload.get("icon_url"))
+    icon_url = _validate_image_url("icon_url", payload.get("icon_url"))
+    hero_url = _validate_image_url("hero_url", payload.get("hero_url"))
     pool = await get_pool()
     async with pool.connection() as conn:
         if await series_db.slug_in_use(conn, slug):
             raise HTTPException(status_code=409, detail=f"Slug '{slug}' is already in use")
-        row = await series_db.create_series(conn, name, slug, description, icon_url)
+        row = await series_db.create_series(conn, name, slug, description, icon_url, hero_url)
     return dict(row)
 
 
@@ -119,7 +120,9 @@ async def update_series(series_id: int, payload: dict, _admin: dict = Depends(re
         if "description" in payload:
             updates["description"] = (payload.get("description") or "").strip() or None
         if "icon_url" in payload:
-            updates["icon_url"] = _validate_icon_url(payload.get("icon_url"))
+            updates["icon_url"] = _validate_image_url("icon_url", payload.get("icon_url"))
+        if "hero_url" in payload:
+            updates["hero_url"] = _validate_image_url("hero_url", payload.get("hero_url"))
         if updates:
             row = await series_db.update_series(conn, series_id, updates)
         else:

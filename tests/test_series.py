@@ -405,3 +405,128 @@ async def test_patch_membership_retags_and_cascades_to_same_igdb(db_conn, client
     assert (await client.patch(f"/api/series/{series['id']}/games/{g_steam}", json={"entry_types": ["nope"]})).status_code == 400
 
 
+async def _seed_deck_game(db_conn, account_id: int, app_id: str, name: str, *,
+                          earned: int = 0, total: int = 10, platform: str = "steam",
+                          psn_console: str | None = None, sgdb_cover_url: str | None = None) -> int:
+    """A platform game plus user progress; deck linking happens via the API."""
+    game = await db.upsert_platform_game(
+        db_conn, platform, app_id, name, None, total, psn_console=psn_console,
+    )
+    if sgdb_cover_url is not None:
+        await db_conn.execute(
+            "UPDATE platform_games SET sgdb_cover_url = %s WHERE id = %s",
+            (sgdb_cover_url, game),
+        )
+    await db.upsert_user_game(db_conn, account_id, game, 0, earned, total, _NOW - timedelta(days=1))
+    return game
+
+
+async def _group(db_conn, client, *game_ids: int) -> int:
+    resp = await client.post("/api/games/group", params=[("ids", g) for g in game_ids])
+    assert resp.status_code == 200, resp.text
+    return resp.json()["canonical_game_id"]
+
+
+async def test_deck_grouped_rows_count_once_and_carry_console_tags(db_conn, client):
+    """Rows linked by canonical_game_id (a library deck) merge into one series
+    entry, exactly like the same-IGDB merge, and expose per-member console tags."""
+    user_id = await _login(db_conn, client)
+    steam = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    psn = await db.upsert_account(db_conn, user_id, "psn", "222", {})
+    # same deck, NO shared igdb_id — only the deck links them
+    g_steam = await _seed_deck_game(db_conn, steam, "h-steam", "Hades", earned=3, total=10)
+    g_psn = await _seed_deck_game(
+        db_conn, psn, "h-psn", "Hades", earned=6, total=10,
+        platform="psn", psn_console="PS5,PS4", sgdb_cover_url="https://img/sgdb/hades.jpg",
+    )
+    solo = await _seed_game(db_conn, steam, "solo", "Solo Game", earned=1, total=4)
+    await db_conn.commit()
+    await _group(db_conn, client, g_steam, g_psn)
+    series = await _create_series(client, name="Rogues")
+    for gid in (g_steam, g_psn, solo):
+        assert (await client.post(f"/api/series/{series['id']}/games", json={"game_id": gid})).status_code == 201
+
+    body = (await client.get("/api/series/rogues")).json()
+    assert body["game_count"] == 2  # deck counts once
+    assert body["total_earned"] == 3 + 6 + 1
+    assert body["total_possible"] == 10 + 10 + 4
+
+    hades = next(g for g in body["games"] if g["name"] == "Hades")
+    assert hades["platforms"] == ["psn", "steam"]
+    assert hades["earned_achievements"] == 9
+    assert hades["completion_pct"] == round(9 / 20 * 100, 1)
+    # the deck members carry the console tags for the per-console badges
+    members = {m["platform"]: m for m in hades["members"]}
+    assert set(members) == {"steam", "psn"}
+    assert members["psn"]["psn_console"] == "PS5,PS4"
+    assert members["psn"]["completion_pct"] == 60.0
+    assert members["steam"]["psn_console"] is None
+    assert members["psn"]["platform_game_id"] == g_psn
+    # rep row is the higher-completion member
+    assert hades["platform_game_id"] == g_psn
+
+    # list endpoint agrees on the merge
+    listed = (await client.get("/api/series")).json()
+    assert listed[0]["game_count"] == 2
+    # hero falls back to the first member's SGDB cover when hero_url is NULL
+    assert listed[0]["hero_url"] == "https://img/sgdb/hades.jpg"
+
+    # writes cascade across the deck: removing via the steam row removes both
+    resp = await client.delete(f"/api/series/{series['id']}/games/{g_steam}")
+    assert resp.status_code == 204
+    body = (await client.get("/api/series/rogues")).json()
+    assert body["game_count"] == 1
+    assert [g["name"] for g in body["games"]] == ["Solo Game"]
+
+    # retag via one deck row cascades to both memberships
+    await client.post(f"/api/series/{series['id']}/games", json={"game_id": g_steam, "entry_types": ["main"]})
+    await client.post(f"/api/series/{series['id']}/games", json={"game_id": g_psn, "entry_types": ["main"]})
+    resp = await client.patch(
+        f"/api/series/{series['id']}/games/{g_steam}", json={"entry_types": ["collection"]},
+    )
+    assert resp.status_code == 200
+    body = (await client.get("/api/series/rogues?entry_type=collection")).json()
+    hades = next(g for g in body["games"] if g["name"] == "Hades")
+    assert hades["entry_types"] == ["collection"]
+
+
+async def test_game_detail_series_links_through_deck(db_conn, client):
+    """A membership on one deck row links every row of that deck's game page."""
+    user_id = await _login(db_conn, client)
+    steam = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    psn = await db.upsert_account(db_conn, user_id, "psn", "222", {})
+    g_steam = await _seed_deck_game(db_conn, steam, "h-steam", "Hades")
+    g_psn = await _seed_deck_game(db_conn, psn, "h-psn", "Hades", platform="psn", psn_console="PS5")
+    await db_conn.commit()
+    await _group(db_conn, client, g_steam, g_psn)
+    series = await _create_series(client, name="Rogues")
+    await client.post(f"/api/series/{series['id']}/games", json={"game_id": g_steam})
+
+    for gid in (g_steam, g_psn):
+        body = (await client.get(f"/api/games/{gid}")).json()
+        assert body["series"] == [{"id": series["id"], "name": "Rogues", "slug": "rogues"}]
+
+
+async def test_series_hero_url_crud(db_conn, client):
+    """hero_url is admin-settable, validated, and returned by all reads."""
+    await _login(db_conn, client)
+    series = await _create_series(
+        client, name="Persona", hero_url="https://img/sgdb/persona-hero.jpg",
+    )
+    assert series["hero_url"] == "https://img/sgdb/persona-hero.jpg"
+
+    listed = (await client.get("/api/series")).json()
+    assert listed[0]["hero_url"] == "https://img/sgdb/persona-hero.jpg"
+    detail = (await client.get("/api/series/persona")).json()
+    assert detail["hero_url"] == "https://img/sgdb/persona-hero.jpg"
+
+    resp = await client.patch(f"/api/series/{series['id']}", json={"hero_url": "https://img/sgdb/new.jpg"})
+    assert resp.json()["hero_url"] == "https://img/sgdb/new.jpg"
+    # clearing works (empty -> NULL)
+    resp = await client.patch(f"/api/series/{series['id']}", json={"hero_url": ""})
+    assert resp.json()["hero_url"] is None
+    # non-http(s) rejected
+    assert (await client.patch(f"/api/series/{series['id']}", json={"hero_url": "ftp://x"})).status_code == 400
+    assert (await client.post("/api/series", json={"name": "X", "hero_url": "javascript:alert(1)"})).status_code == 400
+
+
