@@ -13,7 +13,10 @@ export function AppBackground() {
     return onProfileUpdated((p) => setUrl(p.background_url));
   }, []);
 
-  if (!url) return null;
+  // No custom background set: paint the default ambient layer (accent halo +
+  // faint grid from theme.css) rather than nothing, so the app still has
+  // depth and the translucent cards have something to sit on.
+  if (!url) return <div className="ambient-layer fixed inset-0 -z-20" aria-hidden />;
 
   return (
     <>

@@ -5,6 +5,7 @@ import { fmtNum, fmtPlaytime } from "../lib/format";
 import { platformLabel } from "../lib/platforms";
 import { api } from "../api";
 import { ProfileEditModal } from "./ProfileEditModal";
+import { Surface, Tag } from "./ui";
 
 function Stat({ icon, value, title }: { icon: React.ReactNode; value: string; title: string }) {
   return (
@@ -36,21 +37,21 @@ export function SummaryBar({ summary }: { summary: Summary }) {
 
   return (
     <>
-    <div className="flex items-center gap-3 rounded-card border border-line/50 bg-ink-850/45 p-3 backdrop-blur-md sm:gap-4 sm:p-4">
+    <Surface variant="glass" className="flex items-center gap-3 p-3 sm:gap-4 sm:p-4">
       <button
         onClick={() => setEditing(true)}
-        className="group relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink-700 text-muted sm:h-16 sm:w-16"
+        className="group relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-accent-violet p-[2px] text-muted shadow-glow sm:h-16 sm:w-16"
         title="Edit profile"
       >
         {profile?.avatar_url ? (
-          <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" />
+          <img src={profile.avatar_url} alt="" className="h-full w-full rounded-full object-cover" />
         ) : (
-          <>
+          <span className="flex h-full w-full items-center justify-center rounded-full bg-ink-800">
             <User size={24} className="sm:hidden" />
             <User size={30} className="hidden sm:block" />
-          </>
+          </span>
         )}
-        <span className="absolute inset-0 hidden items-center justify-center bg-black/50 group-hover:flex">
+        <span className="absolute inset-[2px] hidden items-center justify-center rounded-full bg-black/50 group-hover:flex">
           <Pencil size={16} className="text-slate-100" />
         </span>
       </button>
@@ -75,15 +76,13 @@ export function SummaryBar({ summary }: { summary: Summary }) {
         </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           {visiblePlatforms.map((p) => (
-            <span
+            <Tag
               key={p.platform}
-              className={`rounded-md border border-line bg-ink-800 px-2 py-0.5 text-[11px] text-muted ${
-                p.earned === 0 ? "opacity-45" : ""
-              }`}
+              className={`border border-line bg-ink-800 text-muted ${p.earned === 0 ? "opacity-45" : ""}`}
               title={`${platformLabel(p.platform)} — ${fmtNum(p.earned)} earned`}
             >
               {platformLabel(p.platform)} <span className="text-faint tabular-nums">{fmtNum(p.earned)}</span>
-            </span>
+            </Tag>
           ))}
           {overflowPlatforms.length > 0 && (
             <span
@@ -95,7 +94,7 @@ export function SummaryBar({ summary }: { summary: Summary }) {
           )}
         </div>
       </div>
-    </div>
+    </Surface>
 
     {editing && profile && (
       <ProfileEditModal
