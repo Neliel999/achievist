@@ -58,6 +58,13 @@ _REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 # purpose: the app runs a single uvicorn process (see Dockerfile), the same
 # assumption app/ratelimit.py makes. Behind a reverse proxy every request
 # arrives from one address, so the default limit is deliberately generous.
+#
+# The IP is request.client.host, i.e. the direct peer. That is only the real
+# client if the app is NOT fronted with FORWARDED_ALLOW_IPS=* / trusted
+# --proxy-headers — under those settings X-Forwarded-For is attacker-controlled
+# and would open one bucket per spoofed header. Keep the shipped uvicorn
+# defaults (trusted proxy = 127.0.0.1 only) or front with a proxy that
+# overwrites XFF itself.
 _ip_buckets: dict[str, list[float]] = {}
 _MAX_TRACKED_IPS = 10_000
 
