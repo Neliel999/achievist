@@ -266,7 +266,9 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
     load(page + 1, false);
   }, [initialLoading, games.length, loading, hasMore, page, load]);
 
-  function openGame(id: number) {
+  // Cards navigate via real links now; this only preserves scroll position
+  // for the back button (see pendingRestore above).
+  function saveScroll() {
     try {
       sessionStorage.setItem(
         SCROLL_KEY,
@@ -275,6 +277,11 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
     } catch {
       /* ignore */
     }
+  }
+
+  // List rows are still buttons — they navigate imperatively.
+  function openGame(id: number) {
+    saveScroll();
     navigate(`/games/${id}`);
   }
 
@@ -455,7 +462,7 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
                   showRemaining={sort === "fastest"}
                   onExpand={() => updateParam("deck", String(g.canonical_game_id))}
                   onCollapse={() => updateParam("deck", "")}
-                  onOpen={openGame}
+                  onOpen={saveScroll}
                   onToggleSelect={() => toggleSelected(g)}
                 />
               ) : (
@@ -463,7 +470,8 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
                   game={g}
                   showRemaining={sort === "fastest"}
                   selected={selecting ? isSelected(g) : undefined}
-                  onClick={selecting ? () => toggleSelected(g) : () => openGame(g.platform_game_id)}
+                  to={selecting ? undefined : `/games/${g.platform_game_id}`}
+                  onClick={selecting ? () => toggleSelected(g) : saveScroll}
                 />
               );
             const key = g.deck ? `deck-${g.canonical_game_id}` : String(g.platform_game_id);

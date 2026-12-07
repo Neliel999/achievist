@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
 import type { Game, GameDeck } from "../../types";
 import { GameCard } from "./GameCard.tsx";
 import { Surface } from "../../components/ui";
@@ -72,7 +73,7 @@ export function GameDeckCard({
   showRemaining?: boolean;
   onExpand: () => void;
   onCollapse: () => void;
-  onOpen: (platformGameId: number) => void;
+  onOpen: () => void;
   onToggleSelect?: () => void;
 }) {
   const deck = game.deck;
@@ -133,13 +134,20 @@ export function GameDeckCard({
       </div>
       {expanded && (
         <div className={`absolute z-30 w-full space-y-1.5 ${PLACEMENT_CLS[placement]}`}>
-          {deck.members.map((m) => (
-            <GameCard
+          {deck.members.map((m, i) => (
+            <motion.div
               key={m.platform_game_id}
-              // An entry without its own cover inherits the deck's.
-              game={{ ...m, sgdb_cover_url: m.sgdb_cover_url ?? deck.cover_url }}
-              onClick={() => onOpen(m.platform_game_id)}
-            />
+              initial={{ opacity: 0, y: 8, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.16, delay: i * 0.03, ease: "easeOut" }}
+            >
+              <GameCard
+                // An entry without its own cover inherits the deck's.
+                game={{ ...m, sgdb_cover_url: m.sgdb_cover_url ?? deck.cover_url }}
+                to={`/games/${m.platform_game_id}`}
+                onClick={onOpen}
+              />
+            </motion.div>
           ))}
         </div>
       )}

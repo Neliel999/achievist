@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { motion } from "motion/react";
 import { Trophy, Clock, Calendar, Hourglass, CheckCircle2 } from "lucide-react";
 import type { Game, GameDeck } from "../../types";
 import { fmtPlaytime, fmtDate, fmtHours } from "../../lib/format";
@@ -21,12 +23,17 @@ function fallbackArt(g: Game): string | null {
 export function GameCard({
   game,
   onClick,
+  to,
   showRemaining,
   deck,
   selected,
 }: {
   game: Game;
   onClick?: () => void;
+  // Route to navigate to on activation. When set, the card renders as a real
+  // link (cmd-click / copy-link work); without it, a <button> (used for
+  // deck expand and multi-select toggle, which are actions, not navigation).
+  to?: string;
   // Surfaces the estimated hours left to 100%. Only shown when that's what
   // the list is ordered by, so the ordering is legible instead of looking
   // arbitrary — it's noise on every other sort.
@@ -52,7 +59,8 @@ export function GameCard({
 
   return (
     <Surface
-      as="button"
+      as={to ? Link : "button"}
+      to={to}
       onClick={onClick}
       aria-pressed={selected}
       hover
@@ -63,9 +71,10 @@ export function GameCard({
         <>
           {/* full-bleed cover art, sharp — a left-side gradient (in the app's
               own ink colors) carries the text instead of blurring the art */}
-          <img
+          <motion.img
             src={wide}
             alt=""
+            layoutId={`game-art-${game.platform_game_id}`}
             className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             loading="lazy"
           />

@@ -1,3 +1,4 @@
+import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Trophy, Clock, Calendar, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud } from "lucide-react";
@@ -183,9 +184,10 @@ export function GameDetailPage() {
         <div className="relative">
           <div className="relative flex flex-col gap-4 p-4 sm:flex-row sm:p-5">
             {art && (
-              <img
+              <motion.img
                 src={art}
                 alt=""
+                layoutId={`game-art-${game?.platform_game_id}`}
                 className="h-32 w-full flex-shrink-0 rounded-md object-cover ring-1 ring-black/40 sm:h-24 sm:w-40"
               />
             )}

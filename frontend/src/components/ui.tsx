@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ElementType, HTMLAttributes, ReactNode } from "react";
 
 /**
  * Shared visual primitives.
@@ -70,9 +70,9 @@ export function Surface({
   className?: string;
   variant?: keyof typeof SURFACE_SKINS;
   hover?: boolean;
-  /** "button" for clickable cards — keeps native button semantics/a11y. */
-  as?: "div" | "button";
-} & HTMLAttributes<HTMLElement>) {
+  /** "button" for clickable cards, a router Link for navigable ones. */
+  as?: ElementType;
+} & HTMLAttributes<HTMLElement> & Record<string, unknown>) {
   const Comp = as;
   return (
     <Comp

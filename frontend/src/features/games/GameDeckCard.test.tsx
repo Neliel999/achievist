@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { GameCard } from "./GameCard.tsx";
 import { GameDeckCard } from "./GameDeckCard.tsx";
@@ -46,15 +47,18 @@ const deck: GameDeck = {
 };
 
 function renderDeck(expanded: boolean, handlers?: Partial<Parameters<typeof GameDeckCard>[0]>) {
+  // Member cards render as router Links now, so a router context is required.
   return render(
-    <GameDeckCard
-      game={{ ...gog, deck }}
-      expanded={expanded}
-      onExpand={vi.fn()}
-      onCollapse={vi.fn()}
-      onOpen={vi.fn()}
-      {...handlers}
-    />,
+    <MemoryRouter>
+      <GameDeckCard
+        game={{ ...gog, deck }}
+        expanded={expanded}
+        onExpand={vi.fn()}
+        onCollapse={vi.fn()}
+        onOpen={vi.fn()}
+        {...handlers}
+      />
+    </MemoryRouter>,
   );
 }
 
@@ -87,13 +91,15 @@ describe("GameDeckCard", () => {
     const onCollapse = vi.fn();
     const onOpen = vi.fn();
     const { rerender } = render(
-      <GameDeckCard
-        game={{ ...gog, deck }}
-        expanded={false}
-        onExpand={onExpand}
-        onCollapse={onCollapse}
-        onOpen={onOpen}
-      />,
+      <MemoryRouter>
+        <GameDeckCard
+          game={{ ...gog, deck }}
+          expanded={false}
+          onExpand={onExpand}
+          onCollapse={onCollapse}
+          onOpen={onOpen}
+        />
+      </MemoryRouter>,
     );
 
     fireEvent.click(screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0]);
@@ -101,13 +107,15 @@ describe("GameDeckCard", () => {
     expect(onOpen).not.toHaveBeenCalled();
 
     rerender(
-      <GameDeckCard
-        game={{ ...gog, deck }}
-        expanded
-        onExpand={onExpand}
-        onCollapse={onCollapse}
-        onOpen={onOpen}
-      />,
+      <MemoryRouter>
+        <GameDeckCard
+          game={{ ...gog, deck }}
+          expanded
+          onExpand={onExpand}
+          onCollapse={onCollapse}
+          onOpen={onOpen}
+        />
+      </MemoryRouter>,
     );
     fireEvent.click(screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0]);
     expect(onCollapse).toHaveBeenCalledTimes(1);
@@ -122,13 +130,15 @@ describe("GameDeckCard", () => {
     expect(layers[0]).toHaveStyle({ transform: "translate(6px, 6px)" });
 
     rerender(
-      <GameDeckCard
-        game={{ ...gog, deck }}
-        expanded
-        onExpand={vi.fn()}
-        onCollapse={vi.fn()}
-        onOpen={vi.fn()}
-      />,
+      <MemoryRouter>
+        <GameDeckCard
+          game={{ ...gog, deck }}
+          expanded
+          onExpand={vi.fn()}
+          onCollapse={vi.fn()}
+          onOpen={vi.fn()}
+        />
+      </MemoryRouter>,
     );
     expect(container.querySelectorAll("div[aria-hidden]")).toHaveLength(0);
   });
@@ -137,9 +147,12 @@ describe("GameDeckCard", () => {
     const onOpen = vi.fn();
     const { container } = renderDeck(true, { onOpen });
 
-    // the front card keeps its canonical name, the member card its own
-    fireEvent.click(screen.getByRole("heading", { level: 3, name: "Hades" }));
-    expect(onOpen).toHaveBeenCalledWith(1);
+    // the front card keeps its canonical name, the member card its own;
+    // member cards are real links to their game pages now
+    const memberLink = container.querySelector('a[href="/games/1"]');
+    expect(memberLink).not.toBeNull();
+    fireEvent.click(memberLink!);
+    expect(onOpen).toHaveBeenCalledTimes(1);
     // every member card shows a cover: the one without its own inherits the deck's
     const covers = Array.from(container.querySelectorAll("img"));
     expect(covers).toHaveLength(3);
