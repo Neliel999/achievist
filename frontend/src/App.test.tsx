@@ -16,6 +16,13 @@ vi.mock("./api", () => ({
         if (prop === "summary") return vi.fn().mockResolvedValue(null);
         if (prop === "syncProgress") return vi.fn().mockResolvedValue({ running: false, platforms: {} });
         if (prop === "familyActivity") return vi.fn().mockResolvedValue({ events: [] });
+        if (prop === "gameDetail")
+          return vi.fn().mockResolvedValue({
+            portrait_cover_url: null,
+            sgdb_cover_url: "https://img.example/art.jpg",
+            igdb_cover_url: null,
+            icon_url: null,
+          });
         return vi.fn().mockResolvedValue([]);
       },
     },
@@ -43,6 +50,22 @@ vi.mock("./pages/MaintenancePage", () => ({ MaintenancePage: () => <div>Maintena
 vi.mock("./pages/GameDetailPage", () => ({ GameDetailPage: () => <div>GameDetailPage-stub</div> }));
 vi.mock("./pages/GameComparePage", () => ({ GameComparePage: () => <div>GameComparePage-stub</div> }));
 vi.mock("./pages/StatisticsPage", () => ({ StatisticsPage: () => <div>StatisticsPage-stub</div> }));
+
+// jsdom never loads images; RouteBackdrop awaits decode(), so give it an
+// Image whose decode resolves immediately.
+class FakeImage {
+  naturalWidth = 800;
+  naturalHeight = 600;
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  set src(_v: string) {
+    queueMicrotask(() => this.onload?.());
+  }
+  decode() {
+    return Promise.resolve();
+  }
+}
+vi.stubGlobal("Image", FakeImage);
 
 const { default: App } = await import("./App");
 
@@ -96,5 +119,20 @@ describe("App routing", () => {
   it("redirects unknown paths home", async () => {
     renderApp("/no-such-page");
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/"));
+  });
+
+  it("shows the shell-level art backdrop and header scrim on game routes only", async () => {
+    renderApp("/games/42");
+    expect(await screen.findByTestId("route-backdrop")).toBeTruthy();
+    expect(screen.getByTestId("route-scrim")).toBeTruthy();
+    fireEvent.click(navButton("Home"));
+    await waitFor(() => expect(screen.queryByTestId("route-scrim")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("route-backdrop")).toBeNull(), { timeout: 3000 });
+  });
+
+  it("renders no backdrop on non-game routes", () => {
+    renderApp("/");
+    expect(screen.queryByTestId("route-backdrop")).toBeNull();
+    expect(screen.queryByTestId("route-scrim")).toBeNull();
   });
 });

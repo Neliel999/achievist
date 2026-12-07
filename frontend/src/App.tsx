@@ -1,11 +1,12 @@
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { matchPath, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { LogOut, RefreshCw, Trophy } from "lucide-react";
 import { api } from "./api";
 import type { Summary, SyncProgress } from "./types";
 import { useAuth } from "./lib/auth";
 import { AppBackground } from "./components/AppBackground";
+import { RouteBackdrop } from "./components/RouteBackdrop";
 import { Nav, visibleTabs, type Tab } from "./components/Nav";
 import { SummaryBar } from "./components/SummaryBar";
 import { BackToTop } from "./components/BackToTop";
@@ -183,6 +184,18 @@ export default function App() {
         Skip to content
       </a>
       <AppBackground />
+      {/* Game-detail art lives at the shell level (not inside <main>), so it
+          cross-fades independently and <main> is free to transform. The scrim
+          keeps the header/summary readable over the art on those routes —
+          without it they ghost through the translucent backdrop. */}
+      <RouteBackdrop />
+      {matchPath("/games/:id", location.pathname) && (
+        <div
+          aria-hidden
+          data-testid="route-scrim"
+          className="pointer-events-none fixed inset-x-0 top-0 -z-5 h-48 bg-gradient-to-b from-ink-950 via-ink-950/75 to-transparent"
+        />
+      )}
       <div className="mx-auto max-w-6xl px-3 py-4 sm:px-4 sm:py-6">
         <div className="mb-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -241,21 +254,20 @@ export default function App() {
         )}
 
         {/* key={location.pathname}: every route change remounts the pane, so
-            AnimatePresence cross-fades the old page out and the new one in —
-            tab switches AND routed pages (/games/:id) alike. Opacity only on
-            <main> itself: a transform here would become the containing block
-            for the game detail page's fixed full-screen backdrop (the trap
-            7ab8910 fixed), so the slide-up, when it comes, belongs on page
-            content, not on the shell. */}
+            AnimatePresence fades/slides the old page out and the new one in —
+            tab switches AND routed pages (/games/:id) alike. <main> may carry
+            a transform now: the game backdrop moved to the shell-level
+            RouteBackdrop, so there is no fixed layer left inside <main> for a
+            transform to trap (the 7ab8910 constraint no longer applies). */}
         <AnimatePresence mode="wait">
           <motion.main
             id="main"
             tabIndex={-1}
             key={location.pathname}
             className="mt-6"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
             transition={{ duration: reducedMotion ? 0 : 0.18, ease: "easeOut" }}
           >
             <Routes location={location}>
