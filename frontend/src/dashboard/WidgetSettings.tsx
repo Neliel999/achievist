@@ -1,4 +1,4 @@
-import type { WidgetSettingSpec } from "../widgets/types";
+import type { WidgetSettingSpec } from "./types";
 
 /**
  * The per-widget settings row shown under a card's title in customize mode.
@@ -19,11 +19,7 @@ export function WidgetSettings({
 }) {
   if (specs.length === 0) return null;
   return (
-    <div
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2"
-      role="group"
-      aria-label="Widget settings"
-    >
+    <>
       {specs.map((s) => (
         <label key={s.key} className="flex items-center gap-1.5 text-xs text-muted">
           <span>{s.label}</span>
@@ -58,6 +54,6 @@ export function WidgetSettings({
           )}
         </label>
       ))}
-    </div>
+    </>
   );
 }

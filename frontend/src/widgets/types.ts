@@ -1,22 +1,20 @@
-import type { ReactNode } from "react";
 import type {
   ChaseListItem,
   FamilyUnlockEvent,
   Game,
   MilestonesResponse,
-  PlatformChart,
   PlatformSummary,
-  WidgetPrefs,
 } from "../types";
+import type { WidgetDefinition } from "../dashboard/types";
+
+export type { WidgetDefinition, WidgetSettingSpec } from "../dashboard/types";
 
 /**
- * The shapes the widget registry is built from.
- *
- * A widget is data, not a component: `{ id, title, icon, defaultVisible,
- * render(ctx) }`. Home renders the registry filtered and ordered by the
- * user's saved layout, so adding a dashboard panel is a single entry here
- * rather than another block of hand-laid JSX in HomePage — which is how the
- * page ended up with a fixed pile of panels nobody could rearrange.
+ * The Home dashboard's widget catalog is built from the generic dashboard
+ * shapes (src/dashboard/): a widget is data, not a component. Home renders
+ * its registry filtered and ordered by the user's saved layout, so adding a
+ * panel is a single entry in registry.tsx rather than another block of
+ * hand-laid JSX in the page.
  *
  * Ids are a contract with the server: app/main.py's HOME_WIDGET_IDS is the
  * allowlist a saved layout is validated against, so an id added here must
@@ -31,6 +29,9 @@ export type WidgetId =
   | "last-played"
   | "recent-unlocks"
   | "platform-breakdown";
+
+/** A widget as Home's catalog declares it (context bound to Home's data). */
+export type HomeWidgetDefinition = WidgetDefinition<WidgetId, WidgetContext>;
 
 /**
  * Everything the widgets can draw from. HomePage fetches it all once and
@@ -53,25 +54,6 @@ export interface WidgetContext {
   navigate: (path: string) => void;
 }
 
-/** A per-widget setting control shown in customize mode. */
-export type WidgetSettingSpec =
-  | {
-      key: "count" | "days";
-      label: string;
-      min: number;
-      max: number;
-      default: number;
-      hint?: string;
-      kind: "number";
-    }
-  | {
-      key: "chart";
-      label: string;
-      options: { value: PlatformChart; label: string }[];
-      default: PlatformChart;
-      kind: "select";
-    };
-
 export interface QuickWinItem {
   platform_game_id: number;
   name: string;
@@ -81,40 +63,4 @@ export interface QuickWinItem {
   total_achievements: number;
   completion_pct: number;
   remaining: number;
-}
-
-export interface WidgetDefinition {
-  id: WidgetId;
-  /** Shown in the card's title bar and in the picker. */
-  title: string;
-  /** One line under the title in the picker — what the panel is for. */
-  description: string;
-  icon: ReactNode;
-  /**
-   * Whether a brand-new dashboard (or one that has never mentioned this
-   * widget) includes it. The three panels Home shipped with are `true` so
-   * nobody's home page changes underneath them; the opt-in panels are
-   * `false` and live in the picker.
-   */
-  defaultVisible: boolean;
-  /**
-   * The panel's body, or null when there's nothing to show.
-   *
-   * The emptiness check has to happen here rather than inside the body
-   * component: Home decides whether to draw the card and its title bar
-   * *before* mounting the body, so a component that returned null on its own
-   * would leave an empty frame behind. In customize mode the frame is kept
-   * anyway, and `emptyHint` fills it so the panel can still be moved or
-   * removed.
-   */
-  render: (ctx: WidgetContext, prefs: WidgetPrefs) => ReactNode;
-  /** Shown instead of the body when there is nothing to draw (customize mode). */
-  emptyHint: string;
-  /** Per-widget settings editable in customize mode (sizes live on the shell). */
-  settings?: WidgetSettingSpec[];
-  /**
-   * Some panels bring their own card chrome (the milestone track cards are
-   * already surfaces). Those render without the shell's frame.
-   */
-  framed?: boolean;
 }

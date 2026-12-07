@@ -1,19 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, Gamepad2, Pencil } from "lucide-react";
 import { api } from "../../api";
-import { SectionHeading, Surface } from "../../components/ui";
-import { WidgetPicker } from "../../components/WidgetPicker";
-import { WidgetShell } from "../../components/WidgetShell";
-import {
-  widgetById,
-  widgetPrefs,
-  widgetSetting,
-  widgetSpan,
-  type QuickWinItem,
-  type WidgetContext,
-  type WidgetId,
-} from "../../widgets/registry";
+import { SectionHeading } from "../../components/ui";
+import { Dashboard } from "../../dashboard/Dashboard";
+import { widgetSetting, WIDGETS, type QuickWinItem, type WidgetContext } from "../../widgets/registry";
 import { useHomeLayout } from "../../widgets/useHomeLayout";
 import type {
   ChaseListItem,
@@ -21,7 +12,6 @@ import type {
   Game,
   MilestonesResponse,
   PlatformSummary,
-  WidgetSettings,
 } from "../../types";
 
 /**
@@ -29,56 +19,19 @@ import type {
  *
  * These panels started out bolted onto the Statistics page, then became a
  * fixed stack here. Now they come out of the widget registry
- * (widgets/registry.tsx) in whatever order the player saved — add, move and
- * remove happen in customize mode, and the layout lives on their user row so
- * it follows them between devices.
+ * (widgets/registry.tsx) and render through the generic Dashboard
+ * (dashboard/Dashboard.tsx) in whatever arrangement the player saved — add,
+ * move, resize and remove happen in customize mode, and the layout lives on
+ * their user row so it follows them between devices.
  *
  * Everything one widget needs is fetched here, once, and handed to the
  * widgets as data: a widget is a pure function of `WidgetContext`, so
  * reordering the grid never re-runs a request.
  */
-/**
- * How many columns the dashboard grid has at the current viewport, so a
- * widget's width span never exceeds the grid (a `span 6` item in a 1-column
- * grid would create implicit columns and break the layout). jsdom has no
- * matchMedia, so listeners are optional and the initial read uses innerWidth.
- */
-function useGridCols(): number {
-  const [cols, setCols] = useState(() =>
-    typeof window === "undefined" ? 6 : window.innerWidth >= 1024 ? 6 : window.innerWidth >= 640 ? 2 : 1,
-  );
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const lg = window.matchMedia("(min-width: 1024px)");
-    const sm = window.matchMedia("(min-width: 640px)");
-    const update = () => setCols(lg.matches ? 6 : sm.matches ? 2 : 1);
-    update();
-    lg.addEventListener("change", update);
-    sm.addEventListener("change", update);
-    return () => {
-      lg.removeEventListener("change", update);
-      sm.removeEventListener("change", update);
-    };
-  }, []);
-  return cols;
-}
-
 export function HomePage() {
   const navigate = useNavigate();
-  const {
-    layout,
-    visibleIds,
-    isCustomizing,
-    saving,
-    startCustomizing,
-    stopCustomizing,
-    setVisible,
-    move,
-    reorder,
-    reset,
-    setPrefs,
-  } = useHomeLayout();
-  const gridCols = useGridCols();
+  const dash = useHomeLayout();
+  const { layout, isCustomizing, startCustomizing, stopCustomizing } = dash;
 
   const [milestones, setMilestones] = useState<MilestonesResponse | null>(null);
   const [quickWins, setQuickWins] = useState<QuickWinItem[]>([]);
@@ -88,19 +41,6 @@ export function HomePage() {
   const [byPlatform, setByPlatform] = useState<PlatformSummary[]>([]);
   const [hasAnyAccount, setHasAnyAccount] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
-  const [dragging, setDragging] = useState<WidgetId | null>(null);
-  const [dropTarget, setDropTarget] = useState<WidgetId | null>(null);
-  const [settingsOpenId, setSettingsOpenId] = useState<WidgetId | null>(null);
-  // Live span while an edge/corner drag is in flight; committed on release.
-  const [resizePreview, setResizePreview] = useState<{ id: WidgetId; w: number; h: number } | null>(null);
-  const gridRef = useRef<HTMLDivElement | null>(null);
-
-  const GAP = 16;
-  const ROW_H = 88;
-  const getGridMetrics = () => {
-    const w = gridRef.current?.clientWidth ?? 0;
-    return { cellW: w > 0 ? (w - (gridCols - 1) * GAP) / gridCols : 0, rowH: ROW_H, gap: GAP };
-  };
 
   // The recent-unlocks widget's look-back window, from its saved settings
   // (default 7 days — the server clamps to 1..90).
@@ -230,138 +170,14 @@ export function HomePage() {
         </button>
       </div>
 
-      {/* Saving is debounced, so it can be in flight while the pointer is
-          somewhere else entirely; a live region is the only way that reaches a
-          screen reader without stealing focus. */}
-      <span aria-live="polite" className="sr-only">
-        {saving ? "Saving your Home layout" : ""}
-      </span>
-
-      {isCustomizing && (
-        <WidgetPicker
-          visibleIds={visibleIds}
-          onToggle={setVisible}
-          onReset={reset}
-        />
-      )}
-
-      {visibleIds.length === 0 && (
-        <Surface className="p-4 text-sm text-muted">
-          Your dashboard is empty.{" "}
-          {isCustomizing
-            ? "Tick a widget above to put it back."
-            : "Hit Customize to choose what goes here."}
-        </Surface>
-      )}
-
-      {nothingTracked && visibleIds.length > 0 && (
+      {nothingTracked && dash.visibleIds.length > 0 && (
         <div className="rounded-card border border-line bg-ink-850 p-4 text-sm text-muted">
           Nothing synced yet — hit <span className="font-medium text-slate-200">Sync all</span> to pull in your
           library, and this page will fill up with what to play next.
         </div>
       )}
 
-      <div
-        ref={gridRef}
-        className="grid gap-4"
-        style={{
-          gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
-          gridAutoRows: `${ROW_H}px`,
-          gridAutoFlow: "dense",
-        }}
-        // Dropping on the grid itself (not on a card) moves the widget to the
-        // end — the dense flow then packs whatever fits next to it.
-        onDragOver={(e) => {
-          if (dragging) e.preventDefault();
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          const last = visibleIds[visibleIds.length - 1];
-          if (dragging && last && dragging !== last) reorder(dragging, last);
-          setDragging(null);
-          setDropTarget(null);
-        }}
-      >
-        {visibleIds.map((id, index) => {
-          const widget = widgetById(id);
-          if (!widget) return null;
-          const prefs = widgetPrefs(layout, id);
-          const span = resizePreview?.id === id
-            ? { w: resizePreview.w, h: resizePreview.h }
-            : widgetSpan(layout, id);
-          const body = widget.render(ctx, prefs);
-          // An empty panel is dropped before it ever draws its frame — except
-          // in customize mode, where an empty panel still has to be visible to
-          // be moved or removed.
-          if (!body && !isCustomizing) return null;
-
-          return (
-            <WidgetShell
-              key={id}
-              style={{
-                gridColumn: `span ${Math.min(span.w, gridCols)}`,
-                gridRow: `span ${span.h}`,
-              }}
-              fill
-              span={span}
-              getGridMetrics={getGridMetrics}
-              onResizePreview={(w, h) => setResizePreview({ id, w, h })}
-              onResizeCommit={(w, h) => {
-                setResizePreview(null);
-                setPrefs(id, { w, h });
-              }}
-              settingsSpec={widget.settings}
-              settingsValues={(prefs.settings ?? {}) as Record<string, number | string>}
-              onSetting={(key, value) =>
-                setPrefs(id, { settings: { ...(prefs.settings ?? {}), [key]: value } as WidgetSettings })
-              }
-              settingsOpen={settingsOpenId === id}
-              onToggleSettings={() => setSettingsOpenId(settingsOpenId === id ? null : id)}
-              title={widget.title}
-              icon={widget.icon}
-              framed={widget.framed !== false}
-              customizing={isCustomizing}
-              dragging={dragging === id}
-              isDropTarget={dropTarget === id && dragging !== id}
-              onDragStart={(e) => {
-                // Firefox won't start a drag at all unless some data is
-                // attached to the transfer; the payload itself is unused (the
-                // dragged widget is held in state).
-                e.dataTransfer?.setData("text/plain", id);
-                setDragging(id);
-              }}
-              onDragOver={(e) => {
-                if (!dragging || dragging === id) return;
-                // Only preventDefault marks this element as a valid drop
-                // target; without it the browser shows "no drop" and the drop
-                // event never fires.
-                e.preventDefault();
-                if (dropTarget !== id) setDropTarget(id);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                // don't let the drop bubble to the grid container, which
-                // would interpret the same drop as "move to the end"
-                e.stopPropagation();
-                if (dragging && dragging !== id) reorder(dragging, id);
-                setDragging(null);
-                setDropTarget(null);
-              }}
-              onDragEnd={() => {
-                setDragging(null);
-                setDropTarget(null);
-              }}
-              onMoveUp={() => move(id, -1)}
-              onMoveDown={() => move(id, 1)}
-              canMoveUp={index > 0}
-              canMoveDown={index < visibleIds.length - 1}
-              onHide={() => setVisible(id, false)}
-            >
-              {body ?? <p className="text-sm text-muted">{widget.emptyHint}</p>}
-            </WidgetShell>
-          );
-        })}
-      </div>
+      <Dashboard widgets={WIDGETS} ctx={ctx} dash={dash} />
     </div>
   );
 }

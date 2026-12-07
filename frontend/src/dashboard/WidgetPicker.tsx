@@ -1,28 +1,30 @@
 import { LayoutGrid, RotateCcw } from "lucide-react";
-import { SectionHeading, Surface } from "./ui";
-import { WIDGETS } from "../widgets/registry";
-import type { WidgetId } from "../widgets/types";
+import { SectionHeading, Surface } from "../components/ui";
+import { WidgetIcon } from "./WidgetIcon";
+import type { WidgetDefinition } from "./types";
 
 /**
- * The add/remove half of customize mode: a checkbox per widget the app knows
- * about, in registry order.
+ * The add/remove half of customize mode: a checkbox per widget the page's
+ * catalog knows about, in registry order.
  *
  * Checkboxes rather than drag-from-a-tray because the list of widgets is
  * short and the state is two-valued (on the dashboard or not) — and because
  * a checkbox is the one control every input method already agrees on. Moving
- * what's on the dashboard happens on the cards themselves.
+ * what's on the dashboard happens on the cards themselves (drag or arrows).
  */
-export function WidgetPicker({
+export function WidgetPicker<ID extends string, Ctx>({
+  widgets,
   visibleIds,
   onToggle,
   onReset,
 }: {
-  visibleIds: WidgetId[];
-  onToggle: (id: WidgetId, visible: boolean) => void;
+  widgets: readonly WidgetDefinition<ID, Ctx>[];
+  visibleIds: ID[];
+  onToggle: (id: ID, visible: boolean) => void;
   onReset: () => void;
 }) {
   return (
-    <Surface className="p-4" role="group" aria-label="Customize Home">
+    <Surface className="p-4" role="group" aria-label="Customize dashboard">
       <div className="flex items-center justify-between gap-2">
         <SectionHeading icon={<LayoutGrid size={14} />}>Widgets</SectionHeading>
         <button
@@ -38,7 +40,7 @@ export function WidgetPicker({
         Tick what belongs on your dashboard. Drag a card, or use its arrows, to move it.
       </p>
       <ul className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-        {WIDGETS.map((w) => {
+        {widgets.map((w) => {
           const checked = visibleIds.includes(w.id);
           return (
             <li key={w.id}>
@@ -57,12 +59,10 @@ export function WidgetPicker({
                 />
                 <span className="min-w-0">
                   <span className="flex items-center gap-1.5 text-[13px] font-medium text-slate-100">
-                    <span className="text-faint">{w.icon}</span>
+                    <WidgetIcon tone={w.tone}>{w.icon}</WidgetIcon>
                     {w.title}
                   </span>
-                  <span className="mt-0.5 block text-[11px] leading-snug text-muted">
-                    {w.description}
-                  </span>
+                  <span className="mt-0.5 block text-[11px] leading-snug text-muted">{w.description}</span>
                 </span>
               </label>
             </li>

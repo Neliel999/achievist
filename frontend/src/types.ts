@@ -42,14 +42,20 @@ export type PlatformChart = "list" | "pie" | "donut" | "bar";
 export interface WidgetSettings {
   /** last-played: how many recent games the carousel holds (1..20). */
   count?: number;
+  /** last-played: seconds between carousel auto-advances (0..60, 0 = off). */
+  autoplaySec?: number;
   /** recent-unlocks: look-back window in days (1..90, default 7). */
   days?: number;
   /** platform-breakdown: which chart to draw. */
   chart?: PlatformChart;
 }
 
-/** Per-widget prefs stored in the layout: grid spans plus settings. */
+/** Per-widget prefs stored in the layout: grid position + spans + settings. */
 export interface WidgetPrefs {
+  /** Column on the dashboard grid (0..5); schema v2 — packed from `order` when absent. */
+  x?: number;
+  /** Row on the dashboard grid (0..63); schema v2 — packed from `order` when absent. */
+  y?: number;
   /** Columns spanned on the 6-col dashboard grid (1..6). */
   w?: number;
   /** Rows spanned (1..8); the body scrolls when content is taller. */
@@ -60,6 +66,8 @@ export interface WidgetPrefs {
 export interface HomeLayout {
   order: string[];
   hidden: string[];
+  /** Layout schema version (LAYOUT_SCHEMA_VERSION); stamped on every save. */
+  version?: number;
   /** Optional; absent means "all defaults" (layouts saved before prefs existed). */
   widgets?: Record<string, WidgetPrefs>;
 }
