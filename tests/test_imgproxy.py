@@ -341,6 +341,27 @@ async def test_size_cap_boundary_exact_accepted_over_rejected(client, monkeypatc
     assert len(list(tmp_path.glob("*.img"))) == 1  # only the in-cap body was cached
 
 
+async def test_inflight_cap_waits_then_503_and_releases_slot(client, monkeypatch):
+    monkeypatch.setattr(config, "IMG_PROXY_MAX_INFLIGHT", 1)
+    monkeypatch.setattr(config, "IMG_PROXY_MAX_INFLIGHT_MB", 64)
+    monkeypatch.setattr(imgproxy, "_ADMIT_WAIT_SECONDS", 0.0)  # no waiting: refuse at once
+    monkeypatch.setattr(imgproxy, "_inflight", 1)  # the only slot is held
+    mock_upstream(monkeypatch, ok_image)
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 503
+    assert resp.headers["retry-after"] == "5"
+    assert resp.headers["cache-control"] == "no-store"
+    assert imgproxy._inflight == 1  # refusal did not touch the counters
+
+
+async def test_inflight_counters_reset_after_request(client, monkeypatch):
+    mock_upstream(monkeypatch, ok_image)
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 200
+    assert imgproxy._inflight == 0
+    assert imgproxy._inflight_bytes == 0
+
+
 async def test_rate_limit_429(client, monkeypatch):
     monkeypatch.setattr(config, "IMG_PROXY_RATE_LIMIT", 2)
     monkeypatch.setattr(config, "IMG_PROXY_RATE_WINDOW_SECONDS", 60)

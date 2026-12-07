@@ -3221,7 +3221,16 @@ async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
         )
     if not imgproxy.host_allowed(url):
         raise HTTPException(status_code=400, detail="host not allowed")
-    result = await imgproxy.fetch_image(url)
+    try:
+        result = await imgproxy.fetch_image(url)
+    except imgproxy.Throttled:
+        # Admission control, not an upstream failure — say so, and tell the
+        # client when to retry.
+        raise HTTPException(
+            status_code=503,
+            detail="too many in-flight image fetches",
+            headers={"Retry-After": "5", "Cache-Control": "no-store"},
+        )
     if result is None:
         raise HTTPException(status_code=502, detail="upstream fetch failed")
     body, content_type = result

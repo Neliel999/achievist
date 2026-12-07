@@ -120,8 +120,16 @@ IMG_PROXY_TIMEOUT_SECONDS = float(os.getenv("IMG_PROXY_TIMEOUT_SECONDS", "15"))
 # covers/icons are well under 2 MiB; the cap exists so a misbehaving upstream
 # cannot OOM the process.
 IMG_PROXY_MAX_IMAGE_MB = int(os.getenv("IMG_PROXY_MAX_IMAGE_MB", "8"))
-# Aggregate in-flight upstream bytes across all concurrent /api/img requests.
+# Aggregate in-flight upstream bytes across all concurrent /api/img requests,
+# and the max number of concurrent upstream fetches. Requests beyond the cap
+# wait briefly, then get a 503.
 IMG_PROXY_MAX_INFLIGHT_MB = int(os.getenv("IMG_PROXY_MAX_INFLIGHT_MB", "64"))
+IMG_PROXY_MAX_INFLIGHT = int(os.getenv("IMG_PROXY_MAX_INFLIGHT", "16"))
+if IMG_PROXY_MAX_INFLIGHT_MB < IMG_PROXY_MAX_IMAGE_MB:
+    raise ValueError(
+        f"IMG_PROXY_MAX_INFLIGHT_MB ({IMG_PROXY_MAX_INFLIGHT_MB}) must be >= "
+        f"IMG_PROXY_MAX_IMAGE_MB ({IMG_PROXY_MAX_IMAGE_MB}), or every image fetch is refused"
+    )
 # Per-IP request budget for the public endpoint (sliding window, in-memory —
 # single-process assumption, same as app/ratelimit.py).
 IMG_PROXY_RATE_LIMIT = int(os.getenv("IMG_PROXY_RATE_LIMIT", "120"))

@@ -71,10 +71,16 @@ _MAX_TRACKED_IPS = 10_000
 # Global caps on concurrent upstream fetches, so one client cannot hold
 # hundreds of large responses in memory at once. Plain counters are safe:
 # the check-and-increment has no await between it, so it is atomic on the
-# event loop (and these tests' loops).
-_MAX_INFLIGHT = 8
+# event loop (and these tests' loops). Beyond the cap, requests wait briefly
+# for a slot instead of failing instantly, so a cold-cache page load warms
+# the cache instead of serving a storm of 502s.
+_ADMIT_WAIT_SECONDS = 5.0
 _inflight = 0
 _inflight_bytes = 0
+
+
+class Throttled(Exception):
+    """Raised when no fetch slot frees up within _ADMIT_WAIT_SECONDS."""
 
 # Running total of cache-dir bytes, synced from disk once per process. Makes
 # the under-cap check O(1) per write; the O(n) directory scan runs only when
@@ -265,10 +271,14 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
 
     global _inflight, _inflight_bytes
     max_image = config.IMG_PROXY_MAX_IMAGE_MB * 1024 * 1024
-    max_inflight = config.IMG_PROXY_MAX_INFLIGHT_MB * 1024 * 1024
-    if _inflight >= _MAX_INFLIGHT or _inflight_bytes + max_image > max_inflight:
-        log.warning("imgproxy: too many in-flight fetches, refusing %.200r", url)
-        return stale()
+    max_inflight_bytes = config.IMG_PROXY_MAX_INFLIGHT_MB * 1024 * 1024
+    max_inflight = config.IMG_PROXY_MAX_INFLIGHT
+    deadline = time.monotonic() + _ADMIT_WAIT_SECONDS
+    while _inflight >= max_inflight or _inflight_bytes + max_image > max_inflight_bytes:
+        if time.monotonic() >= deadline:
+            log.debug("imgproxy: no fetch slot within %.1fs for %.200r", _ADMIT_WAIT_SECONDS, url)
+            raise Throttled()
+        await asyncio.sleep(0.05)
     _inflight += 1
     _inflight_bytes += max_image
     try:
@@ -303,14 +313,19 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
                             return stale()
                     body = bytes(buf)
                     content_type = _safe_content_type(resp.headers.get("content-type"))
-                    await asyncio.to_thread(_cache_write, cache_dir, url, body, content_type)
+                    try:
+                        await asyncio.to_thread(_cache_write, cache_dir, url, body, content_type)
+                    except OSError as e:
+                        # A failed cache write (disk full, evicted tmp, ...) must
+                        # not fail the request: the body was fetched fine.
+                        log.warning("imgproxy: cache write failed for %.200r: %.200s", url, e)
                     return body, content_type
             log.warning("imgproxy: too many redirects for %.200r", url)
             return stale()
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, UnicodeError) as e:
         # InvalidURL is not an HTTPError subclass; anything here is an
         # upstream/URL problem, not a server bug — never surface a 500.
-        log.warning("imgproxy: fetch failed for %.200r: %s", url, e)
+        log.warning("imgproxy: fetch failed for %.200r: %.200s", url, e)
         return stale()
     finally:
         _inflight -= 1
