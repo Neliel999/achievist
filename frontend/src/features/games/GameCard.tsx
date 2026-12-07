@@ -1,6 +1,7 @@
 import { Trophy, Clock, Calendar, Hourglass, CheckCircle2 } from "lucide-react";
 import type { Game, GameDeck } from "../../types";
 import { fmtPlaytime, fmtDate, fmtHours } from "../../lib/format";
+import { imgUrl } from "../../lib/imgUrl";
 import { platformLabel } from "../../lib/platforms";
 import { PlatformBadge } from "../../components/PlatformBadge.tsx";
 import { ProgressBar, Surface, Tag } from "../../components/ui.tsx";
@@ -10,11 +11,11 @@ import { ProgressBar, Surface, Tag } from "../../components/ui.tsx";
 // (portrait box art) and icon_url is a small square Steam icon — center-cropping
 // either of those to fill a wide card just slices through the artwork/logo.
 function landscapeArt(g: Game): string | null {
-  return g.sgdb_cover_url || null;
+  return imgUrl(g.sgdb_cover_url);
 }
 
 function fallbackArt(g: Game): string | null {
-  return g.igdb_cover_url || g.icon_url || null;
+  return imgUrl(g.igdb_cover_url || g.icon_url);
 }
 
 export function GameCard({

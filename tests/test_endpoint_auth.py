@@ -24,6 +24,12 @@ PUBLIC = {
     "/api/auth/setup",   # first-run: creates the admin, self-disables after
     "/api/auth/login",
     "/api/auth/logout",
+    # Same-origin image proxy: public CDN bytes only — the host allowlist in
+    # app/imgproxy.py rejects anything else with 400, non-image content types
+    # are downgraded, responses carry nosniff + a sandboxed CSP, and a per-IP
+    # rate limit bounds abuse. No user data is reachable, and <img> tags work
+    # logged out too.
+    "/api/img",
     "/{full_path:path}",  # the SPA itself; the API it calls is still gated
 }
 

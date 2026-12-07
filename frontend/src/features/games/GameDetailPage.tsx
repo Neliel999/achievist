@@ -12,6 +12,7 @@ import { ChangeCoverModal } from "./ChangeCoverModal";
 import { useAuth } from "../../lib/auth";
 import { bannerArt } from "../../lib/art";
 import { Surface } from "../../components/ui";
+import { imgUrl } from "../../lib/imgUrl";
 
 type StatusFilter = "all" | "unlocked" | "locked";
 type SortKey = "default" | "name" | "rarity" | "points" | "unlocked_at";
@@ -154,7 +155,7 @@ export function GameDetailPage() {
     );
   }
 
-  const art = game ? bannerArt(game) : null;
+  const art = game ? imgUrl(bannerArt(game)) : null;
   const pct = Math.round(game?.completion_pct ?? 0);
   const storeMeta = game ? PLATFORM_META[game.platform] : null;
   const storeUrl = game && storeMeta?.storeUrl ? storeMeta.storeUrl(game) : null;
@@ -324,7 +325,7 @@ export function GameDetailPage() {
                       <div className="relative h-11 w-11 flex-shrink-0 overflow-hidden rounded-md bg-ink-900">
                         {a.icon_url ? (
                           <img
-                            src={a.icon_url}
+                            src={imgUrl(a.icon_url)}
                             alt=""
                             className={`h-full w-full object-cover ${unlocked ? "" : "grayscale"}`}
                             loading="lazy"

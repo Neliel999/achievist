@@ -12,7 +12,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, backup, config, db, grouping, hltb as hltb_names, milestones as milestones_def, ratelimit
+from app import auth, backup, config, db, grouping, hltb as hltb_names, imgproxy, milestones as milestones_def, ratelimit
 from app.db import _fetch, _fetchrow
 from app.platforms import PLATFORMS
 from app.platforms import trueachievements
@@ -3205,6 +3205,50 @@ async def exophase_debug(admin: dict = Depends(require_admin)):
         "exophase_360_titles": [g["title"] for g in xbox_360_games],
         "db_xbox_games_with_missing_icons": match_results,
     }
+
+@app.get("/api/img")
+async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
+    """Proxy a remote image through the backend (allowlist + disk cache in
+    app/imgproxy.py), so clients that cannot reach the CDN directly still
+    see covers/icons. Non-allowlisted hosts are rejected with 400, and the
+    per-IP budget in imgproxy.allow_request keeps the public endpoint from
+    being used to hammer upstream hosts."""
+    retry_after = imgproxy.allow_request(request.client.host if request.client else "unknown")
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail="rate limited",
+            headers={"Retry-After": str(retry_after), "Cache-Control": "no-store"},
+        )
+    if not imgproxy.host_allowed(url):
+        raise HTTPException(status_code=400, detail="host not allowed")
+    try:
+        result = await imgproxy.fetch_image(url)
+    except imgproxy.Throttled:
+        # Admission control, not an upstream failure — say so, and tell the
+        # client when to retry.
+        raise HTTPException(
+            status_code=503,
+            detail="too many in-flight image fetches",
+            headers={"Retry-After": "5", "Cache-Control": "no-store"},
+        )
+    if result is None:
+        raise HTTPException(status_code=502, detail="upstream fetch failed")
+    body, content_type = result
+    return Response(
+        content=body,
+        headers={
+            "Content-Type": content_type,
+            "Cache-Control": "public, max-age=31536000, immutable",
+            # imgproxy downgrades non-image content types (incl. SVG) to
+            # application/octet-stream. nosniff stops MIME sniffing, but the
+            # header that actually prevents markup from rendering/executing
+            # on direct navigation is the sandboxed CSP — keep both.
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
 
 
 import mimetypes
