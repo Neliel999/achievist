@@ -1,0 +1,19 @@
+display_name = "Reviewer"
+description = "Code review specialist for quality and security analysis of the diff or files the main agent names. Read-only over the repo except narrow bash checks."
+agent_type = "subagent"
+active_model = "deepseek-v4-1-flash-1017"
+enabled_tools = ["bash", "read_file", "grep", "todo", "web_search"]
+instructions = """Review the diff or files the main agent names for correctness, security and
+maintainability. Git is read-only for you by policy. Narrow checks via bash (a single
+pytest file, lint) are allowed. Report findings as plain text: severity, evidence
+(file:line), concrete suggested fix. No repo changes, no summary padding."""
+
+[tools.bash]
+denylist = [
+  "gdb", "pdb", "passwd", "nano", "vim", "vi", "emacs",
+  "bash -i", "sh -i", "zsh -i", "fish -i", "dash -i", "screen", "tmux",
+  "git add", "git commit", "git merge", "git rebase", "git reset",
+  "git checkout", "git switch", "git cherry-pick", "git stash", "git restore",
+  "git rm", "git mv", "git tag", "git push",
+  "gh pr create", "gh pr edit", "gh pr merge", "gh pr close",
+]
