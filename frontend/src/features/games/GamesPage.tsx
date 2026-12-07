@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Search, List, LayoutGrid, Gamepad2, ListChecks, Lightbulb } from "lucide-react";
 import { api } from "../../api";
+import { useDebounce } from "../../hooks/useDebounce";
 import { useToast } from "../../lib/toast";
 import { GroupingSuggestionsModal } from "./GroupingSuggestionsModal";
 import type { Game, GroupingSuggestion, Summary } from "../../types";
@@ -504,15 +505,4 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
       )}
     </div>
   );
-}
-
-function useDebounce<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  const ref = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    window.clearTimeout(ref.current);
-    ref.current = window.setTimeout(() => setDebounced(value), ms);
-    return () => window.clearTimeout(ref.current);
-  }, [value, ms]);
-  return debounced;
 }

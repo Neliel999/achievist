@@ -22,9 +22,6 @@ export const BUTTON_SKINS: Record<string, string> = {
     "inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-accent to-accent-violet px-4 py-2 text-sm font-semibold text-white shadow-glow transition hover:from-accent/90 hover:to-accent-violet/90 disabled:opacity-60",
 };
 
-/** Backwards-compatible alias for the primary skin. Prefer <Button>. */
-export const primaryButtonClass = BUTTON_SKINS.primary;
-
 /**
  * The button. Callers append only their own layout utilities
  * (`w-full sm:w-auto`, `shrink-0`, …) via className.

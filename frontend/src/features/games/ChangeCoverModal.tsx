@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, Search, ImageOff, Link } from "lucide-react";
 import { api } from "../../api";
 import type { SgdbSearchResult } from "../../types";
@@ -119,7 +120,9 @@ export function ChangeCoverModal({
 
   const activeField = FIELDS.find((f) => f.id === field)!;
 
-  return (
+  // Portaled to <body>: <main> carries a transform during page transitions,
+  // which would otherwise trap this fixed overlay inside <main>'s box.
+  return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/70 p-4"
       onClick={(e) => {
@@ -253,6 +256,7 @@ export function ChangeCoverModal({
           </div>
         </div>
       </Surface>
-    </div>
+    </div>,
+    document.body,
   );
 }

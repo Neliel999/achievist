@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { api } from "../../api";
 import type { GroupingSuggestion } from "../../types";
@@ -58,7 +59,9 @@ export function GroupingSuggestionsModal({
     }
   }
 
-  return (
+  // Portaled to <body>: <main> carries a transform during page transitions,
+  // which would otherwise trap this fixed overlay inside <main>'s box.
+  return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/70 p-4"
       onClick={(e) => {
@@ -130,6 +133,7 @@ export function GroupingSuggestionsModal({
           )}
         </div>
       </Surface>
-    </div>
+    </div>,
+    document.body,
   );
 }

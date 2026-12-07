@@ -175,7 +175,8 @@ export default function App() {
             tab switches AND routed pages (/games/:id) alike. <main> may carry
             a transform now: the game backdrop moved to the shell-level
             RouteBackdrop, so there is no fixed layer left inside <main> for a
-            transform to trap (the 7ab8910 constraint no longer applies). */}
+            transform to trap: a transformed ancestor becomes the containing
+            block for fixed descendants. */}
         <AnimatePresence mode="wait">
           <motion.main
             id="main"

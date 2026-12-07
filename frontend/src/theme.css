@@ -2,8 +2,8 @@
  * UI vibrancy layer (phase 1).
  *
  * Everything here is plain CSS on purpose: it is imported after index.css and
- * carries only raw keyframes/utilities plus the ambient backdrop, so it never
- * needs to be retuned alongside the Tailwind tokens in tailwind.config.js.
+ * carries only raw utilities plus the ambient backdrop, so it never needs to
+ * be retuned alongside the Tailwind tokens in the @theme block of index.css.
  * No assets, no dependencies — the "art" is gradients.
  */
 

@@ -16,7 +16,8 @@ interface BackdropArt {
  * The full-page art backdrop for /games/:id, rendered at the shell level
  * (fixed, -z-10) instead of inside the page. That frees <main> to carry a
  * transform for page transitions — a transformed ancestor would otherwise
- * trap this fixed layer inside <main>'s box (the 7ab8910 trap).
+ * become the containing block for this fixed layer, trapping it inside
+ * <main>'s box.
  *
  * Keyed by game id inside its own AnimatePresence: game → game cross-fades
  * old art into new, leaving the route fades the art out over the ambient
@@ -51,11 +52,14 @@ export function RouteBackdrop() {
         try {
           await img.decode();
         } catch {
-          // jsdom and older engines: fall back to the load event
-          await new Promise((res) => {
-            img.onload = res;
-            img.onerror = res;
-          });
+          // jsdom and older engines: fall back to the load event — but only
+          // if it hasn't already fired, or the promise would never resolve.
+          if (!img.complete) {
+            await new Promise((res) => {
+              img.onload = res;
+              img.onerror = res;
+            });
+          }
         }
         if (cancelled) return;
         setCurrent({ id, url, fit: backgroundSizeFor(img.naturalWidth, img.naturalHeight) });

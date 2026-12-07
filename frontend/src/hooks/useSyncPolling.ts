@@ -55,10 +55,12 @@ export function useSyncPolling() {
 
   // poll sync progress while a sync is running
   useEffect(() => {
+    let cancelled = false;
     let timer: number | undefined;
     const tick = async () => {
       try {
         const p = await api.syncProgress();
+        if (cancelled) return;
         setProgress(p);
         if (p.running) {
           wasRunning.current = true;
@@ -82,18 +84,25 @@ export function useSyncPolling() {
       }
     };
     tick();
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [loadSummary, loadAccountErrors, setProgress, checkUnlocks, toast]);
 
   // background poll, so scheduled syncs (not just manually-triggered ones)
   // also surface a toast while the tab is open
   useEffect(() => {
+    let cancelled = false;
     let timer: number | undefined;
     const tick = async () => {
       await checkUnlocks();
-      timer = window.setTimeout(tick, 45000);
+      if (!cancelled) timer = window.setTimeout(tick, 45000);
     };
     timer = window.setTimeout(tick, 45000);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [checkUnlocks]);
 }

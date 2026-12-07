@@ -125,6 +125,15 @@ describe("App routing", () => {
     authState.isAdmin = true;
   });
 
+  it("ignores ?tab=maintenance for non-admins (stays on /)", async () => {
+    authState.isAdmin = false;
+    renderApp("/?tab=maintenance");
+    // no redirect to /maintenance; the tab param is simply ignored
+    expect(screen.getByTestId("location").textContent).toBe("/?tab=maintenance");
+    expect(screen.queryByText("MaintenancePage-stub")).toBeNull();
+    authState.isAdmin = true;
+  });
+
   it("routes /preferences to the preferences page", async () => {
     renderApp("/");
     fireEvent.click(navButton("Preferences"));

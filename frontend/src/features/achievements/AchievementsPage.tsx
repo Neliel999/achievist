@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Trophy, Lock, Gamepad2, ExternalLink } from "lucide-react";
 import { api } from "../../api";
+import { useDebounce } from "../../hooks/useDebounce";
 import type { AchievementSearchResult } from "../../types";
 import { fmtDate } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
@@ -250,15 +251,4 @@ export function AchievementsPage() {
       )}
     </div>
   );
-}
-
-function useDebounce<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  const ref = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    window.clearTimeout(ref.current);
-    ref.current = window.setTimeout(() => setDebounced(value), ms);
-    return () => window.clearTimeout(ref.current);
-  }, [value, ms]);
-  return debounced;
 }

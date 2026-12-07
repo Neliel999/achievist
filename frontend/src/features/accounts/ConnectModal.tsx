@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { Account, PlatformSchema } from "../../types";
 import { api } from "../../api";
@@ -18,7 +19,9 @@ export function ConnectModal({
 }) {
   const editing = !!account;
   const { titleId, dialogProps } = useModal(onClose);
-  return (
+  // Portaled to <body>: <main> carries a transform during page transitions,
+  // which would otherwise trap this fixed overlay inside <main>'s box.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
       <Surface 
         {...dialogProps} className="w-full max-w-md p-5 shadow-xl" onClick={(e) => e.stopPropagation()}
@@ -43,7 +46,8 @@ export function ConnectModal({
           <FormFlow schema={schema} account={account} onConnected={onConnected} />
         )}
       </Surface>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
