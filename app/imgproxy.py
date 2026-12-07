@@ -104,8 +104,10 @@ def _cache_write(cache_dir: str, url: str, body: bytes, content_type: str) -> No
     with open(tmp_path, "wb") as f:
         f.write(body)
     os.replace(tmp_path, img_path)
-    with open(meta_path, "w", encoding="utf-8") as f:
+    meta_tmp = meta_path + ".tmp"
+    with open(meta_tmp, "w", encoding="utf-8") as f:
         json.dump({"url": url, "content_type": content_type, "fetched_at": time.time()}, f)
+    os.replace(meta_tmp, meta_path)
     _evict_if_needed(cache_dir)
 
 
