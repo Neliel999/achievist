@@ -78,6 +78,11 @@ def test_host_allowed_rejects_non_http_scheme_userinfo_and_ports():
     assert not imgproxy.host_allowed("https://user:pass@cdn2.steamgriddb.com/x.png")
     assert not imgproxy.host_allowed("https://cdn2.steamgriddb.com:8080/x.png")
     assert not imgproxy.host_allowed("https:///x.png")
+    # scheme/port pairing: https must not ride port 80, http must not ride 443
+    assert not imgproxy.host_allowed("https://cdn2.steamgriddb.com:80/x.png")
+    assert not imgproxy.host_allowed("http://cdn2.steamgriddb.com:443/x.png")
+    assert imgproxy.host_allowed("https://cdn2.steamgriddb.com:443/x.png")
+    assert imgproxy.host_allowed("http://cdn2.steamgriddb.com:80/x.png")
 
 
 def test_host_allowed_extra_hosts_from_config(monkeypatch):
@@ -176,6 +181,26 @@ async def test_redirect_to_disallowed_host_fails(client, monkeypatch):
     resp = await client.get("/api/img", params={"url": ALLOWED})
     assert resp.status_code == 502
     assert len(calls) == 1  # the redirect target was never fetched
+
+
+async def test_redirect_to_non_http_scheme_fails(client, monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"Location": "file:///etc/passwd"})
+
+    calls = mock_upstream(monkeypatch, handler)
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 502
+    assert len(calls) == 1
+
+
+async def test_redirect_to_unparseable_location_fails_cleanly(client, monkeypatch):
+    # urljoin raises ValueError on e.g. Location: //[ — must not become a 500.
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"Location": "//["})
+
+    mock_upstream(monkeypatch, handler)
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 502
 
 
 async def test_network_error_without_cache_502(client, monkeypatch):

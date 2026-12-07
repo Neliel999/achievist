@@ -108,7 +108,11 @@ def host_allowed(url: str) -> bool:
         return False
     if parts.username or parts.password:
         return False
-    if port not in (None, 80, 443):
+    # Scheme/port pairing: https only on 443, http only on 80, so a URL can
+    # never claim one scheme while connecting with the other's port.
+    if parts.scheme == "https" and port not in (None, 443):
+        return False
+    if parts.scheme == "http" and port not in (None, 80):
         return False
     host = (parts.hostname or "").lower().rstrip(".")
     if not host:
@@ -269,7 +273,11 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
                         location = resp.headers.get("location")
                         if not location:
                             return stale()
-                        current = urljoin(current, location)
+                        try:
+                            current = urljoin(current, location)
+                        except ValueError:
+                            log.warning("imgproxy: unparseable redirect target from %.200r", url)
+                            return stale()
                         if not host_allowed(current):
                             log.warning("imgproxy: redirect to non-allowlisted host: %.200r", current)
                             return stale()
@@ -292,7 +300,9 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
                     return body, content_type
             log.warning("imgproxy: too many redirects for %.200r", url)
             return stale()
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, UnicodeError) as e:
+        # InvalidURL is not an HTTPError subclass; anything here is an
+        # upstream/URL problem, not a server bug — never surface a 500.
         log.warning("imgproxy: fetch failed for %.200r: %s", url, e)
         return stale()
     finally:
