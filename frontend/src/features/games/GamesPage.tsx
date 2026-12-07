@@ -41,6 +41,8 @@ const PAGE_SIZE = 24;
 export function GamesPage({ summary }: { summary: Summary | null }) {
   const [games, setGames] = useState<Game[]>([]);
   const [total, setTotal] = useState(0);
+  // Monotonic load sequence: a response older than the latest load is dropped.
+  const loadSeq = useRef(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -162,6 +164,9 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   const load = useCallback(
     async (pageToLoad: number, replace: boolean) => {
       setLoading(true);
+      // Ignore responses that land after the filters changed again — the
+      // newer load's results win, not whichever request resolves last.
+      const seq = ++loadSeq.current;
       try {
         const res = await api.games({
           sort,
@@ -172,6 +177,7 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
           page: pageToLoad,
           page_size: PAGE_SIZE,
         });
+        if (seq !== loadSeq.current) return;
         setTotal(res.total);
         setPage(res.page);
         setGames((prev) => {
@@ -186,8 +192,10 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
           return merged;
         });
       } finally {
-        setLoading(false);
-        setInitialLoading(false);
+        if (seq === loadSeq.current) {
+          setLoading(false);
+          setInitialLoading(false);
+        }
       }
     },
     [sort, platform, consoleFilter, completion, searchDebounced],

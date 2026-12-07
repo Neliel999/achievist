@@ -11,7 +11,6 @@ import { useSettings } from "../store/settingsStore";
 export const DUR = { fast: 0.15, base: 0.2, slow: 0.3 } as const;
 
 export const EASE_OUT: [number, number, number, number] = [0.33, 1, 0.68, 1];
-export const EASE_IN_OUT: [number, number, number, number] = [0.65, 0, 0.35, 1];
 
 /** Page pane: slides up 8px while fading in, exits upward. Used on <main>. */
 export const PAGE_ENTER: Variants = {

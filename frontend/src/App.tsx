@@ -1,5 +1,5 @@
-import { useEffect, lazy, Suspense } from "react";
-import { matchPath, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, lazy, Suspense } from "react";
+import { matchPath, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { LogOut, RefreshCw, Trophy } from "lucide-react";
 import { useAuth } from "./lib/auth";
@@ -46,6 +46,18 @@ export default function App() {
   const pageTrans = usePageTransition();
   const ambient = useSettings((s) => s.ambient);
   const accent = useSettings((s) => s.accent);
+  const motionPref = useSettings((s) => s.motion);
+  const navType = useNavigationType();
+  const mainRef = useRef<HTMLElement>(null);
+
+  // After a client-side navigation: move focus into the new page (keyboard and
+  // screen-reader users would otherwise stay on the nav control they clicked)
+  // and scroll to top — except on back/forward, where the scroll position is
+  // the point.
+  useEffect(() => {
+    mainRef.current?.focus({ preventScroll: true });
+    if (navType !== "POP") window.scrollTo(0, 0);
+  }, [location.pathname, navType]);
 
   // Accent presets are plain CSS vars (TW4 utilities reference them).
   useEffect(() => {
@@ -92,7 +104,10 @@ export default function App() {
   }
 
   return (
-    <div className={`min-h-screen ${ambient ? "ambient-default" : ""}`}>
+    <div
+      className={`min-h-screen ${ambient ? "ambient-default" : ""}`}
+      data-motion={motionPref === "full" ? undefined : motionPref}
+    >
       {/* Invisible until focused. Without it the first Tab on every page
           walks the header and all eight nav tabs before reaching content. */}
       <a href="#main" className="skip-link">
@@ -138,12 +153,7 @@ export default function App() {
         {summary && <SummaryBar summary={summary} />}
 
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Nav
-            tab={tab}
-            onChange={(t) => navigate(t === "home" ? "/" : `/${t}`)}
-            accountErrors={accountErrors}
-            isAdmin={user.is_admin}
-          />
+          <Nav tab={tab} accountErrors={accountErrors} isAdmin={user.is_admin} />
           {/* shrink-0/nowrap/min-w: the tab bar is wide enough — and grew by a
               tab when Home landed — that on a mid-width viewport flex would
               otherwise squeeze this button until "Sync all" wrapped; the
@@ -179,6 +189,7 @@ export default function App() {
             block for fixed descendants. */}
         <AnimatePresence mode="wait">
           <motion.main
+            ref={mainRef}
             id="main"
             tabIndex={-1}
             key={location.pathname}
