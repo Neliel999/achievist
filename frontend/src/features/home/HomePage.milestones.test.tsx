@@ -21,7 +21,7 @@ vi.mock("../../api", () => ({
 
 // useHomeLayout reports failed saves through useToast, and these tests render
 // HomePage without the app's ToastProvider.
-vi.mock("../components/Toast", () => ({
+vi.mock("../../lib/toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), achievement: vi.fn() }),
 }));
 
@@ -93,6 +93,7 @@ function setup() {
   vi.mocked(api.games).mockResolvedValue({ games: [] } as never);
   vi.mocked(api.chaseList).mockResolvedValue([] as never);
   vi.mocked(api.profile).mockResolvedValue({ home_layout: null } as never);
+  vi.mocked(api.updateHomeLayout).mockResolvedValue({ home_layout: null } as never);
   vi.mocked(api.familyRecent).mockResolvedValue({ events: [], you_share: false } as never);
   vi.mocked(api.summary).mockResolvedValue({ by_platform: [] } as never);
   return render(
