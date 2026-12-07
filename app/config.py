@@ -1,7 +1,12 @@
+import logging
 import os
+import re
+
 from dotenv import load_dotenv
 
 load_dotenv()
+
+log = logging.getLogger(__name__)
 
 STEAM_API_KEY = os.getenv("STEAM_API_KEY", "")
 STEAM_ID = os.getenv("STEAM_ID", "")
@@ -74,6 +79,61 @@ EXOPHASE_ACCESS_TOKEN = os.getenv("EXOPHASE_ACCESS_TOKEN", "")
 # entire web").
 GOOGLE_SEARCH_API_KEY = os.getenv("GOOGLE_SEARCH_API_KEY", "")
 GOOGLE_SEARCH_ENGINE_ID = os.getenv("GOOGLE_SEARCH_ENGINE_ID", "")
+
+# Same-origin image proxy (GET /api/img, app/imgproxy.py). EXTRA_HOSTS is a
+# comma-separated list of additional hosts to allow beyond the built-in CDN
+# list (e.g. a self-hosted Nextcloud) — also add them to KNOWN_HOSTS in
+# frontend/src/lib/imgUrl.ts or the frontend will not rewrite their URLs.
+# Entries must look like real registrable hosts (valid DNS labels, at least
+# one dot): a bare suffix such as "com" would suffix-match every .com site
+# and turn the proxy into an open fetcher.
+_HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_HOST_RE = re.compile(rf"{_HOST_LABEL}(?:\.{_HOST_LABEL})+")
+
+
+def _parse_extra_hosts(raw: str) -> list[str]:
+    out = []
+    for h in raw.split(","):
+        h = h.strip().lower().rstrip(".")
+        if not h:
+            continue
+        if not _HOST_RE.fullmatch(h) or re.fullmatch(r"[0-9.]+", h):
+            # Rejects malformed labels, bare suffixes ("com") and IPv4 literals.
+            log.warning("imgproxy: ignoring invalid IMG_PROXY_EXTRA_HOSTS entry %r", h)
+            continue
+        if h.count(".") == 1:
+            # Two-label entries are often public suffixes (co.uk), which would
+            # suffix-match a huge swath of the internet — allowed for homelab
+            # names like nas.local, but loudly flagged.
+            log.warning("imgproxy: IMG_PROXY_EXTRA_HOSTS entry %r has only two labels; "
+                        "if it is a public suffix it will allowlist many unrelated hosts", h)
+        out.append(h)
+    return out
+
+
+IMG_PROXY_EXTRA_HOSTS = _parse_extra_hosts(os.getenv("IMG_PROXY_EXTRA_HOSTS", ""))
+IMG_PROXY_CACHE_DIR = os.getenv("IMG_PROXY_CACHE_DIR", "/data/img_cache")
+IMG_PROXY_TTL_SECONDS = int(os.getenv("IMG_PROXY_TTL_SECONDS", str(30 * 24 * 3600)))
+IMG_PROXY_MAX_MB = int(os.getenv("IMG_PROXY_MAX_MB", "512"))
+IMG_PROXY_TIMEOUT_SECONDS = float(os.getenv("IMG_PROXY_TIMEOUT_SECONDS", "15"))
+# Largest single upstream response to buffer (streamed, then cached). Real
+# covers/icons are well under 2 MiB; the cap exists so a misbehaving upstream
+# cannot OOM the process.
+IMG_PROXY_MAX_IMAGE_MB = int(os.getenv("IMG_PROXY_MAX_IMAGE_MB", "8"))
+# Aggregate in-flight upstream bytes across all concurrent /api/img requests,
+# and the max number of concurrent upstream fetches. Requests beyond the cap
+# wait briefly, then get a 503.
+IMG_PROXY_MAX_INFLIGHT_MB = int(os.getenv("IMG_PROXY_MAX_INFLIGHT_MB", "64"))
+IMG_PROXY_MAX_INFLIGHT = int(os.getenv("IMG_PROXY_MAX_INFLIGHT", "16"))
+if IMG_PROXY_MAX_INFLIGHT_MB < IMG_PROXY_MAX_IMAGE_MB:
+    raise ValueError(
+        f"IMG_PROXY_MAX_INFLIGHT_MB ({IMG_PROXY_MAX_INFLIGHT_MB}) must be >= "
+        f"IMG_PROXY_MAX_IMAGE_MB ({IMG_PROXY_MAX_IMAGE_MB}), or every image fetch is refused"
+    )
+# Per-IP request budget for the public endpoint (sliding window, in-memory —
+# single-process assumption, same as app/ratelimit.py).
+IMG_PROXY_RATE_LIMIT = int(os.getenv("IMG_PROXY_RATE_LIMIT", "120"))
+IMG_PROXY_RATE_WINDOW_SECONDS = int(os.getenv("IMG_PROXY_RATE_WINDOW_SECONDS", "60"))
 
 
 def enabled_accounts() -> list[dict]:
