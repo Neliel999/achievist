@@ -298,7 +298,7 @@ export function HomePage() {
               <span className="font-normal text-faint">— rarest locked, in what you're playing now</span>
             </div>
             <button
-              onClick={() => navigate("/?tab=achievements&unlocked=false&sort=rarity")}
+              onClick={() => navigate("/achievements?unlocked=false&sort=rarity")}
               className="shrink-0 text-xs text-muted transition hover:text-slate-200"
             >
               See rarest locked in your whole library →

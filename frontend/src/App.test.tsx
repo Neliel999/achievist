@@ -1,0 +1,100 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+
+/**
+ * Routing tests for the app shell: tabs are real routes now, so navigation,
+ * deep links and guards are App's job. The pages themselves are stubbed —
+ * they have their own suites; here we only care which route renders.
+ */
+
+vi.mock("./api", () => ({
+  api: new Proxy(
+    {},
+    {
+      get: (_t, prop) => {
+        if (prop === "summary") return vi.fn().mockResolvedValue(null);
+        if (prop === "syncProgress") return vi.fn().mockResolvedValue({ running: false, platforms: {} });
+        if (prop === "familyActivity") return vi.fn().mockResolvedValue({ events: [] });
+        return vi.fn().mockResolvedValue([]);
+      },
+    },
+  ),
+  onProfileUpdated: vi.fn(() => () => {}),
+  onUnauthorized: vi.fn(() => () => {}),
+}));
+
+const authState = vi.hoisted(() => ({ isAdmin: true }));
+vi.mock("./lib/auth", () => ({
+  useAuth: () => ({ user: { username: "tester", is_admin: authState.isAdmin }, logout: vi.fn() }),
+}));
+
+vi.mock("./components/Toast", () => ({
+  useToast: () => ({ achievement: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+}));
+
+vi.mock("./pages/HomePage", () => ({ HomePage: () => <div>HomePage-stub</div> }));
+vi.mock("./pages/GamesPage", () => ({ GamesPage: () => <div>GamesPage-stub</div> }));
+vi.mock("./pages/AchievementsPage", () => ({ AchievementsPage: () => <div>AchievementsPage-stub</div> }));
+vi.mock("./pages/ActivityPage", () => ({ ActivityPage: () => <div>ActivityPage-stub</div> }));
+vi.mock("./pages/AccountsPage", () => ({ AccountsPage: () => <div>AccountsPage-stub</div> }));
+vi.mock("./pages/LeaderboardPage", () => ({ LeaderboardPage: () => <div>LeaderboardPage-stub</div> }));
+vi.mock("./pages/MaintenancePage", () => ({ MaintenancePage: () => <div>MaintenancePage-stub</div> }));
+vi.mock("./pages/GameDetailPage", () => ({ GameDetailPage: () => <div>GameDetailPage-stub</div> }));
+vi.mock("./pages/GameComparePage", () => ({ GameComparePage: () => <div>GameComparePage-stub</div> }));
+vi.mock("./pages/StatisticsPage", () => ({ StatisticsPage: () => <div>StatisticsPage-stub</div> }));
+
+const { default: App } = await import("./App");
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname + location.search}</output>;
+}
+
+function renderApp(initial: string) {
+  return render(
+    <MemoryRouter initialEntries={[initial]}>
+      <App />
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+}
+
+const navButton = (name: string) => within(screen.getByRole("navigation")).getByRole("button", { name });
+
+describe("App routing", () => {
+  it("navigates to a real route when a nav tab is clicked", async () => {
+    renderApp("/");
+    expect(screen.getByText("HomePage-stub")).toBeTruthy();
+    fireEvent.click(navButton("Games"));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/games"));
+    expect(await screen.findByText("GamesPage-stub")).toBeTruthy();
+  });
+
+  it("keeps the parent tab active on routed detail pages", () => {
+    renderApp("/games/42");
+    expect(screen.getByText("GameDetailPage-stub")).toBeTruthy();
+    expect(navButton("Games").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("redirects legacy ?tab= deep links to the real route, preserving extra params", async () => {
+    renderApp("/?tab=achievements&unlocked=false&sort=rarity");
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe("/achievements?unlocked=false&sort=rarity"),
+    );
+    expect(await screen.findByText("AchievementsPage-stub")).toBeTruthy();
+  });
+
+  it("redirects non-admins away from /maintenance", async () => {
+    authState.isAdmin = false;
+    renderApp("/maintenance");
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/"));
+    expect(await screen.findByText("HomePage-stub")).toBeTruthy();
+    authState.isAdmin = true;
+  });
+
+  it("redirects unknown paths home", async () => {
+    renderApp("/no-such-page");
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/"));
+  });
+});

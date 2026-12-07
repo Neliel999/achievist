@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef, lazy, Suspense } from "react";
-import { Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { LogOut, RefreshCw, Trophy } from "lucide-react";
 import { api } from "./api";
 import type { Summary, SyncProgress } from "./types";
@@ -26,29 +27,47 @@ const StatisticsPage = lazy(() =>
   import("./pages/StatisticsPage").then((m) => ({ default: m.StatisticsPage })),
 );
 
+/** The nav pill for a path: /games/123 still highlights Games, /leaderboard/games/1 Leaderboard. */
+function tabFromPath(pathname: string, isAdmin: boolean): Tab {
+  const seg = pathname.split("/")[1] as Tab | "";
+  return seg && visibleTabs(isAdmin).includes(seg as Tab) ? (seg as Tab) : "home";
+}
+
 export default function App() {
-  const [tab, setTab] = useState<Tab>("home");
   const [summary, setSummary] = useState<Summary | null>(null);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
   const [accountErrors, setAccountErrors] = useState(0);
   const toast = useToast();
   const wasRunning = useRef(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, logout } = useAuth();
   const [searchParams] = useSearchParams();
+  const reducedMotion = useReducedMotion();
+  const tab = tabFromPath(location.pathname, user.is_admin);
 
-  // A cross-tab deep link (e.g. Home's "chase list" → Achievements,
-  // pre-filtered) arrives as a ?tab= param on the catch-all route rather
-  // than a real route, since tab switching is plain component state, not
-  // routed. Only reads it on mount/navigation, never writes it back, so it
-  // doesn't fight with AchievementsPage's own useSearchParams-driven filters.
+  // Legacy deep links (/?tab=games, /?tab=achievements&unlocked=false…, also
+  // used by the e2e suite) land with a tab param: redirect to the real route,
+  // preserving the remaining params — AchievementsPage reads its own filters
+  // from the query string, so they survive the hop.
   useEffect(() => {
     const t = searchParams.get("tab") as Tab | null;
     // Checked against the tabs this user can actually see, so a hand-typed
     // ?tab=maintenance doesn't land a non-admin on a tab that isn't theirs.
-    if (t && visibleTabs(user.is_admin).includes(t)) setTab(t);
+    if (!t || !visibleTabs(user.is_admin).includes(t)) return;
+    const target = t === "home" ? "/" : `/${t}`;
+    if (location.pathname === target) return;
+    const rest = new URLSearchParams(searchParams);
+    rest.delete("tab");
+    const qs = rest.toString();
+    navigate(`${target}${qs ? `?${qs}` : ""}`, { replace: true });
+  }, [searchParams, location.pathname, user.is_admin, navigate]);
+
+  // The accounts error badge refreshes whenever the Accounts route is open.
+  useEffect(() => {
+    if (location.pathname.startsWith("/accounts")) loadAccountErrors();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, user.is_admin]);
+  }, [location.pathname]);
 
   const loadSummary = useCallback(() => {
     api.summary().then(setSummary).catch(() => setSummary(null));
@@ -193,11 +212,7 @@ export default function App() {
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Nav
             tab={tab}
-            onChange={(t) => {
-              setTab(t);
-              navigate("/");
-              if (t === "accounts") loadAccountErrors();
-            }}
+            onChange={(t) => navigate(t === "home" ? "/" : `/${t}`)}
             accountErrors={accountErrors}
             isAdmin={user.is_admin}
           />
@@ -225,36 +240,49 @@ export default function App() {
           </div>
         )}
 
-        {/* key={tab}: a tab switch remounts the pane, which restarts the
-            fade instead of letting the old content swap in place. Opacity
-            only — animate-fade-up here would leave a permanent transform on
-            <main> (fill-mode "both") and trap the game detail page's
-            fixed full-screen backdrop inside <main>'s box. */}
-        <main id="main" tabIndex={-1} key={tab} className="mt-6 animate-fade">
-          <Routes>
-            <Route path="/games/:id" element={<GameDetailPage />} />
-            <Route path="/leaderboard/games/:id" element={<GameComparePage />} />
-            <Route
-              path="*"
-              element={
-                <>
-                  {tab === "home" && <HomePage />}
-                  {tab === "games" && <GamesPage summary={summary} />}
-                  {tab === "achievements" && <AchievementsPage />}
-                  {tab === "activity" && <ActivityPage />}
-                  {tab === "accounts" && <AccountsPage />}
-                  {tab === "leaderboard" && <LeaderboardPage />}
-                  {tab === "maintenance" && <MaintenancePage isAdmin={user.is_admin} />}
-                  {tab === "statistics" && (
-                    <Suspense fallback={<div className="py-16 text-center text-muted">Loading…</div>}>
-                      <StatisticsPage />
-                    </Suspense>
-                  )}
-                </>
-              }
-            />
-          </Routes>
-        </main>
+        {/* key={location.pathname}: every route change remounts the pane, so
+            AnimatePresence cross-fades the old page out and the new one in —
+            tab switches AND routed pages (/games/:id) alike. Opacity only on
+            <main> itself: a transform here would become the containing block
+            for the game detail page's fixed full-screen backdrop (the trap
+            7ab8910 fixed), so the slide-up, when it comes, belongs on page
+            content, not on the shell. */}
+        <AnimatePresence mode="wait">
+          <motion.main
+            id="main"
+            tabIndex={-1}
+            key={location.pathname}
+            className="mt-6"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reducedMotion ? 0 : 0.18, ease: "easeOut" }}
+          >
+            <Routes location={location}>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/games" element={<GamesPage summary={summary} />} />
+              <Route path="/games/:id" element={<GameDetailPage />} />
+              <Route path="/achievements" element={<AchievementsPage />} />
+              <Route path="/activity" element={<ActivityPage />} />
+              <Route path="/accounts" element={<AccountsPage />} />
+              <Route
+                path="/statistics"
+                element={
+                  <Suspense fallback={<div className="py-16 text-center text-muted">Loading…</div>}>
+                    <StatisticsPage />
+                  </Suspense>
+                }
+              />
+              <Route path="/leaderboard" element={<LeaderboardPage />} />
+              <Route path="/leaderboard/games/:id" element={<GameComparePage />} />
+              <Route
+                path="/maintenance"
+                element={user.is_admin ? <MaintenancePage isAdmin={user.is_admin} /> : <Navigate to="/" replace />}
+              />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </motion.main>
+        </AnimatePresence>
       </div>
       <BackToTop />
     </div>
