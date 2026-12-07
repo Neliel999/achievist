@@ -5,6 +5,7 @@ import App from "./App";
 import { ToastProvider } from "./components/Toast";
 import { AuthGate } from "./lib/auth";
 import "./index.css";
+import "./theme.css";
 import { registerServiceWorker } from "./lib/registerSW";
 
 registerServiceWorker();

@@ -3,6 +3,7 @@ import type { Game, GameDeck } from "../types";
 import { fmtPlaytime, fmtDate, fmtHours } from "../lib/format";
 import { platformLabel } from "../lib/platforms";
 import { PlatformBadge } from "./PlatformBadge";
+import { ProgressBar, Tag } from "./ui";
 
 // Only sgdb_cover_url is genuine landscape art (SGDB's 460x215/920x430 grids,
 // close to this card's aspect ratio). igdb_cover_url is IGDB's t_cover_big_2x
@@ -42,15 +43,17 @@ export function GameCard({
   const played = fmtDate(game.last_played_at);
   const remaining = showRemaining ? fmtHours(game.hltb_remaining) : null;
   const tag =
-    pct >= 100 ? { label: "Mastered", cls: "bg-accent/20 text-accent" } :
-    pct >= 80 ? { label: "Finished", cls: "bg-good/15 text-good" } :
-    null;
+    pct >= 100
+      ? { label: "Mastered", cls: "bg-accent/20 text-accent ring-1 ring-inset ring-accent/30" }
+      : pct >= 80
+        ? { label: "Finished", cls: "bg-good/15 text-good ring-1 ring-inset ring-good/25" }
+        : null;
 
   return (
     <button
       onClick={onClick}
       aria-pressed={selected}
-      className={`group relative flex h-32 w-full overflow-hidden rounded-card border border-line bg-ink-850 text-left transition hover:border-ink-600${selected ? " ring-2 ring-accent" : ""}`}
+      className={`group hover-lift relative flex h-32 w-full overflow-hidden rounded-card border border-line bg-ink-850 text-left transition duration-200 hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-glow${selected ? " ring-2 ring-accent" : ""}`}
     >
       {selected && <CheckCircle2 size={20} className="absolute left-2 top-2 z-20 text-accent" />}
       {wide ? (
@@ -100,9 +103,9 @@ export function GameCard({
         <div className="flex items-start justify-between gap-2">
           <h3 className="truncate text-[15px] font-semibold text-slate-100 drop-shadow-sm">{game.name}</h3>
           {tag && (
-            <span className={`flex-shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${tag.cls}`}>
+            <Tag size="xs" className={`flex-shrink-0 ${tag.cls}`}>
               {tag.label}
-            </span>
+            </Tag>
           )}
         </div>
 
@@ -135,24 +138,15 @@ export function GameCard({
 
         {/* progress */}
         <div className="flex items-center gap-2">
-          <div
-            role="progressbar"
-            aria-label="Progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={pct}
-            className="h-1.5 max-w-56 flex-1 overflow-hidden rounded-full bg-ink-900/80"
+          <ProgressBar
+            pct={pct}
+            className="h-1.5 max-w-56 flex-1"
             title={
               deck?.progress
                 ? `${deck.progress.earned} of ${deck.progress.total} achievements unlocked across all platforms`
                 : undefined
             }
-          >
-            <div
-              className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
-              style={{ width: `${pct}%` }}
-            />
-          </div>
+          />
           <span className="w-9 text-right text-[11px] font-medium tabular-nums text-muted">{pct}%</span>
         </div>
 
