@@ -152,6 +152,8 @@ export function Dashboard<ID extends string, Ctx>({
     isDraggable: isCustomizing,
     isResizable: isCustomizing,
     draggableHandle: ".dashboard-drag-handle",
+    // bottom edge, right edge, corner — the affordances dashboard users expect
+    resizeHandles: ["s", "e", "se"] as Array<"s" | "e" | "se">,
     compactType: "vertical" as const,
   };
 

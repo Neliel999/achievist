@@ -155,6 +155,65 @@ describe("Dashboard grid", () => {
     expect(await screen.findByText(/Your dashboard is empty/)).toBeInTheDocument();
   });
 
+  it("offers s/e/se resize handles on each cell, only in customize mode", async () => {
+    render(<Harness />);
+    await screen.findByRole("heading", { name: "Alpha" });
+    const outside = screen.getByRole("heading", { name: "Alpha" }).closest(".dashboard-cell") as HTMLElement;
+    // not customizing: the engine hides the handles (react-resizable-hide)
+    expect(outside.querySelector(".react-resizable-handle-se")).not.toBeNull(); // element exists…
+    expect(outside.className).toContain("react-resizable-hide"); // …but is display:none
+
+    fireEvent.click(screen.getByRole("button", { name: "Customize" }));
+    const cell = screen.getByRole("heading", { name: "Alpha" }).closest(".dashboard-cell") as HTMLElement;
+    expect(cell.className).not.toContain("react-resizable-hide");
+    for (const axis of ["s", "e", "se"]) {
+      expect(cell.querySelector(`.react-resizable-handle-${axis}`)).not.toBeNull();
+    }
+  });
+
+  it("resizes a cell by dragging the corner handle and saves the new span", async () => {
+    const save = vi.fn(async (l: HomeLayout) => l as never);
+    render(<Harness save={save} />);
+    await screen.findByRole("heading", { name: "Alpha" });
+    fireEvent.click(screen.getByRole("button", { name: "Customize" }));
+
+    const cell = screen.getByRole("heading", { name: "Alpha" }).closest(".dashboard-cell") as HTMLElement;
+    expect(cell.dataset.h).toBe("3");
+    const handle = cell.querySelector(".react-resizable-handle-se") as HTMLElement;
+
+    // jsdom has no layout, but the engine computes spans from the pointer
+    // delta against the fixed 1200px grid: +400px y = +4 rows (88+16px each)
+    fireEvent.mouseDown(handle, { bubbles: true, cancelable: true, clientX: 1000, clientY: 100, button: 0 });
+    fireEvent.mouseMove(document, { bubbles: true, cancelable: true, clientX: 1000, clientY: 500 });
+    fireEvent.mouseUp(document, { bubbles: true, cancelable: true, clientX: 1000, clientY: 500, button: 0 });
+
+    expect(cell.dataset.h).toBe("7");
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const calls = save.mock.calls;
+    expect(calls[calls.length - 1][0].widgets?.alpha).toMatchObject({ x: 0, y: 0, w: 6, h: 7 });
+  });
+
+  it("narrows a full-width cell by dragging the right-edge handle", async () => {
+    const save = vi.fn(async (l: HomeLayout) => l as never);
+    render(<Harness save={save} />);
+    await screen.findByRole("heading", { name: "Alpha" });
+    fireEvent.click(screen.getByRole("button", { name: "Customize" }));
+
+    const cell = screen.getByRole("heading", { name: "Alpha" }).closest(".dashboard-cell") as HTMLElement;
+    expect(cell.dataset.w).toBe("6");
+    const handle = cell.querySelector(".react-resizable-handle-e") as HTMLElement;
+
+    // -400px x = -2 cols (202.67px per col at 1200px wide)
+    fireEvent.mouseDown(handle, { bubbles: true, cancelable: true, clientX: 1200, clientY: 100, button: 0 });
+    fireEvent.mouseMove(document, { bubbles: true, cancelable: true, clientX: 800, clientY: 100 });
+    fireEvent.mouseUp(document, { bubbles: true, cancelable: true, clientX: 800, clientY: 100, button: 0 });
+
+    expect(cell.dataset.w).toBe("4");
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const calls = save.mock.calls;
+    expect(calls[calls.length - 1][0].widgets?.alpha).toMatchObject({ w: 4, h: 3 });
+  });
+
   it("rolls back and complains when the save fails", async () => {
     const save = vi.fn(async () => {
       throw new Error("500");

@@ -37,7 +37,8 @@ export function WidgetPicker<ID extends string, Ctx>({
         </button>
       </div>
       <p className="mt-1 text-xs text-muted">
-        Tick what belongs on your dashboard. Drag a card, or use its arrows, to move it.
+        Tick what belongs on your dashboard. Drag a card's title to move it; drag its edges or corner to
+        resize.
       </p>
       <ul className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
         {widgets.map((w) => {
