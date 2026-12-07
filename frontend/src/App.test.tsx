@@ -1,0 +1,163 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+
+/**
+ * Routing tests for the app shell: tabs are real routes now, so navigation,
+ * deep links and guards are App's job. The pages themselves are stubbed —
+ * they have their own suites; here we only care which route renders.
+ */
+
+vi.mock("./api", () => ({
+  api: new Proxy(
+    {},
+    {
+      get: (_t, prop) => {
+        if (prop === "summary") return vi.fn().mockResolvedValue(null);
+        if (prop === "syncProgress") return vi.fn().mockResolvedValue({ running: false, platforms: {} });
+        if (prop === "familyActivity") return vi.fn().mockResolvedValue({ events: [] });
+        if (prop === "gameDetail")
+          return vi.fn().mockResolvedValue({
+            portrait_cover_url: null,
+            sgdb_cover_url: "https://img.example/art.jpg",
+            igdb_cover_url: null,
+            icon_url: null,
+          });
+        return vi.fn().mockResolvedValue([]);
+      },
+    },
+  ),
+  onProfileUpdated: vi.fn(() => () => {}),
+  onUnauthorized: vi.fn(() => () => {}),
+}));
+
+const authState = vi.hoisted(() => ({ isAdmin: true }));
+vi.mock("./lib/auth", () => ({
+  useAuth: () => ({ user: { username: "tester", is_admin: authState.isAdmin }, logout: vi.fn() }),
+}));
+
+// Hoisted and stable: useSyncPolling depends on the toast object, so a fresh
+// object per call would retrigger its effects in a render loop.
+const toastMock = vi.hoisted(() => ({
+  achievement: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+}));
+vi.mock("./lib/toast", () => ({
+  useToast: () => toastMock,
+}));
+
+vi.mock("./features/home/HomePage", () => ({ HomePage: () => <div>HomePage-stub</div> }));
+vi.mock("./features/games/GamesPage", () => ({ GamesPage: () => <div>GamesPage-stub</div> }));
+vi.mock("./features/achievements/AchievementsPage", () => ({ AchievementsPage: () => <div>AchievementsPage-stub</div> }));
+vi.mock("./features/activity/ActivityPage", () => ({ ActivityPage: () => <div>ActivityPage-stub</div> }));
+vi.mock("./features/accounts/AccountsPage", () => ({ AccountsPage: () => <div>AccountsPage-stub</div> }));
+vi.mock("./features/leaderboard/LeaderboardPage", () => ({ LeaderboardPage: () => <div>LeaderboardPage-stub</div> }));
+vi.mock("./features/maintenance/MaintenancePage", () => ({ MaintenancePage: () => <div>MaintenancePage-stub</div> }));
+vi.mock("./features/games/GameDetailPage", () => ({ GameDetailPage: () => <div>GameDetailPage-stub</div> }));
+vi.mock("./features/leaderboard/GameComparePage", () => ({ GameComparePage: () => <div>GameComparePage-stub</div> }));
+vi.mock("./features/statistics/StatisticsPage", () => ({ StatisticsPage: () => <div>StatisticsPage-stub</div> }));
+vi.mock("./features/preferences/PreferencesPage", () => ({ PreferencesPage: () => <div>PreferencesPage-stub</div> }));
+
+// jsdom never loads images; RouteBackdrop awaits decode(), so give it an
+// Image whose decode resolves immediately.
+class FakeImage {
+  naturalWidth = 800;
+  naturalHeight = 600;
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  set src(_v: string) {
+    queueMicrotask(() => this.onload?.());
+  }
+  decode() {
+    return Promise.resolve();
+  }
+}
+vi.stubGlobal("Image", FakeImage);
+
+const { default: App } = await import("./App");
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname + location.search}</output>;
+}
+
+function renderApp(initial: string) {
+  return render(
+    <MemoryRouter initialEntries={[initial]}>
+      <App />
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+}
+
+const navButton = (name: string) => within(screen.getByRole("navigation")).getByRole("button", { name });
+
+describe("App routing", () => {
+  it("navigates to a real route when a nav tab is clicked", async () => {
+    renderApp("/");
+    expect(screen.getByText("HomePage-stub")).toBeTruthy();
+    fireEvent.click(navButton("Games"));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/games"));
+    expect(await screen.findByText("GamesPage-stub")).toBeTruthy();
+  });
+
+  it("keeps the parent tab active on routed detail pages", () => {
+    renderApp("/games/42");
+    expect(screen.getByText("GameDetailPage-stub")).toBeTruthy();
+    expect(navButton("Games").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("redirects legacy ?tab= deep links to the real route, preserving extra params", async () => {
+    renderApp("/?tab=achievements&unlocked=false&sort=rarity");
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe("/achievements?unlocked=false&sort=rarity"),
+    );
+    expect(await screen.findByText("AchievementsPage-stub")).toBeTruthy();
+  });
+
+  it("redirects non-admins away from /maintenance", async () => {
+    authState.isAdmin = false;
+    renderApp("/maintenance");
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/"));
+    expect(await screen.findByText("HomePage-stub")).toBeTruthy();
+    authState.isAdmin = true;
+  });
+
+  it("ignores ?tab=maintenance for non-admins (stays on /)", async () => {
+    authState.isAdmin = false;
+    renderApp("/?tab=maintenance");
+    // no redirect to /maintenance; the tab param is simply ignored
+    expect(screen.getByTestId("location").textContent).toBe("/?tab=maintenance");
+    expect(screen.queryByText("MaintenancePage-stub")).toBeNull();
+    authState.isAdmin = true;
+  });
+
+  it("routes /preferences to the preferences page", async () => {
+    renderApp("/");
+    fireEvent.click(navButton("Preferences"));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/preferences"));
+    expect(await screen.findByText("PreferencesPage-stub")).toBeTruthy();
+  });
+
+  it("redirects unknown paths home", async () => {
+    renderApp("/no-such-page");
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/"));
+  });
+
+  it("shows the shell-level art backdrop and header scrim on game routes only", async () => {
+    renderApp("/games/42");
+    expect(await screen.findByTestId("route-backdrop")).toBeTruthy();
+    expect(screen.getByTestId("route-scrim")).toBeTruthy();
+    fireEvent.click(navButton("Home"));
+    await waitFor(() => expect(screen.queryByTestId("route-scrim")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("route-backdrop")).toBeNull(), { timeout: 3000 });
+  });
+
+  it("renders no backdrop on non-game routes", () => {
+    renderApp("/");
+    expect(screen.queryByTestId("route-backdrop")).toBeNull();
+    expect(screen.queryByTestId("route-scrim")).toBeNull();
+  });
+});
