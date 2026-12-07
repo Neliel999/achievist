@@ -30,6 +30,7 @@ async def client(tmp_path, monkeypatch):
     monkeypatch.setattr(imgproxy, "_inflight", 0)
     monkeypatch.setattr(imgproxy, "_inflight_bytes", 0)
     monkeypatch.setattr(imgproxy, "_cache_bytes", None)
+    monkeypatch.setattr(imgproxy, "_last_sync", 0.0)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
@@ -251,6 +252,21 @@ async def test_legacy_cache_sidecar_without_version_is_a_miss(client, monkeypatc
     mock_upstream(monkeypatch, lambda r: httpx.Response(500))
     resp = await client.get("/api/img", params={"url": ALLOWED})
     assert resp.status_code == 502  # legacy entry ignored, upstream failed
+
+
+async def test_malformed_sidecars_are_a_miss(client, monkeypatch, tmp_path):
+    # A sidecar whose root is not an object, or whose fetched_at is infinite
+    # (json accepts Infinity), must be a cache miss, never a 500 or a
+    # forever-fresh entry.
+    img_path, meta_path = imgproxy._cache_paths(str(tmp_path), ALLOWED)
+    with open(img_path, "wb") as f:
+        f.write(b"x")
+    for bad in ('[1, 2]', '{"v": 2, "content_type": "image/png", "fetched_at": Infinity}'):
+        with open(meta_path, "w", encoding="utf-8") as f:
+            f.write(bad)
+        mock_upstream(monkeypatch, lambda r: httpx.Response(500))
+        resp = await client.get("/api/img", params={"url": ALLOWED})
+        assert resp.status_code == 502
 
 
 async def test_cache_read_revalidates_content_type(client, monkeypatch, tmp_path):

@@ -19,8 +19,10 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import re
+import threading
 import time
 from urllib.parse import urljoin, urlsplit
 
@@ -82,10 +84,17 @@ _inflight_bytes = 0
 class Throttled(Exception):
     """Raised when no fetch slot frees up within _ADMIT_WAIT_SECONDS."""
 
-# Running total of cache-dir bytes, synced from disk once per process. Makes
-# the under-cap check O(1) per write; the O(n) directory scan runs only when
-# the cap is actually exceeded.
+# Running total of cache-dir bytes, synced from disk at most every
+# _RESYNC_INTERVAL_SECONDS. Makes the under-cap check O(1) per write; the
+# O(n) scan runs when the cap is exceeded or the resync is due. _cache_write
+# runs on thread-pool workers, so all mutation happens under _cache_lock.
 _cache_bytes: int | None = None
+_cache_lock = threading.Lock()
+_last_sync = 0.0
+_RESYNC_INTERVAL_SECONDS = 300
+# Only .tmp files older than this are collected as crash orphans; a fresher
+# one may belong to a write in flight on another worker.
+_TMP_GRACE_SECONDS = 3600
 
 
 def allow_request(ip: str) -> bool:
@@ -165,14 +174,17 @@ def _cache_read(cache_dir: str, url: str) -> tuple[bytes, str, float] | None:
     try:
         with open(meta_path, encoding="utf-8") as f:
             meta = json.load(f)
-        if meta.get("v") != _CACHE_VERSION:
+        if not isinstance(meta, dict) or meta.get("v") != _CACHE_VERSION:
+            return None
+        fetched_at = float(meta["fetched_at"])
+        if not math.isfinite(fetched_at):
             return None
         with open(img_path, "rb") as f:
             body = f.read()
         # Re-validate on read: the gate at write time does not cover entries
         # written by older builds (handled by the version check above) or a
         # hand-edited sidecar.
-        return body, _safe_content_type(str(meta["content_type"])), float(meta["fetched_at"])
+        return body, _safe_content_type(str(meta["content_type"])), fetched_at
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -216,35 +228,44 @@ def _evict_if_needed(cache_dir: str, added_bytes: int) -> None:
     """Keep the cache dir under IMG_PROXY_MAX_MB, deleting oldest first.
 
     `added_bytes` is the size of the write that just landed, so the common
-    under-cap case never scans the directory; the scan runs only when the cap
-    is exceeded, and also collects orphaned .tmp files from crashed writes.
+    under-cap case never scans the directory. The scan runs when the cap is
+    exceeded and at least every _RESYNC_INTERVAL_SECONDS even when under it
+    (so counter drift self-corrects), and collects old orphaned .tmp files
+    from crashed writes — but never a .tmp younger than _TMP_GRACE_SECONDS,
+    which may belong to a write in flight.
     """
-    global _cache_bytes
+    global _cache_bytes, _last_sync
     max_bytes = config.IMG_PROXY_MAX_MB * 1024 * 1024
-    if _cache_bytes is None:
-        _cache_bytes = sum(size for _, _, size in _scan_cache(cache_dir))
-    _cache_bytes += added_bytes
-    if _cache_bytes <= max_bytes:
-        return
-    files = _scan_cache(cache_dir)
-    by_path = {p: size for p, _, size in files}
-    total = sum(by_path.values())
-    for path, _, _size in files:
-        if total <= max_bytes:
-            break
-        sidecar = None
-        if path.endswith(".img"):
-            sidecar = path[:-4] + ".json"
-        elif path.endswith(".json"):
-            sidecar = path[:-5] + ".img"
-        for p in (path, sidecar):
-            if p is not None and p in by_path:
-                try:
-                    os.remove(p)
-                except OSError:
-                    pass
-                total -= by_path.pop(p)
-    _cache_bytes = total
+    with _cache_lock:
+        now = time.time()
+        if _cache_bytes is None or now - _last_sync > _RESYNC_INTERVAL_SECONDS:
+            _cache_bytes = sum(size for _, _, size in _scan_cache(cache_dir))
+            _last_sync = now
+        _cache_bytes += added_bytes
+        if _cache_bytes <= max_bytes:
+            return
+        files = _scan_cache(cache_dir)
+        by_path = {p: size for p, _, size in files}
+        total = sum(by_path.values())
+        for path, mtime, _size in files:
+            if total <= max_bytes:
+                break
+            if path.endswith(".tmp") and mtime > now - _TMP_GRACE_SECONDS:
+                continue  # possibly mid-write on another worker
+            sidecar = None
+            if path.endswith(".img"):
+                sidecar = path[:-4] + ".json"
+            elif path.endswith(".json"):
+                sidecar = path[:-5] + ".img"
+            for p in (path, sidecar):
+                if p is not None and p in by_path:
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        continue  # still on disk: keep it counted
+                    total -= by_path.pop(p)
+        _cache_bytes = total
+        _last_sync = now
 
 
 def _make_client(timeout: float) -> httpx.AsyncClient:
