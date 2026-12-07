@@ -92,13 +92,13 @@ function renderApp(initial: string) {
   );
 }
 
-const navButton = (name: string) => within(screen.getByRole("navigation")).getByRole("button", { name });
+const navLink = (name: string) => within(screen.getByRole("navigation")).getByRole("link", { name });
 
 describe("App routing", () => {
   it("navigates to a real route when a nav tab is clicked", async () => {
     renderApp("/");
     expect(screen.getByText("HomePage-stub")).toBeTruthy();
-    fireEvent.click(navButton("Games"));
+    fireEvent.click(navLink("Games"));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/games"));
     expect(await screen.findByText("GamesPage-stub")).toBeTruthy();
   });
@@ -106,7 +106,7 @@ describe("App routing", () => {
   it("keeps the parent tab active on routed detail pages", () => {
     renderApp("/games/42");
     expect(screen.getByText("GameDetailPage-stub")).toBeTruthy();
-    expect(navButton("Games").getAttribute("aria-current")).toBe("page");
+    expect(navLink("Games").getAttribute("aria-current")).toBe("page");
   });
 
   it("redirects legacy ?tab= deep links to the real route, preserving extra params", async () => {
@@ -136,7 +136,7 @@ describe("App routing", () => {
 
   it("routes /preferences to the preferences page", async () => {
     renderApp("/");
-    fireEvent.click(navButton("Preferences"));
+    fireEvent.click(navLink("Preferences"));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/preferences"));
     expect(await screen.findByText("PreferencesPage-stub")).toBeTruthy();
   });
@@ -150,7 +150,7 @@ describe("App routing", () => {
     renderApp("/games/42");
     expect(await screen.findByTestId("route-backdrop")).toBeTruthy();
     expect(screen.getByTestId("route-scrim")).toBeTruthy();
-    fireEvent.click(navButton("Home"));
+    fireEvent.click(navLink("Home"));
     await waitFor(() => expect(screen.queryByTestId("route-scrim")).toBeNull());
     await waitFor(() => expect(screen.queryByTestId("route-backdrop")).toBeNull(), { timeout: 3000 });
   });

@@ -21,8 +21,13 @@ export function useSyncPolling() {
   // Poll for newly-unlocked achievements (from any sync, manual or scheduled)
   // independent of whether a sync is actively running right now, so
   // background scheduled syncs still surface a toast while the tab is open.
+  // In-flight guard: the post-sync sweep and the 45s poll can overlap, and
+  // without this both would toast the same events before the cursor advances.
+  const unlocksInFlight = useRef(false);
   const checkUnlocks = useCallback(async () => {
     if (!useSettings.getState().unlockToasts) return;
+    if (unlocksInFlight.current) return;
+    unlocksInFlight.current = true;
     try {
       // First time this ships (no stored cursor yet): start from "now" so we
       // don't dump every historical unlock ever buffered as a toast flood.
@@ -45,6 +50,8 @@ export function useSyncPolling() {
       }
     } catch {
       /* ignore */
+    } finally {
+      unlocksInFlight.current = false;
     }
   }, [toast]);
 

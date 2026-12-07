@@ -141,3 +141,26 @@
     transform: none !important;
   }
 }
+
+/*
+ * The in-app Motion preference (Preferences tab) gates the CSS-only
+ * animations too: "reduced" kills the decorative ambient/hovers, "off" also
+ * kills spinners. Set as data-motion on the app root by App.tsx.
+ */
+:root[data-motion="reduced"] .ambient-default::before,
+:root[data-motion="reduced"] .ambient-layer,
+:root[data-motion="off"] .ambient-default::before,
+:root[data-motion="off"] .ambient-layer {
+  animation: none !important;
+}
+:root[data-motion="reduced"] .hover-lift,
+:root[data-motion="off"] .hover-lift {
+  transition: none !important;
+}
+:root[data-motion="reduced"] .hover-lift:hover,
+:root[data-motion="off"] .hover-lift:hover {
+  transform: none !important;
+}
+:root[data-motion="off"] .animate-spin {
+  animation: none !important;
+}
