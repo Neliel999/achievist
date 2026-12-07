@@ -29,8 +29,11 @@ canonical guide; the project skills carry the procedures — load `worktree-flow
 denylist = [
   "gdb", "pdb", "passwd", "nano", "vim", "vi", "emacs",
   "bash -i", "sh -i", "zsh -i", "fish -i", "dash -i", "screen", "tmux",
-  "git add", "git commit", "git merge", "git rebase", "git reset",
-  "git checkout", "git switch", "git cherry-pick", "git stash", "git restore",
-  "git rm", "git mv", "git tag", "git push",
+  # Local git writes in the worker's own worktree (add/commit/rebase/...) are
+  # allowed: the denylist is a substring match, so plumbing verbs (git stage,
+  # git -c ...) bypass it anyway — real enforcement is origin branch protection
+  # plus the remote/human-gated verbs below. "Never commit on main/dev/stable"
+  # remains a worktree-topology rule from AGENTS.md.
+  "git tag", "git push",
   "gh pr create", "gh pr edit", "gh pr merge", "gh pr close",
 ]
