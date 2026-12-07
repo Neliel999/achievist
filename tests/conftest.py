@@ -36,6 +36,7 @@ TEST_DATABASE_URL = os.getenv(
 _APP_TABLES = [
     "game_group_dismissed",
     "igdb_game_aliases",
+    "recaps",  # references users; truncated with everything else per test
     "sync_runs",
     "user_achievements",
     "achievements",
