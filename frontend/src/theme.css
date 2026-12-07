@@ -2,14 +2,18 @@
  * UI vibrancy layer (phase 1).
  *
  * Everything here is plain CSS on purpose: it is imported after index.css and
- * carries only raw keyframes/utilities plus the ambient backdrop, so it never
- * needs to be retuned alongside the Tailwind tokens in tailwind.config.js.
+ * carries only raw utilities plus the ambient backdrop, so it never needs to
+ * be retuned alongside the Tailwind tokens in the @theme block of index.css.
  * No assets, no dependencies — the "art" is gradients.
  */
 
 :root {
-  --ach-accent: #5b8cff;
-  --ach-violet: #8b5cf6;
+  /* Single source of truth for the accent is --color-accent in index.css
+     (@theme); these aliases just forward it, and the gradients derive their
+     alpha stops with relative color syntax so an accent preset (Preferences)
+     recolors the ambient backdrop and glow too. */
+  --ach-accent: var(--color-accent);
+  --ach-violet: var(--color-accent-violet);
   --ach-grid-line: rgba(124, 138, 165, 0.055);
 
   /*
@@ -21,12 +25,12 @@
   --ach-ambient:
     radial-gradient(
       70rem 42rem at 50% -14%,
-      rgba(91, 140, 255, 0.16),
+      rgb(from var(--ach-accent) r g b / 0.16),
       transparent 62%
     ),
     radial-gradient(
       48rem 30rem at 88% -6%,
-      rgba(139, 92, 246, 0.13),
+      rgb(from var(--ach-violet) r g b / 0.13),
       transparent 66%
     ),
     repeating-linear-gradient(
@@ -49,14 +53,37 @@
   --ach-ambient-soft:
     radial-gradient(
       70rem 42rem at 50% -16%,
-      rgba(91, 140, 255, 0.11),
+      rgb(from var(--ach-accent) r g b / 0.11),
       transparent 62%
     ),
     radial-gradient(
       48rem 30rem at 88% -8%,
-      rgba(139, 92, 246, 0.09),
+      rgb(from var(--ach-violet) r g b / 0.09),
       transparent 66%
     );
+}
+
+/* Accent-tinted drop glow for the wordmark icon (replaces an arbitrary
+   Tailwind drop-shadow that hardcoded the accent rgb). */
+.accent-glow {
+  filter: drop-shadow(0 0 10px rgb(from var(--color-accent) r g b / 0.45));
+}
+
+/*
+ * Self-contained hover lift: the class alone carries the transform and
+ * transition, so call sites can't silently drop the translate (the old
+ * pattern paired this marker with a Tailwind hover:-translate-y-0.5).
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .hover-lift {
+    transition:
+      transform 200ms ease-out,
+      border-color 200ms ease-out,
+      box-shadow 200ms ease-out;
+  }
+  .hover-lift:hover {
+    transform: translateY(-2px);
+  }
 }
 
 /*
@@ -99,15 +126,15 @@
 }
 
 /*
- * Reduced motion: kill the new animations outright. The hover lifts are
- * decoration too, so they are pinned back into place instead of half-moving
- * (the class is applied next to the Tailwind hover:-translate-y utilities).
+ * Reduced motion: kill the ambient animations outright. Page/backdrop motion
+ * is already gated per call site via useReducedMotion + lib/motion.ts. The
+ * hover lifts are decoration too, so they are pinned back into place instead
+ * of half-moving (the class is applied next to the Tailwind
+ * hover:-translate-y utilities).
  */
 @media (prefers-reduced-motion: reduce) {
   .ambient-default::before,
-  .ambient-layer,
-  .animate-fade-up,
-  .animate-fade {
+  .ambient-layer {
     animation: none !important;
   }
   .hover-lift:hover {
