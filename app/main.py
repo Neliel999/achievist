@@ -3213,11 +3213,12 @@ async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
     see covers/icons. Non-allowlisted hosts are rejected with 400, and the
     per-IP budget in imgproxy.allow_request keeps the public endpoint from
     being used to hammer upstream hosts."""
-    if not imgproxy.allow_request(request.client.host if request.client else "unknown"):
+    retry_after = imgproxy.allow_request(request.client.host if request.client else "unknown")
+    if retry_after:
         raise HTTPException(
             status_code=429,
             detail="rate limited",
-            headers={"Retry-After": str(config.IMG_PROXY_RATE_WINDOW_SECONDS)},
+            headers={"Retry-After": str(retry_after), "Cache-Control": "no-store"},
         )
     if not imgproxy.host_allowed(url):
         raise HTTPException(status_code=400, detail="host not allowed")

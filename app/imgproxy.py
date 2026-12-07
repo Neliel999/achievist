@@ -97,8 +97,9 @@ _RESYNC_INTERVAL_SECONDS = 300
 _TMP_GRACE_SECONDS = 3600
 
 
-def allow_request(ip: str) -> bool:
-    """True if `ip` is within the /api/img request budget, else False (429)."""
+def allow_request(ip: str) -> int:
+    """0 if `ip` is within the /api/img request budget, else how many seconds
+    until the oldest entry expires (for the 429's Retry-After)."""
     limit = config.IMG_PROXY_RATE_LIMIT
     window = config.IMG_PROXY_RATE_WINDOW_SECONDS
     now = time.monotonic()
@@ -106,12 +107,12 @@ def allow_request(ip: str) -> bool:
     while bucket and now - bucket[0] > window:
         bucket.pop(0)
     if len(bucket) >= limit:
-        return False
+        return max(1, int(bucket[0] + window - now) + 1)
     bucket.append(now)
     if len(_ip_buckets) > _MAX_TRACKED_IPS:
         oldest = min(_ip_buckets, key=lambda k: _ip_buckets[k][-1] if _ip_buckets[k] else 0.0)
         _ip_buckets.pop(oldest, None)
-    return True
+    return 0
 
 
 def host_allowed(url: str) -> bool:

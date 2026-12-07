@@ -388,6 +388,8 @@ async def test_rate_limit_429(client, monkeypatch):
     third = await client.get("/api/img", params={"url": ALLOWED})
     assert (first.status_code, second.status_code) == (200, 200)
     assert third.status_code == 429
+    assert 0 < int(third.headers["retry-after"]) <= 60
+    assert third.headers["cache-control"] == "no-store"
 
 
 def test_parse_extra_hosts_rejects_suffixes_and_garbage():
