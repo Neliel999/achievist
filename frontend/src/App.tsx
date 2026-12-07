@@ -53,9 +53,15 @@ export default function App() {
   // After a client-side navigation: move focus into the new page (keyboard and
   // screen-reader users would otherwise stay on the nav control they clicked)
   // and scroll to top — except on back/forward, where the scroll position is
-  // the point.
+  // the point. The initial mount is skipped: on first load focus must stay on
+  // <body> so the first Tab reaches the skip link.
+  const isFirstNav = useRef(true);
   useEffect(() => {
-    mainRef.current?.focus({ preventScroll: true });
+    if (isFirstNav.current) {
+      isFirstNav.current = false;
+    } else {
+      mainRef.current?.focus({ preventScroll: true });
+    }
     if (navType !== "POP") window.scrollTo(0, 0);
   }, [location.pathname, navType]);
 
