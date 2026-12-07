@@ -25,6 +25,10 @@ ALLOWED = "https://cdn2.steamgriddb.com/grid/example.png"
 async def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "IMG_PROXY_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(config, "IMG_PROXY_EXTRA_HOSTS", [])
+    # Reset module-level limiter/fetch state so tests are order-independent.
+    monkeypatch.setattr(imgproxy, "_ip_buckets", {})
+    monkeypatch.setattr(imgproxy, "_inflight", 0)
+    monkeypatch.setattr(imgproxy, "_inflight_bytes", 0)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
@@ -228,11 +232,28 @@ async def test_redirect_loop_exhaustion_502(client, monkeypatch):
     assert len(calls) == imgproxy._MAX_REDIRECTS + 1
 
 
-async def test_oversize_upstream_response_502(client, monkeypatch):
+async def test_oversize_upstream_response_502(client, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "IMG_PROXY_MAX_IMAGE_MB", 0)  # cap of 0 bytes: any body is too big
     mock_upstream(monkeypatch, ok_image)
     resp = await client.get("/api/img", params={"url": ALLOWED})
     assert resp.status_code == 502
+    assert list(tmp_path.glob("*.img")) == []  # the rejected body was not cached
+
+
+async def test_size_cap_boundary_exact_accepted_over_rejected(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "IMG_PROXY_MAX_IMAGE_MB", 1)  # 1 MiB cap
+    exact = b"x" * (1024 * 1024)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = exact + b"x" if request.url.path.endswith("over.png") else exact
+        return httpx.Response(200, content=body, headers={"Content-Type": "image/png"})
+
+    mock_upstream(monkeypatch, handler)
+    ok = await client.get("/api/img", params={"url": "https://cdn2.steamgriddb.com/exact.png"})
+    over = await client.get("/api/img", params={"url": "https://cdn2.steamgriddb.com/over.png"})
+    assert ok.status_code == 200 and len(ok.content) == 1024 * 1024
+    assert over.status_code == 502
+    assert len(list(tmp_path.glob("*.img"))) == 1  # only the in-cap body was cached
 
 
 async def test_rate_limit_429(client, monkeypatch):

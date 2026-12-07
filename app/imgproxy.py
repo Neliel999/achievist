@@ -60,6 +60,14 @@ _REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 _ip_buckets: dict[str, list[float]] = {}
 _MAX_TRACKED_IPS = 10_000
 
+# Global caps on concurrent upstream fetches, so one client cannot hold
+# hundreds of large responses in memory at once. Plain counters are safe:
+# the check-and-increment has no await between it, so it is atomic on the
+# event loop (and these tests' loops).
+_MAX_INFLIGHT = 8
+_inflight = 0
+_inflight_bytes = 0
+
 # Eviction scans the whole cache directory, so even though it is called after
 # every write it actually runs at most this often; the size cap is amortized,
 # not skipped.
@@ -200,6 +208,14 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
     def stale() -> tuple[bytes, str] | None:
         return (cached[0], cached[1]) if cached is not None else None
 
+    global _inflight, _inflight_bytes
+    max_image = config.IMG_PROXY_MAX_IMAGE_MB * 1024 * 1024
+    max_inflight = config.IMG_PROXY_MAX_INFLIGHT_MB * 1024 * 1024
+    if _inflight >= _MAX_INFLIGHT or _inflight_bytes + max_image > max_inflight:
+        log.warning("imgproxy: too many in-flight fetches, refusing %.200r", url)
+        return stale()
+    _inflight += 1
+    _inflight_bytes += max_image
     try:
         async with _make_client(config.IMG_PROXY_TIMEOUT_SECONDS) as client:
             current = url
@@ -211,25 +227,22 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
                             return stale()
                         current = urljoin(current, location)
                         if not host_allowed(current):
-                            log.warning("imgproxy: redirect to non-allowlisted host: %s", current)
+                            log.warning("imgproxy: redirect to non-allowlisted host: %.200r", current)
                             return stale()
                         continue
                     if resp.status_code != 200:
-                        log.warning("imgproxy: upstream %s for %s", resp.status_code, url)
+                        log.warning("imgproxy: upstream %s for %.200r", resp.status_code, url)
                         return stale()
                     # Stream with a size cap: resp.content would buffer an
                     # arbitrarily large body into memory before the cache
                     # size cap ever gets a chance to run.
-                    max_bytes = config.IMG_PROXY_MAX_IMAGE_MB * 1024 * 1024
-                    chunks: list[bytes] = []
-                    size = 0
+                    buf = bytearray()
                     async for chunk in resp.aiter_bytes():
-                        size += len(chunk)
-                        if size > max_bytes:
-                            log.warning("imgproxy: response over %d bytes for %s", max_bytes, url)
+                        buf.extend(chunk)
+                        if len(buf) > max_image:
+                            log.warning("imgproxy: response over %d bytes for %.200r", max_image, url)
                             return stale()
-                        chunks.append(chunk)
-                    body = b"".join(chunks)
+                    body = bytes(buf)
                     media = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
                     if not media.startswith("image/"):
                         # The allowlist includes whole websites (e.g.
@@ -240,8 +253,11 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
                     content_type = media or "application/octet-stream"
                     await asyncio.to_thread(_cache_write, cache_dir, url, body, content_type)
                     return body, content_type
-            log.warning("imgproxy: too many redirects for %s", url)
+            log.warning("imgproxy: too many redirects for %.200r", url)
             return stale()
     except httpx.HTTPError as e:
-        log.warning("imgproxy: fetch failed for %s: %s", url, e)
+        log.warning("imgproxy: fetch failed for %.200r: %s", url, e)
         return stale()
+    finally:
+        _inflight -= 1
+        _inflight_bytes -= max_image
