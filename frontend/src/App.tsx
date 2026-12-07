@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { LogOut, RefreshCw, Trophy } from "lucide-react";
 import { useAuth } from "./lib/auth";
 import { useToast } from "./lib/toast";
+import { PAGE_ENTER, pageTransition } from "./lib/motion";
 import { useAppStore } from "./store/appStore";
 import { useSyncPolling } from "./hooks/useSyncPolling";
 import { AppBackground } from "./components/AppBackground";
@@ -170,10 +171,8 @@ export default function App() {
             tabIndex={-1}
             key={location.pathname}
             className="mt-6"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: reducedMotion ? 0 : 0.18, ease: "easeOut" }}
+            {...PAGE_ENTER}
+            transition={pageTransition(reducedMotion)}
           >
             <Routes location={location}>
               <Route path="/" element={<HomePage />} />

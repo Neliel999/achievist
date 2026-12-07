@@ -3,6 +3,7 @@ import { matchPath, useLocation } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { api } from "../api";
 import { backgroundSizeFor, bannerArt } from "../lib/art";
+import { FADE, backdropTransition } from "../lib/motion";
 
 interface BackdropArt {
   id: string;
@@ -72,10 +73,8 @@ export function RouteBackdrop() {
           data-testid="route-backdrop"
           aria-hidden
           className="fixed inset-0 -z-10 overflow-hidden"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: reducedMotion ? 0 : 0.3, ease: "easeOut" }}
+          {...FADE}
+          transition={backdropTransition(reducedMotion)}
         >
           {current.fit === "cover" ? (
             // landscape art: single sharp cover layer

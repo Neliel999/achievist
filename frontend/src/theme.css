@@ -99,15 +99,15 @@
 }
 
 /*
- * Reduced motion: kill the new animations outright. The hover lifts are
- * decoration too, so they are pinned back into place instead of half-moving
- * (the class is applied next to the Tailwind hover:-translate-y utilities).
+ * Reduced motion: kill the ambient animations outright. Page/backdrop motion
+ * is already gated per call site via useReducedMotion + lib/motion.ts. The
+ * hover lifts are decoration too, so they are pinned back into place instead
+ * of half-moving (the class is applied next to the Tailwind
+ * hover:-translate-y utilities).
  */
 @media (prefers-reduced-motion: reduce) {
   .ambient-default::before,
-  .ambient-layer,
-  .animate-fade-up,
-  .animate-fade {
+  .ambient-layer {
     animation: none !important;
   }
   .hover-lift:hover {
