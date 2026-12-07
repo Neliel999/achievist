@@ -3230,9 +3230,10 @@ async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
         headers={
             "Content-Type": content_type,
             "Cache-Control": "public, max-age=31536000, immutable",
-            # imgproxy downgrades non-image content types to
-            # application/octet-stream; these headers are the second line of
-            # defense so this origin can never render upstream markup.
+            # imgproxy downgrades non-image content types (incl. SVG) to
+            # application/octet-stream. nosniff stops MIME sniffing, but the
+            # header that actually prevents markup from rendering/executing
+            # on direct navigation is the sandboxed CSP — keep both.
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
         },
