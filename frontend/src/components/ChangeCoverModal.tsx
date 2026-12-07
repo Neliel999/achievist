@@ -40,7 +40,7 @@ export function ChangeCoverModal({
   const [applying, setApplying] = useState<string | null>(null);
   const [customUrl, setCustomUrl] = useState("");
   const toast = useToast();
-  const debounceRef = useRef<number>();
+  const debounceRef = useRef<number | undefined>(undefined);
   const { titleId, dialogProps } = useModal(onClose);
 
   function runSearch(q: string) {
