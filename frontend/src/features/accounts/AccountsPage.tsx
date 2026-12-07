@@ -7,6 +7,7 @@ import { fmtRelative } from "../../lib/format";
 import { ConnectModal } from "./ConnectModal";
 import { AccountCardSkeleton } from "../../components/Skeleton";
 import { useToast } from "../../lib/toast";
+import { Surface } from "../../components/ui";
 
 export function AccountsPage() {
   const [schemas, setSchemas] = useState<PlatformSchema[]>([]);
@@ -62,7 +63,7 @@ export function AccountsPage() {
           : schemas.map((schema) => {
           const acct = byPlatform.get(schema.key);
           return (
-            <div key={schema.key} className="rounded-card border border-line bg-ink-850 p-4">
+            <Surface  key={schema.key} className="p-4">
               <div className="flex items-center justify-between">
                 <div className="font-semibold text-slate-100">{platformLabel(schema.key)}</div>
                 {acct ? (
@@ -128,7 +129,7 @@ export function AccountsPage() {
                   <Plus size={15} /> Connect
                 </button>
               )}
-            </div>
+            </Surface>
           );
         })}
       </div>

@@ -7,6 +7,7 @@ import { platformLabel } from "../../lib/platforms";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
 import { gameDirectUrl, guideSearchUrl } from "../../lib/guideLink";
 import { fmtDate } from "../../lib/format";
+import { Surface } from "../../components/ui";
 
 export function GameComparePage() {
   const { id } = useParams<{ id: string }>();
@@ -38,7 +39,7 @@ export function GameComparePage() {
         <ArrowLeft size={15} /> Back to Leaderboard
       </button>
 
-      <div className="rounded-card border border-line bg-ink-850">
+      <Surface className="">
         <div className="border-b border-line p-4">
           <h2 className="truncate text-base font-semibold text-slate-100">
             {data ? data.game.name : "Loading…"}
@@ -122,7 +123,7 @@ export function GameComparePage() {
             </div>
           )}
         </div>
-      </div>
+      </Surface>
     </div>
   );
 }

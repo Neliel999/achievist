@@ -135,13 +135,15 @@ export default function App() {
             accountErrors={accountErrors}
             isAdmin={user.is_admin}
           />
-          {/* shrink-0/nowrap: the tab bar is wide enough — and grew by a tab
-              when Home landed — that on a mid-width viewport flex would
-              otherwise squeeze this button until "Sync all" wrapped. */}
+          {/* shrink-0/nowrap/min-w: the tab bar is wide enough — and grew by a
+              tab when Home landed — that on a mid-width viewport flex would
+              otherwise squeeze this button until "Sync all" wrapped; the
+              min-width keeps "Sync all" and "Syncing…" the same size so the
+              nav row doesn't reflow while a sync runs. */}
           <button
             onClick={syncAll}
             disabled={running}
-            className={`${primaryButtonClass} w-full shrink-0 whitespace-nowrap sm:w-auto`}
+            className={`${primaryButtonClass} w-full min-w-28 shrink-0 whitespace-nowrap sm:w-auto`}
           >
             <RefreshCw size={15} className={running ? "animate-spin" : ""} />
             {running ? "Syncing…" : "Sync all"}

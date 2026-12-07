@@ -8,7 +8,7 @@ import { fmtDate, fmtRelative } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
 import { milestoneTier } from "../../lib/milestoneTier";
 import { FADE_UP, pageTransition } from "../../lib/motion";
-import { SectionHeading } from "../../components/ui";
+import { SectionHeading, Surface } from "../../components/ui";
 import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../../types";
 
 /**
@@ -250,14 +250,14 @@ export function HomePage() {
       )}
 
       {nothingTracked && (
-        <div className="rounded-card border border-line bg-ink-850 p-4 text-sm text-muted">
+        <Surface className="p-4 text-sm text-muted">
           Nothing synced yet — hit <span className="font-medium text-slate-200">Sync all</span> to pull in your
           library, and this page will fill up with what to play next.
-        </div>
+        </Surface>
       )}
 
       {quickWins.length > 0 && (
-        <div className="rounded-card border border-line bg-ink-850 p-4">
+        <Surface className="p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Zap size={15} className="text-faint" /> Quick wins
             <span className="font-normal text-faint">— closest to done</span>
@@ -290,11 +290,11 @@ export function HomePage() {
               </button>
             ))}
           </div>
-        </div>
+        </Surface>
       )}
 
       {chaseList.length > 0 && (
-        <div className="rounded-card border border-line bg-ink-850 p-4">
+        <Surface className="p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
               <Target size={15} className="text-faint" /> Chase list
@@ -331,7 +331,7 @@ export function HomePage() {
               </button>
             ))}
           </div>
-        </div>
+        </Surface>
       )}
     </div>
   );

@@ -11,6 +11,7 @@ import { gameDirectUrl, guideSearchUrl } from "../../lib/guideLink";
 import { ChangeCoverModal } from "./ChangeCoverModal";
 import { useAuth } from "../../lib/auth";
 import { bannerArt } from "../../lib/art";
+import { Surface } from "../../components/ui";
 
 type StatusFilter = "all" | "unlocked" | "locked";
 type SortKey = "default" | "name" | "rarity" | "points" | "unlocked_at";
@@ -176,7 +177,7 @@ export function GameDetailPage() {
         <ArrowLeft size={15} /> Back
       </button>
 
-      <div className="overflow-hidden rounded-card border border-line/50 bg-ink-850/45 shadow-2xl backdrop-blur-md">
+      <Surface variant="glass" className="overflow-hidden shadow-2xl">
         {/* header banner */}
         <div className="relative">
           <div className="relative flex flex-col gap-4 p-4 sm:flex-row sm:p-5">
@@ -421,7 +422,7 @@ export function GameDetailPage() {
             )}
           </div>
         </div>
-      </div>
+      </Surface>
 
       {changingCover && game && (
         <ChangeCoverModal

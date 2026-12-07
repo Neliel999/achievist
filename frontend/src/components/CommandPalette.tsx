@@ -5,6 +5,7 @@ import { api } from "../api";
 import { platformLabel } from "../lib/platforms";
 import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
 import type { AchievementSearchResult, Game } from "../types";
+import { Surface } from "./ui";
 
 /**
  * One search box over both games and achievements.
@@ -188,12 +189,10 @@ export function CommandPalette() {
           className="fixed inset-0 z-[70] flex items-start justify-center bg-black/70 p-4 pt-[10vh]"
           onClick={() => setOpen(false)}
         >
-          <div
+          <Surface 
             role="dialog"
             aria-modal="true"
-            aria-label="Search games and achievements"
-            className="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-card border border-line bg-ink-850 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            aria-label="Search games and achievements" className="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-2 border-b border-line px-3">
               <Search size={16} className="shrink-0 text-faint" />
@@ -279,7 +278,7 @@ export function CommandPalette() {
                 <Kbd>Esc</Kbd> to close
               </span>
             </div>
-          </div>
+          </Surface>
         </div>
       )}
     </>

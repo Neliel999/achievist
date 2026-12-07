@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
 /**
  * Shared visual primitives.
@@ -30,12 +30,13 @@ export function Surface({
   className = "",
   variant = "solid",
   hover = false,
+  ...rest
 }: {
   children: ReactNode;
   className?: string;
   variant?: "solid" | "glass";
   hover?: boolean;
-}) {
+} & HTMLAttributes<HTMLDivElement>) {
   const skin =
     variant === "glass"
       ? "border-line/50 bg-ink-850/45 backdrop-blur-md"
@@ -47,6 +48,7 @@ export function Surface({
           ? "hover-lift transition duration-200 hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-glow"
           : ""
       } ${className}`}
+      {...rest}
     >
       {children}
     </div>

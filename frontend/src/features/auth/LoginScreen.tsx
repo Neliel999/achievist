@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Trophy } from "lucide-react";
 import { api } from "../../api";
+import { Surface } from "../../components/ui";
 
 export function LoginScreen({
   needsSetup,
@@ -34,7 +35,7 @@ export function LoginScreen({
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
-      <div className="w-full max-w-sm rounded-card border border-line bg-ink-850 p-6 shadow-2xl">
+      <Surface className="w-full max-w-sm p-6 shadow-2xl">
         <div className="mb-6 flex items-center justify-center gap-2">
           <Trophy size={22} className="text-accent" />
           <span className="text-xl font-bold tracking-tight text-slate-100">Achievist</span>
@@ -86,7 +87,7 @@ export function LoginScreen({
             {busy ? "…" : needsSetup ? "Create account" : "Log in"}
           </button>
         </form>
-      </div>
+      </Surface>
     </div>
   );
 }

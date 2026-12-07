@@ -7,6 +7,7 @@ import type {
 } from "../../types";
 import { fmtNum, fmtRelative } from "../../lib/format";
 import { platformLabel } from "../../lib/platforms";
+import { Surface } from "../../components/ui";
 
 const FAMILY_ACTIVITY_POLL_MS = 45_000;
 
@@ -92,7 +93,7 @@ function Row({ entry, rank, highlight }: { entry: LeaderboardEntry; rank: number
     games_played: fmtNum(entry.games_played),
   };
   return (
-    <div className="flex items-center gap-3 rounded-card border border-line bg-ink-850 p-3.5 sm:p-4">
+    <Surface className="flex items-center gap-3 p-3.5 sm:p-4">
       <RankBadge rank={rank} />
       <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink-700 text-muted">
         {entry.avatar_url ? (
@@ -130,7 +131,7 @@ function Row({ entry, rank, highlight }: { entry: LeaderboardEntry; rank: number
               : SORT_LABEL[highlight]}
         </div>
       </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -273,7 +274,7 @@ export function LeaderboardPage() {
   return (
     <div>
       {activityLoaded && (
-        <div className="mb-8 rounded-card border border-line bg-ink-850 p-4">
+        <Surface className="mb-8 p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Activity size={15} className="text-faint" /> Family Activity
           </div>
@@ -288,7 +289,7 @@ export function LeaderboardPage() {
               ))}
             </div>
           )}
-        </div>
+        </Surface>
       )}
 
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -334,9 +335,9 @@ export function LeaderboardPage() {
 
       {data && (
         sortedEntries.length === 0 ? (
-          <div className="rounded-card border border-line bg-ink-850 p-6 text-center text-sm text-muted">
+          <Surface className="p-6 text-center text-sm text-muted">
             No data yet — connect and sync a platform to get on the board.
-          </div>
+          </Surface>
         ) : (
           <div className="space-y-2.5">
             {sortedEntries.map((e, i) => (
@@ -381,11 +382,11 @@ export function LeaderboardPage() {
       {!gamesData ? (
         <div className="py-8 text-center text-muted">Loading…</div>
       ) : filteredSharedGames.length === 0 ? (
-        <div className="rounded-card border border-line bg-ink-850 p-6 text-center text-sm text-muted">
+        <Surface className="p-6 text-center text-sm text-muted">
           {gamesData.games.length === 0
             ? "No shared games yet — once two of you own the same game, it'll show up here."
             : "No shared games match your search/filter."}
-        </div>
+        </Surface>
       ) : (
         <div className="grid gap-2.5 sm:grid-cols-2">
           {filteredSharedGames.map((g) => (

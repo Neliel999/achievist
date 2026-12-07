@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useModal } from "../lib/useModal";
 import type { Profile } from "../types";
 import { useToast } from "../lib/toast";
+import { Surface } from "./ui";
 
 export function ProfileEditModal({
   profile,
@@ -49,10 +50,8 @@ export function ProfileEditModal({
         onClose();
       }}
     >
-      <div
-        {...dialogProps}
-        className="flex max-h-[90vh] w-full max-w-sm flex-col overflow-y-auto rounded-card border border-line bg-ink-850 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+      <Surface 
+        {...dialogProps} className="flex max-h-[90vh] w-full max-w-sm flex-col overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line p-4">
           <h2 id={titleId} className="text-base font-semibold text-slate-100">Edit Profile</h2>
@@ -159,7 +158,7 @@ export function ProfileEditModal({
             </p>
           </div>
         </div>
-      </div>
+      </Surface>
     </div>
   );
 }

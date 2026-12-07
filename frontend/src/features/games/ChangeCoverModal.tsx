@@ -4,6 +4,7 @@ import { api } from "../../api";
 import type { SgdbSearchResult } from "../../types";
 import { useToast } from "../../lib/toast";
 import { useModal } from "../../lib/useModal";
+import { Surface } from "../../components/ui";
 
 export type ArtField = "cover" | "portrait" | "icon";
 
@@ -128,10 +129,8 @@ export function ChangeCoverModal({
         onClose();
       }}
     >
-      <div
-        {...dialogProps}
-        className="my-8 w-full max-w-2xl rounded-card border border-line bg-ink-850 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+      <Surface 
+        {...dialogProps} className="my-8 w-full max-w-2xl shadow-2xl" onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line p-4">
           <h2 id={titleId} className="text-base font-semibold text-slate-100">Change Art</h2>
@@ -253,7 +252,7 @@ export function ChangeCoverModal({
             )}
           </div>
         </div>
-      </div>
+      </Surface>
     </div>
   );
 }

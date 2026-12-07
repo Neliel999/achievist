@@ -17,6 +17,7 @@ import {
 import { platformLabel } from "../../lib/platforms";
 import { fmtDate } from "../../lib/format";
 import { RARITY_TIER_HEX } from "../../lib/rarity";
+import { Surface } from "../../components/ui";
 
 interface ProgressionPoint {
   month: string;
@@ -64,21 +65,21 @@ const PLATFORM_BAR_COLORS = ["#5b8cff", "#3ecf8e", "#f0b429", "#e879f9", "#38bdf
 
 function Tile({ icon, label, value }: { icon: React.ReactNode; label: string; value: string | number }) {
   return (
-    <div className="rounded-card border border-line bg-ink-850 p-4">
+    <Surface className="p-4">
       <div className="flex items-center gap-2 text-faint">{icon}</div>
       <div className="mt-2 text-2xl font-bold tabular-nums text-slate-100">{value}</div>
       <div className="mt-0.5 text-xs uppercase tracking-wide text-faint">{label}</div>
-    </div>
+    </Surface>
   );
 }
 
 function Record({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="rounded-card border border-line bg-ink-850 p-4">
+    <Surface className="p-4">
       <div className="text-xs uppercase tracking-wide text-faint">{label}</div>
       <div className="mt-1 text-lg font-semibold text-slate-100">{value}</div>
       {sub && <div className="mt-0.5 text-xs text-muted">{sub}</div>}
-    </div>
+    </Surface>
   );
 }
 
@@ -147,7 +148,7 @@ export function StatisticsPage() {
 
       {/* on this day */}
       {stats.on_this_day.length > 0 && (
-        <div className="rounded-card border border-line bg-ink-850 p-4">
+        <Surface className="p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Sparkles size={15} className="text-faint" /> On this day
           </div>
@@ -171,11 +172,11 @@ export function StatisticsPage() {
               </div>
             ))}
           </div>
-        </div>
+        </Surface>
       )}
 
       {/* progression */}
-      <div className="rounded-card border border-line bg-ink-850 p-4">
+      <Surface className="p-4">
         <div className="mb-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
             <CalendarDays size={15} className="text-faint" /> Achievements over time
@@ -206,10 +207,10 @@ export function StatisticsPage() {
             <Area type="monotone" dataKey="value" stroke="#5b8cff" fill="url(#grad)" strokeWidth={2} />
           </AreaChart>
         </ResponsiveContainer>
-      </div>
+      </Surface>
 
       {/* points progression */}
-      <div className="rounded-card border border-line bg-ink-850 p-4">
+      <Surface className="p-4">
         <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-200">
           <Trophy size={15} className="text-faint" /> Points {year === "all" ? "over time" : `earned in ${year}`}
         </div>
@@ -228,11 +229,11 @@ export function StatisticsPage() {
             <Area type="monotone" dataKey="value" stroke="#f0b429" fill="url(#gradPts)" strokeWidth={2} />
           </AreaChart>
         </ResponsiveContainer>
-      </div>
+      </Surface>
 
       {/* rarity + completion distribution */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <div className="rounded-card border border-line bg-ink-850 p-4">
+        <Surface className="p-4">
           <div className="mb-4 text-sm font-semibold text-slate-200">Unlocked by rarity</div>
           {totalRarity === 0 ? (
             <div className="py-8 text-center text-sm text-muted">No rarity data yet.</div>
@@ -256,9 +257,9 @@ export function StatisticsPage() {
               ))}
             </div>
           )}
-        </div>
+        </Surface>
 
-        <div className="rounded-card border border-line bg-ink-850 p-4">
+        <Surface className="p-4">
           <div className="mb-4 text-sm font-semibold text-slate-200">Games by completion</div>
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={stats.completion_dist}>
@@ -269,11 +270,11 @@ export function StatisticsPage() {
               <Bar dataKey="cnt" fill="#5b8cff" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
-        </div>
+        </Surface>
       </div>
 
       {/* platform comparison */}
-      <div className="rounded-card border border-line bg-ink-850 p-4">
+      <Surface className="p-4">
         <div className="mb-4 text-sm font-semibold text-slate-200">Achievements by platform</div>
         <ResponsiveContainer width="100%" height={240}>
           <BarChart data={platforms}>
@@ -288,7 +289,7 @@ export function StatisticsPage() {
             </Bar>
           </BarChart>
         </ResponsiveContainer>
-      </div>
+      </Surface>
     </div>
   );
 }

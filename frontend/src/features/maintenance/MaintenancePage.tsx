@@ -4,6 +4,7 @@ import { api } from "../../api";
 import type { BackupInfo, User } from "../../types";
 import { fmtBytes, fmtRelative } from "../../lib/format";
 import { useToast } from "../../lib/toast";
+import { Surface } from "../../components/ui";
 
 /**
  * Every section here acts on the whole install, not on one person: the cover
@@ -94,7 +95,7 @@ function FamilySection() {
         aren't shared with anyone else.
       </p>
 
-      <div className="rounded-card border border-line bg-ink-850 p-4">
+      <Surface className="p-4">
         <div className="mb-4 space-y-2">
           {users === null ? (
             <div className="text-sm text-faint">Loading…</div>
@@ -150,7 +151,7 @@ function FamilySection() {
             {creating ? "Creating…" : "Add family member"}
           </button>
         </form>
-      </div>
+      </Surface>
     </div>
   );
 }
@@ -178,7 +179,7 @@ function HltbSection() {
         Re-fetch every game's HowLongToBeat data from scratch. Useful after a name-matching fix, or
         if a batch of games show no time-to-beat despite having one on HowLongToBeat.com.
       </p>
-      <div className="rounded-card border border-line bg-ink-850 p-4">
+      <Surface className="p-4">
         <button
           onClick={refreshHltb}
           disabled={refreshing}
@@ -187,7 +188,7 @@ function HltbSection() {
           <Clock size={15} className={refreshing ? "animate-pulse" : ""} />
           {refreshing ? "Starting…" : "Refresh time to beat"}
         </button>
-      </div>
+      </Surface>
     </div>
   );
 }
@@ -216,7 +217,7 @@ function CoversSection() {
         which art is preferred, or if a batch of covers still look wrong. Games with a manually
         chosen cover (via Change Cover on a game's detail page) get overwritten too.
       </p>
-      <div className="rounded-card border border-line bg-ink-850 p-4">
+      <Surface className="p-4">
         <button
           onClick={refreshCovers}
           disabled={refreshing}
@@ -225,7 +226,7 @@ function CoversSection() {
           <ImageDown size={15} className={refreshing ? "animate-pulse" : ""} />
           {refreshing ? "Starting…" : "Refresh all covers"}
         </button>
-      </div>
+      </Surface>
     </div>
   );
 }
@@ -281,7 +282,7 @@ function BackupsSection() {
         somewhere safe.
       </p>
 
-      <div className="rounded-card border border-line bg-ink-850 p-4">
+      <Surface className="p-4">
         <button
           onClick={createNow}
           disabled={creating}
@@ -325,7 +326,7 @@ function BackupsSection() {
             ))
           )}
         </div>
-      </div>
+      </Surface>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { api } from "../../api";
 import type { Activity } from "../../types";
 import { fmtPlaytime, fmtDate, fmtRelative } from "../../lib/format";
 import { PlatformBadge } from "../../components/PlatformBadge";
+import { Surface } from "../../components/ui";
 
 function Heatmap({ data }: { data: { day: string; count: number }[] }) {
   const counts = useMemo(() => new Map(data.map((d) => [d.day, d.count])), [data]);
@@ -85,14 +86,14 @@ function Heatmap({ data }: { data: { day: string; count: number }[] }) {
 
 function StatCard({ icon, value, label, sub }: { icon: React.ReactNode; value: string; label: string; sub?: string }) {
   return (
-    <div className="rounded-card border border-line bg-ink-850 p-4">
+    <Surface className="p-4">
       <div className="flex items-center gap-2">
         <span className="text-warn">{icon}</span>
         <span className="text-xl font-bold text-slate-100">{value}</span>
       </div>
       <div className="mt-1 text-sm text-slate-300">{label}</div>
       {sub && <div className="mt-0.5 text-xs text-faint">{sub}</div>}
-    </div>
+    </Surface>
   );
 }
 
@@ -118,10 +119,10 @@ export function ActivityPage() {
         />
       </div>
 
-      <div className="rounded-card border border-line bg-ink-850 p-4">
+      <Surface className="p-4">
         <div className="mb-3 text-sm font-semibold text-slate-200">Unlock activity</div>
         <Heatmap data={data.heatmap} />
-      </div>
+      </Surface>
 
       <div>
         <div className="mb-2 text-sm font-semibold text-slate-200">Recent activity</div>

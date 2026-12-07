@@ -5,6 +5,7 @@ import type { GroupingSuggestion } from "../../types";
 import { useToast } from "../../lib/toast";
 import { useModal } from "../../lib/useModal";
 import { PlatformBadge } from "../../components/PlatformBadge.tsx";
+import { Surface } from "../../components/ui";
 
 const BUTTON =
   "rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-50";
@@ -65,10 +66,8 @@ export function GroupingSuggestionsModal({
         onClose();
       }}
     >
-      <div
-        {...dialogProps}
-        className="my-8 w-full max-w-2xl rounded-card border border-line bg-ink-850 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+      <Surface 
+        {...dialogProps} className="my-8 w-full max-w-2xl shadow-2xl" onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line p-4">
           <h2 id={titleId} className="text-base font-semibold text-slate-100">
@@ -130,7 +129,7 @@ export function GroupingSuggestionsModal({
             </ul>
           )}
         </div>
-      </div>
+      </Surface>
     </div>
   );
 }

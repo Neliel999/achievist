@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { Account, PlatformSchema } from "../../types";
 import { api } from "../../api";
 import { useModal } from "../../lib/useModal";
+import { Surface } from "../../components/ui";
 
 export function ConnectModal({
   schema,
@@ -19,10 +20,8 @@ export function ConnectModal({
   const { titleId, dialogProps } = useModal(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
-      <div
-        {...dialogProps}
-        className="w-full max-w-md rounded-card border border-line bg-ink-850 p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
+      <Surface 
+        {...dialogProps} className="w-full max-w-md p-5 shadow-xl" onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 id={titleId} className="text-lg font-semibold text-slate-100">
@@ -43,7 +42,7 @@ export function ConnectModal({
         ) : (
           <FormFlow schema={schema} account={account} onConnected={onConnected} />
         )}
-      </div>
+      </Surface>
     </div>
   );
 }
