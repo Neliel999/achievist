@@ -78,8 +78,19 @@ DEFAULT_HOME_LAYOUT = {"order": ["milestones", "quick-wins", "chase-list"], "hid
 # each widget's `settings` object is validated against its own rules here.
 HOME_GRID_COLS = 6
 HOME_GRID_MAX_ROWS = 8
+# Schema v2 stores each widget's grid position (x, y) alongside its spans, so
+# the drag grid can place cards without re-deriving them from `order`. Layouts
+# saved before v2 (no `version`, no x/y) are migrated on read and on save by
+# shelf-packing `order` with the default spans.
+LAYOUT_SCHEMA_VERSION = 2
+HOME_GRID_MAX_Y = 63
+HOME_DEFAULT_W = 6
+HOME_DEFAULT_H = 3
 WIDGET_INT_SETTINGS = {
-    "last-played": {"count": (1, 20)},    # games held in the swipeable carousel
+    "last-played": {
+        "count": (1, 20),       # games held in the swipeable carousel
+        "autoplaySec": (0, 60),  # carousel auto-advance; 0 = off
+    },
     "recent-unlocks": {"days": (1, 90)},   # look-back window for the unlock feed
 }
 WIDGET_ENUM_SETTINGS = {
@@ -108,6 +119,20 @@ def _normalize_widget_prefs(widget_id: str, prefs, *, strict: bool) -> dict:
                 raise HTTPException(
                     status_code=400,
                     detail=f"home_layout.widgets.{widget_id}.{key} must be an integer 1..{top}",
+                )
+            continue
+        entry[key] = value
+    # Schema v2 grid position. Optional per entry — a layout that only carries
+    # spans gets positions assigned by _pack_widget_positions below.
+    for key, lo, hi in (("x", 0, HOME_GRID_COLS - 1), ("y", 0, HOME_GRID_MAX_Y)):
+        value = prefs.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, int) or isinstance(value, bool) or not lo <= value <= hi:
+            if strict:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"home_layout.widgets.{widget_id}.{key} must be an integer {lo}..{hi}",
                 )
             continue
         entry[key] = value
@@ -149,6 +174,40 @@ def _normalize_widget_prefs(widget_id: str, prefs, *, strict: bool) -> dict:
     return entry
 
 
+def _pack_widget_positions(order: list, widgets: dict) -> None:
+    """Give x/y to widget entries that lack them (schema v1 -> v2 migration).
+
+    Shelf-packs in `order` sequence: each widget takes the next free slot on
+    the current row (default span is a full-width 6x3, so the default dashboard
+    stays the stacked full-width page it always was), wrapping to a new row
+    when the span would overflow the 6 columns. Entries that already carry a
+    position keep it.
+    """
+    cursor_x = 0
+    cursor_y = 0
+    row_h = 0
+    for wid in order:
+        entry = widgets.get(wid)
+        if entry is None:
+            continue
+        w = entry.get("w", HOME_DEFAULT_W)
+        h = entry.get("h", HOME_DEFAULT_H)
+        if cursor_x + w > HOME_GRID_COLS:
+            cursor_x = 0
+            cursor_y += row_h
+            row_h = 0
+        if "x" not in entry or "y" not in entry:
+            entry["x"] = cursor_x
+            entry["y"] = cursor_y
+        cursor_x += w
+        row_h = max(row_h, h)
+    # Widget keys not in `order` shouldn't survive the allowlist filter, but a
+    # hand-edited row gets a position too rather than a missing one.
+    for entry in widgets.values():
+        entry.setdefault("x", 0)
+        entry.setdefault("y", cursor_y)
+
+
 def normalize_home_layout(payload, *, strict: bool = True) -> dict:
     """Validate a submitted layout and return it in canonical shape.
 
@@ -181,6 +240,22 @@ def normalize_home_layout(payload, *, strict: bool = True) -> dict:
             detail=f"unknown widget id(s): {', '.join(unknown)}",
         )
 
+    # Schema version: a client from a newer release (higher version) is a 400
+    # in strict mode — its layout may use fields this build doesn't know. Any
+    # accepted layout is stored stamped at the current version.
+    version = payload.get("version")
+    if version is not None:
+        if not isinstance(version, int) or isinstance(version, bool) or not 1 <= version:
+            if strict:
+                raise HTTPException(
+                    status_code=400, detail=f"home_layout.version must be a positive integer <= {LAYOUT_SCHEMA_VERSION}"
+                )
+        elif version > LAYOUT_SCHEMA_VERSION and strict:
+            raise HTTPException(
+                status_code=400,
+                detail=f"home_layout.version {version} is newer than this server supports ({LAYOUT_SCHEMA_VERSION})",
+            )
+
     # De-duplicated in place, and `hidden` folded to the ids that are actually
     # in `order` — a hidden id with no order position could never be shown.
     # Anything not in the allowlist is already a 400 in strict mode, so this
@@ -191,7 +266,7 @@ def normalize_home_layout(payload, *, strict: bool = True) -> dict:
         if widget not in seen:
             seen.append(widget)
     hidden_set = set(hidden)
-    result = {"order": seen, "hidden": [w for w in seen if w in hidden_set]}
+    result = {"order": seen, "hidden": [w for w in seen if w in hidden_set], "version": LAYOUT_SCHEMA_VERSION}
 
     # Optional per-widget prefs (grid spans + settings). Absent stays absent so
     # a layout saved before this existed round-trips byte-identical.
@@ -211,6 +286,7 @@ def normalize_home_layout(payload, *, strict: bool = True) -> dict:
             if entry:
                 norm_widgets[wid] = entry
         if norm_widgets:
+            _pack_widget_positions(seen, norm_widgets)
             result["widgets"] = norm_widgets
     return result
 
@@ -218,7 +294,11 @@ def normalize_home_layout(payload, *, strict: bool = True) -> dict:
 def default_home_layout() -> dict:
     """A fresh copy of the default — callers may hand it to a response, and a
     shared list would be one accidental mutation away from leaking."""
-    return {"order": list(DEFAULT_HOME_LAYOUT["order"]), "hidden": []}
+    return {
+        "order": list(DEFAULT_HOME_LAYOUT["order"]),
+        "hidden": [],
+        "version": LAYOUT_SCHEMA_VERSION,
+    }
 
 
 def _home_layout_for(user: dict) -> dict:
