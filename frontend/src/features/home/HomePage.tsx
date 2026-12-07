@@ -8,7 +8,7 @@ import { fmtDate, fmtRelative } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
 import { milestoneTier } from "../../lib/milestoneTier";
 import { FADE_UP, usePageTransition } from "../../lib/motion";
-import { SectionHeading, Surface } from "../../components/ui";
+import { ProgressBar, SectionHeading, Surface } from "../../components/ui";
 import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../../types";
 
 /**
@@ -130,9 +130,7 @@ function MilestoneTrackCard({
             </span>
             <span className="tabular-nums text-faint">{next.remaining.toLocaleString()} to go</span>
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-ink-700">
-            <div className="h-full rounded-full bg-accent-soft" style={{ width: `${pct}%` }} />
-          </div>
+          <ProgressBar pct={pct} className="h-2" label={`${label} progress`} />
         </div>
       )}
 
@@ -273,9 +271,7 @@ export function HomePage() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium text-slate-100">{g.name}</div>
                   <div className="mt-1 flex items-center gap-2">
-                    <div className="h-1.5 max-w-40 flex-1 overflow-hidden rounded-full bg-ink-900/80">
-                      <div className="h-full rounded-full bg-accent-soft" style={{ width: `${g.completion_pct}%` }} />
-                    </div>
+                    <ProgressBar pct={g.completion_pct} className="h-1.5 max-w-40 flex-1" label={`${g.name} completion`} />
                     <span className="shrink-0 text-[11px] text-muted">{platformLabel(g.platform)}</span>
                   </div>
                 </div>

@@ -18,6 +18,7 @@ import { platformLabel } from "../../lib/platforms";
 import { fmtDate } from "../../lib/format";
 import { RARITY_TIER_HEX } from "../../lib/rarity";
 import { Surface } from "../../components/ui";
+import { ACCENT_PRESETS, useSettings } from "../../store/settingsStore";
 
 interface ProgressionPoint {
   month: string;
@@ -61,7 +62,9 @@ function chartData(points: ProgressionPoint[], year: number | "all") {
 
 const CHART_TOOLTIP = { background: "#121826", border: "1px solid #232c42", borderRadius: 8 } as const;
 
-const PLATFORM_BAR_COLORS = ["#5b8cff", "#3ecf8e", "#f0b429", "#e879f9", "#38bdf8", "#fb7185", "#a78bfa"];
+// First slot is the brand accent (follows the Preferences preset); the rest
+// are fixed categorical colors.
+const platformBarColors = (accent: string) => [accent, "#3ecf8e", "#f0b429", "#e879f9", "#38bdf8", "#fb7185", "#a78bfa"];
 
 function Tile({ icon, label, value }: { icon: React.ReactNode; label: string; value: string | number }) {
   return (
@@ -86,6 +89,8 @@ function Record({ label, value, sub }: { label: string; value: string; sub?: str
 export function StatisticsPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [year, setYear] = useState<number | "all">("all");
+  // SVG chart colors need a real color, not a var — take it from the accent preset.
+  const accentHex = ACCENT_PRESETS[useSettings((s) => s.accent)]?.accent ?? "#5b8cff";
 
   useEffect(() => {
     fetch("/api/statistics").then((r) => r.json()).then(setStats).catch(() => setStats(null));
@@ -196,15 +201,15 @@ export function StatisticsPage() {
           <AreaChart data={achievementsChart}>
             <defs>
               <linearGradient id="grad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#5b8cff" stopOpacity={0.5} />
-                <stop offset="100%" stopColor="#5b8cff" stopOpacity={0} />
+                <stop offset="0%" stopColor={accentHex} stopOpacity={0.5} />
+                <stop offset="100%" stopColor={accentHex} stopOpacity={0} />
               </linearGradient>
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="#232c42" />
             <XAxis dataKey="label" stroke="#4d5a75" fontSize={11} />
             <YAxis stroke="#4d5a75" fontSize={11} allowDecimals={false} />
             <Tooltip contentStyle={CHART_TOOLTIP} />
-            <Area type="monotone" dataKey="value" stroke="#5b8cff" fill="url(#grad)" strokeWidth={2} />
+            <Area type="monotone" dataKey="value" stroke={accentHex} fill="url(#grad)" strokeWidth={2} />
           </AreaChart>
         </ResponsiveContainer>
       </Surface>
@@ -267,7 +272,7 @@ export function StatisticsPage() {
               <XAxis dataKey="bracket" stroke="#4d5a75" fontSize={11} />
               <YAxis stroke="#4d5a75" fontSize={11} allowDecimals={false} />
               <Tooltip cursor={{ fill: "#161d2e" }} contentStyle={CHART_TOOLTIP} />
-              <Bar dataKey="cnt" fill="#5b8cff" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="cnt" fill={accentHex} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </Surface>
@@ -284,7 +289,7 @@ export function StatisticsPage() {
             <Tooltip cursor={{ fill: "#161d2e" }} contentStyle={CHART_TOOLTIP} />
             <Bar dataKey="earned" radius={[4, 4, 0, 0]}>
               {platforms.map((_, i) => (
-                <Cell key={i} fill={PLATFORM_BAR_COLORS[i % PLATFORM_BAR_COLORS.length]} />
+                <Cell key={i} fill={platformBarColors(accentHex)[i % 7]} />
               ))}
             </Bar>
           </BarChart>

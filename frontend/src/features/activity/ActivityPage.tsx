@@ -41,12 +41,13 @@ function Heatmap({ data }: { data: { day: string; count: number }[] }) {
   }, [counts]);
 
   const color = (c: number, future: boolean) => {
+    // Ramp derives from the accent tokens, so a preset recolors the heatmap too.
     if (future) return "transparent";
-    if (c === 0) return "#161d2e";
-    if (c <= 2) return "#2f4a8f";
-    if (c <= 5) return "#3a5bd0";
-    if (c <= 10) return "#5b8cff";
-    return "#8fb0ff";
+    if (c === 0) return "var(--color-ink-800)";
+    if (c <= 2) return "color-mix(in srgb, var(--color-accent) 35%, var(--color-ink-800))";
+    if (c <= 5) return "var(--color-accent-soft)";
+    if (c <= 10) return "var(--color-accent)";
+    return "color-mix(in srgb, var(--color-accent) 65%, #ffffff)";
   };
 
   const today = new Date();

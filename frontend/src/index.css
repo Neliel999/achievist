@@ -28,8 +28,12 @@
 
   --radius-card: 12px;
 
-  /* One soft accent halo, used on hover lifts and on the primary button. */
-  --shadow-glow: 0 0 0 1px rgba(91, 140, 255, 0.14), 0 12px 32px -12px rgba(91, 140, 255, 0.45);
+  /* One soft accent halo, used on hover lifts and on the primary button.
+     Derived from --color-accent via relative color syntax, so an accent
+     preset only has to override --color-accent. */
+  --shadow-glow:
+    0 0 0 1px rgb(from var(--color-accent) r g b / 0.14),
+    0 12px 32px -12px rgb(from var(--color-accent) r g b / 0.45);
 }
 
 @layer base {
@@ -75,7 +79,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid #5b8cff; /* accent.DEFAULT */
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -95,7 +99,7 @@ textarea:focus-visible,
   top: 0.75rem;
   padding: 0.5rem 0.875rem;
   border-radius: 0.5rem;
-  background: #5b8cff;
+  background: var(--color-accent);
   color: #fff;
   font-size: 0.875rem;
   font-weight: 600;

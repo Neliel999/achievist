@@ -14,7 +14,7 @@ import { Nav, visibleTabs, type Tab } from "./components/Nav";
 import { SummaryBar } from "./components/SummaryBar";
 import { BackToTop } from "./components/BackToTop";
 import { CommandPalette } from "./components/CommandPalette";
-import { primaryButtonClass } from "./components/ui";
+import { Button } from "./components/ui";
 import { HomePage } from "./features/home/HomePage.tsx";
 import { GamesPage } from "./features/games/GamesPage.tsx";
 import { AchievementsPage } from "./features/achievements/AchievementsPage.tsx";
@@ -116,7 +116,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <Trophy
               size={20}
-              className="text-accent drop-shadow-[0_0_10px_rgba(91,140,255,0.45)]"
+              className="text-accent accent-glow"
             />
             <span className="bg-gradient-to-r from-accent to-accent-violet bg-clip-text text-lg font-bold tracking-tight text-transparent">
               Achievist
@@ -149,14 +149,14 @@ export default function App() {
               otherwise squeeze this button until "Sync all" wrapped; the
               min-width keeps "Sync all" and "Syncing…" the same size so the
               nav row doesn't reflow while a sync runs. */}
-          <button
+          <Button
             onClick={syncAll}
             disabled={running}
-            className={`${primaryButtonClass} w-full min-w-28 shrink-0 whitespace-nowrap sm:w-auto`}
+            className="w-full min-w-28 shrink-0 whitespace-nowrap sm:w-auto"
           >
             <RefreshCw size={15} className={running ? "animate-spin" : ""} />
             {running ? "Syncing…" : "Sync all"}
-          </button>
+          </Button>
         </div>
 
         {running && progress && (

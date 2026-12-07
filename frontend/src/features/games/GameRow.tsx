@@ -2,6 +2,7 @@ import { Trophy, Clock, Hourglass } from "lucide-react";
 import type { Game } from "../../types";
 import { fmtPlaytime, fmtDate, fmtHours } from "../../lib/format";
 import { PlatformBadge } from "../../components/PlatformBadge.tsx";
+import { ProgressBar } from "../../components/ui";
 
 function banner(g: Game): string | null {
   return g.sgdb_cover_url || g.igdb_cover_url || g.icon_url || null;
@@ -65,12 +66,7 @@ export function GameRow({
       </div>
 
       <div className="hidden w-40 items-center gap-2 md:flex">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink-700">
-          <div
-            className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
-            style={{ width: `${pct}%` }}
-          />
-        </div>
+        <ProgressBar pct={pct} className="h-1.5 flex-1" label={`${game.name} completion`} />
       </div>
 
       <span className="w-9 flex-shrink-0 text-right text-xs font-medium tabular-nums text-muted">{pct}%</span>

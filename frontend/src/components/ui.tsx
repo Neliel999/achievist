@@ -1,24 +1,50 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 
 /**
  * Shared visual primitives.
  *
- * Every card, pill and progress bar in the app had grown its own copy of the
- * same handful of Tailwind classes, which is how the surfaces drifted apart
- * (three different card paddings, two different pill radii). These are the
- * pieces the phase-1 vibrancy pass touches, so they live in one place now.
+ * Every card, pill, button and progress bar in the app had grown its own copy
+ * of the same handful of Tailwind classes, which is how the surfaces drifted
+ * apart (three different card paddings, two different pill radii). These are
+ * the pieces the UI-refresh passes touch, so they live in one place now.
  *
- * Pure Tailwind + the tokens in tailwind.config.js — no imports beyond React.
+ * Pure Tailwind + the tokens in index.css (@theme, Tailwind 4) — no imports
+ * beyond React.
  */
 
 /**
- * The primary button: accent-to-violet gradient with the shared glow.
- * Exported as a string because callers have to append their own layout
- * utilities (`w-full sm:w-auto`, `shrink-0`, …) and a wrapper component would
- * just add a div around every one of them.
+ * Button skins. `primary` is the accent-to-violet gradient CTA with the
+ * shared glow. Exported as a map (not a bare string) so new variants slot in
+ * next to it; prefer the <Button> component, which wraps this map.
  */
-export const primaryButtonClass =
-  "inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-accent to-accent-violet px-4 py-2 text-sm font-semibold text-white shadow-glow transition hover:from-accent/90 hover:to-accent-violet/90 disabled:opacity-60";
+export const BUTTON_SKINS: Record<string, string> = {
+  primary:
+    "inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-accent to-accent-violet px-4 py-2 text-sm font-semibold text-white shadow-glow transition hover:from-accent/90 hover:to-accent-violet/90 disabled:opacity-60",
+};
+
+/** Backwards-compatible alias for the primary skin. Prefer <Button>. */
+export const primaryButtonClass = BUTTON_SKINS.primary;
+
+/**
+ * The button. Callers append only their own layout utilities
+ * (`w-full sm:w-auto`, `shrink-0`, …) via className.
+ */
+export function Button({
+  children,
+  className = "",
+  variant = "primary",
+  ...rest
+}: {
+  children: ReactNode;
+  className?: string;
+  variant?: keyof typeof BUTTON_SKINS;
+} & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button className={`${BUTTON_SKINS[variant]} ${className}`} {...rest}>
+      {children}
+    </button>
+  );
+}
 
 /**
  * Card wrapper. `glass` is the translucent variant the summary bar uses over
@@ -54,9 +80,9 @@ export function Surface({
   return (
     <Comp
       className={`rounded-card border ${SURFACE_SKINS[variant]} ${
-        hover
-          ? "hover-lift transition duration-200 hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-glow"
-          : ""
+        // hover-lift is self-contained in theme.css (transform + transition);
+        // only the color hovers stay here.
+        hover ? "hover-lift hover:border-accent/30 hover:shadow-glow" : ""
       } ${className}`}
       {...rest}
     >
