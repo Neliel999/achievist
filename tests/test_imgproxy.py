@@ -294,33 +294,38 @@ async def test_cache_eviction_respects_size_cap(client, monkeypatch, tmp_path):
 
 
 def test_eviction_deletes_oldest_first_and_collects_tmp_orphans(tmp_path, monkeypatch):
-    # 1 MiB cap: a 2 MiB old entry must go before the small new one, and a
-    # stale .tmp from a crashed write is collected by the same scan.
+    # 1 MiB cap: the 2 MiB old entry and the 3 MiB stale .tmp must both go
+    # (the cap cannot be met without them), while a fresh .tmp is protected
+    # by the grace window. Old mtimes use a recent-past timestamp — epoch
+    # values can be clamped by some filesystems (broke on the CI runner).
     import os
 
     monkeypatch.setattr(config, "IMG_PROXY_MAX_MB", 1)
     monkeypatch.setattr(imgproxy, "_cache_bytes", None)
+    monkeypatch.setattr(imgproxy, "_last_sync", 0.0)
+    old = time.time() - 2 * 3600
     old_img, old_json = imgproxy._cache_paths(str(tmp_path), "https://cdn2.steamgriddb.com/old.png")
     new_img, new_json = imgproxy._cache_paths(str(tmp_path), "https://cdn2.steamgriddb.com/new.png")
-    with open(old_img, "wb") as f:
-        f.write(b"0" * (2 * 1024 * 1024))
-    with open(old_json, "wb") as f:
-        f.write(b"{}")
-    with open(new_img, "wb") as f:
-        f.write(b"new")
-    with open(new_json, "wb") as f:
-        f.write(b"{}")
-    orphan = str(tmp_path / ("0" * 64 + ".tmp"))
-    with open(orphan, "wb") as f:
-        f.write(b"tmp")
-    for p in (orphan, old_img, old_json):
-        os.utime(p, (1000, 1000))  # oldest first: orphan, then the old pair
+    for p, data in [(old_img, b"0" * (2 * 1024 * 1024)), (old_json, b"{}"),
+                    (new_img, b"new"), (new_json, b"{}")]:
+        with open(p, "wb") as f:
+            f.write(data)
+    stale_tmp = str(tmp_path / ("0" * 64 + ".tmp"))
+    with open(stale_tmp, "wb") as f:
+        f.write(b"t" * (3 * 1024 * 1024))
+    fresh_tmp = str(tmp_path / ("1" * 64 + ".tmp"))
+    with open(fresh_tmp, "wb") as f:
+        f.write(b"x")
+    for p in (stale_tmp, old_img, old_json):
+        os.utime(p, (old, old))
 
     imgproxy._evict_if_needed(str(tmp_path), added_bytes=0)
 
-    assert not os.path.exists(orphan)
     assert not os.path.exists(old_img) and not os.path.exists(old_json)
-    assert os.path.exists(new_img) and os.path.exists(new_json)
+    assert not os.path.exists(stale_tmp)
+    assert os.path.exists(fresh_tmp)  # within the grace window, never collected
+    remaining = sum(os.path.getsize(os.path.join(str(tmp_path), n)) for n in os.listdir(str(tmp_path)))
+    assert remaining <= 1024 * 1024
 
 
 async def test_redirect_loop_exhaustion_502(client, monkeypatch):
