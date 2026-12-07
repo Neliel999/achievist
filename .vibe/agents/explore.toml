@@ -1,0 +1,6 @@
+display_name = "Explore"
+description = "Read-only subagent for codebase exploration"
+agent_type = "subagent"
+active_model = "deepseek-v4-1-flash-1017"
+enabled_tools = ["grep", "read_file", "skill"]
+system_prompt_id = "explore"

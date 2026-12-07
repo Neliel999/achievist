@@ -1,0 +1,37 @@
+# Achievist fork — Vibe CLI 3.2.0 project config. The default agent is the lead
+# (lead, mistral-large-4 thinking high): it pushes branches to origin and creates/
+# updates PRs; merges, tags and releases stay denied. Worker subagents run DeepSeek
+# V4.1 Flash thinking max. Base layer is stock smart-approve: no allow rules added.
+default_agent = "lead"
+default_approval_policy = "smart-approve"
+enable_auto_approve = false # yolo is unavailable in this repo, mechanically
+
+# Thinking levels per model (catalog default is medium for Large 4):
+# Mistral Large 4 (lead) -> high; DeepSeek V4.1 Flash (workers) -> max.
+[models."mistral-large-4-0"]
+thinking = "high"
+
+[models."deepseek-v4-1-flash-1017"]
+thinking = "max"
+
+[tools.bash]
+# Replaces the stock default denylist, so the stock entries are re-enumerated first
+# (deep-merge replaces a list set by a layer; there is no denylist_extra concat).
+denylist = [
+  # stock defaults (bash.py::_get_default_denylist, posix)
+  "gdb", "pdb", "passwd", "nano", "vim", "vi", "emacs",
+  "bash -i", "sh -i", "zsh -i", "fish -i", "dash -i", "screen", "tmux",
+  # push: origin branch pushes (new + existing) are the lead's job; everything
+  # else push-shaped stays denied — non-origin remotes, tag pushes, refspec deletions
+  "git push upstream", "git push fernando",
+  "git push --tags", "git push origin --tags", "git push origin tag",
+  "git push origin :", "git push --delete", "git push origin --delete",
+  # tags: immutable once release artifacts exist — any tag verb denied (incl. listing)
+  "git tag", "git tag -d", "git tag -f",
+  # PRs: the lead creates and updates them; merges and closes are the human gate
+  "gh pr merge", "gh pr close",
+  # releases are human-initiated via tag push; CI publishes them
+  "gh release create", "gh release edit", "gh release delete", "gh release upload",
+]
+max_timeout_seconds = 1800 # room for the DB-backed pytest run; per-call still explicit
+default_timeout = 300
