@@ -36,8 +36,16 @@ vi.mock("./lib/auth", () => ({
   useAuth: () => ({ user: { username: "tester", is_admin: authState.isAdmin }, logout: vi.fn() }),
 }));
 
-vi.mock("./components/Toast", () => ({
-  useToast: () => ({ achievement: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+// Hoisted and stable: useSyncPolling depends on the toast object, so a fresh
+// object per call would retrigger its effects in a render loop.
+const toastMock = vi.hoisted(() => ({
+  achievement: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+}));
+vi.mock("./lib/toast", () => ({
+  useToast: () => toastMock,
 }));
 
 vi.mock("./pages/HomePage", () => ({ HomePage: () => <div>HomePage-stub</div> }));

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GroupingSuggestion } from "../types";
-import { ToastProvider } from "./Toast";
+import { ToastProvider } from "../lib/toast";
 
 vi.mock("../api", () => ({
   api: {

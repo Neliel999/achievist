@@ -2,7 +2,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { api } from "../api";
 import type { GroupingSuggestion } from "../types";
-import { useToast } from "./Toast";
+import { useToast } from "../lib/toast";
 import { useModal } from "../lib/useModal";
 import { PlatformBadge } from "./PlatformBadge";
 

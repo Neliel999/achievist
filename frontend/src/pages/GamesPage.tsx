@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Search, List, LayoutGrid, Gamepad2, ListChecks, Lightbulb } from "lucide-react";
 import { api } from "../api";
-import { useToast } from "../components/Toast";
+import { useToast } from "../lib/toast";
 import { GroupingSuggestionsModal } from "../components/GroupingSuggestionsModal";
 import type { Game, GroupingSuggestion, Summary } from "../types";
 import { GameCard } from "../components/GameCard";

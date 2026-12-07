@@ -3,7 +3,7 @@ import { FileJson, X } from "lucide-react";
 import { api } from "../api";
 import { useModal } from "../lib/useModal";
 import type { Profile } from "../types";
-import { useToast } from "./Toast";
+import { useToast } from "../lib/toast";
 
 export function ProfileEditModal({
   profile,

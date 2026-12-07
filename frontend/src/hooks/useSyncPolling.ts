@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useRef } from "react";
+import { api } from "../api";
+import { useAppStore } from "../store/appStore";
+import { useToast } from "../lib/toast";
+
+const UNLOCK_CURSOR_KEY = "pantheon.lastUnlockSeen";
+
+/**
+ * The app-shell polling loops, moved out of App.tsx: sync progress while a
+ * sync runs, plus a slow background sweep for unlocks from scheduled syncs.
+ * Mount once (App does) — the loops own their timers.
+ */
+export function useSyncPolling() {
+  const toast = useToast();
+  const loadSummary = useAppStore((s) => s.loadSummary);
+  const loadAccountErrors = useAppStore((s) => s.loadAccountErrors);
+  const setProgress = useAppStore((s) => s.setProgress);
+  const wasRunning = useRef(false);
+
+  // Poll for newly-unlocked achievements (from any sync, manual or scheduled)
+  // independent of whether a sync is actively running right now, so
+  // background scheduled syncs still surface a toast while the tab is open.
+  const checkUnlocks = useCallback(async () => {
+    try {
+      // First time this ships (no stored cursor yet): start from "now" so we
+      // don't dump every historical unlock ever buffered as a toast flood.
+      if (!localStorage.getItem(UNLOCK_CURSOR_KEY)) {
+        localStorage.setItem(UNLOCK_CURSOR_KEY, new Date().toISOString());
+        return;
+      }
+      const since = localStorage.getItem(UNLOCK_CURSOR_KEY) ?? "";
+      const { events } = await api.familyActivity(since);
+      for (const e of events) {
+        const who = e.is_you ? null : e.display_name || e.username;
+        toast.achievement({
+          name: e.achievement_name || "Achievement unlocked",
+          subtitle: (who ? `${who} · ` : "") + e.game_name + (e.points ? ` · ${e.points} pts` : ""),
+          icon: e.icon_url,
+        });
+      }
+      if (events.length > 0) {
+        localStorage.setItem(UNLOCK_CURSOR_KEY, events[events.length - 1].unlocked_at);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    loadSummary();
+    loadAccountErrors();
+  }, [loadSummary, loadAccountErrors]);
+
+  // poll sync progress while a sync is running
+  useEffect(() => {
+    let timer: number | undefined;
+    const tick = async () => {
+      try {
+        const p = await api.syncProgress();
+        setProgress(p);
+        if (p.running) {
+          wasRunning.current = true;
+          timer = window.setTimeout(tick, 2000);
+        } else {
+          if (wasRunning.current) {
+            const errors = Object.entries(p.platforms).filter(([, s]) => s.status === "error");
+            if (errors.length > 0) {
+              toast.error(`Sync finished with ${errors.length} error${errors.length > 1 ? "s" : ""}: ${errors.map(([plat]) => plat).join(", ")}`);
+            } else if (Object.keys(p.platforms).length > 0) {
+              toast.success("Sync complete");
+            }
+            checkUnlocks();
+          }
+          wasRunning.current = false;
+          loadSummary();
+          loadAccountErrors();
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    tick();
+    return () => window.clearTimeout(timer);
+  }, [loadSummary, loadAccountErrors, setProgress, checkUnlocks, toast]);
+
+  // background poll, so scheduled syncs (not just manually-triggered ones)
+  // also surface a toast while the tab is open
+  useEffect(() => {
+    let timer: number | undefined;
+    const tick = async () => {
+      await checkUnlocks();
+      timer = window.setTimeout(tick, 45000);
+    };
+    timer = window.setTimeout(tick, 45000);
+    return () => window.clearTimeout(timer);
+  }, [checkUnlocks]);
+}

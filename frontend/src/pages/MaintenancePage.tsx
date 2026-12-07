@@ -3,7 +3,7 @@ import { DatabaseBackup, Download, Clock, ImageDown, Trash2, UserPlus, Users } f
 import { api } from "../api";
 import type { BackupInfo, User } from "../types";
 import { fmtBytes, fmtRelative } from "../lib/format";
-import { useToast } from "../components/Toast";
+import { useToast } from "../lib/toast";
 
 /**
  * Every section here acts on the whole install, not on one person: the cover

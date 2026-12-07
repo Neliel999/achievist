@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Game, GroupingSuggestion } from "../types";
-import { ToastProvider } from "../components/Toast";
+import { ToastProvider } from "../lib/toast";
 import { platformLabel } from "../lib/platforms";
 
 vi.mock("../api", () => ({
