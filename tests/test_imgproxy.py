@@ -258,3 +258,17 @@ def test_parse_extra_hosts_rejects_suffixes_and_garbage():
     assert _parse_extra_hosts("com") == []
     assert _parse_extra_hosts("evil..com, nota host!, .hidden") == []
     assert _parse_extra_hosts("") == []
+
+
+def test_frontend_known_hosts_match_backend_allowlist():
+    # KNOWN_HOSTS in frontend/src/lib/imgUrl.ts and DEFAULT_ALLOWED_HOSTS in
+    # app/imgproxy.py are maintained by hand in two languages; drift silently
+    # breaks images on exactly the CDN-blocked clients this proxy exists for.
+    import re
+    from pathlib import Path
+
+    ts = Path(__file__).resolve().parent.parent / "frontend" / "src" / "lib" / "imgUrl.ts"
+    m = re.search(r"const KNOWN_HOSTS = \[(.*?)\];", ts.read_text(encoding="utf-8"), re.S)
+    assert m, "KNOWN_HOSTS array not found in imgUrl.ts"
+    frontend_hosts = set(re.findall(r'"([^"]+)"', m.group(1)))
+    assert frontend_hosts == set(imgproxy.DEFAULT_ALLOWED_HOSTS)
