@@ -84,18 +84,29 @@ GOOGLE_SEARCH_ENGINE_ID = os.getenv("GOOGLE_SEARCH_ENGINE_ID", "")
 # comma-separated list of additional hosts to allow beyond the built-in CDN
 # list (e.g. a self-hosted Nextcloud) — also add them to KNOWN_HOSTS in
 # frontend/src/lib/imgUrl.ts or the frontend will not rewrite their URLs.
-# Entries must look like real registrable hosts (at least one dot, hostname
-# characters only): a bare suffix such as "com" would suffix-match every
-# .com site and turn the proxy into an open fetcher.
+# Entries must look like real registrable hosts (valid DNS labels, at least
+# one dot): a bare suffix such as "com" would suffix-match every .com site
+# and turn the proxy into an open fetcher.
+_HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_HOST_RE = re.compile(rf"{_HOST_LABEL}(?:\.{_HOST_LABEL})+")
+
+
 def _parse_extra_hosts(raw: str) -> list[str]:
     out = []
     for h in raw.split(","):
         h = h.strip().lower().rstrip(".")
         if not h:
             continue
-        if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", h):
+        if not _HOST_RE.fullmatch(h) or re.fullmatch(r"[0-9.]+", h):
+            # Rejects malformed labels, bare suffixes ("com") and IPv4 literals.
             log.warning("imgproxy: ignoring invalid IMG_PROXY_EXTRA_HOSTS entry %r", h)
             continue
+        if h.count(".") == 1:
+            # Two-label entries are often public suffixes (co.uk), which would
+            # suffix-match a huge swath of the internet — allowed for homelab
+            # names like nas.local, but loudly flagged.
+            log.warning("imgproxy: IMG_PROXY_EXTRA_HOSTS entry %r has only two labels; "
+                        "if it is a public suffix it will allowlist many unrelated hosts", h)
         out.append(h)
     return out
 

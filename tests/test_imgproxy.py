@@ -360,10 +360,14 @@ def test_parse_extra_hosts_rejects_suffixes_and_garbage():
         "nextcloud.example.com",
         "files.example.org",
     ]
-    # A bare public suffix or malformed entry must not widen the allowlist.
+    # A bare public suffix, IP literal or malformed entry must not widen the
+    # allowlist.
     assert _parse_extra_hosts("com") == []
-    assert _parse_extra_hosts("evil..com, nota host!, .hidden") == []
+    assert _parse_extra_hosts("10.0.0.5, 192.168.1.1") == []
+    assert _parse_extra_hosts("evil..com, nota host!, .hidden, -evil.com, evil-.com") == []
     assert _parse_extra_hosts("") == []
+    # Two-label homelab names are allowed (flagged with a warning in logs).
+    assert _parse_extra_hosts("nas.local") == ["nas.local"]
 
 
 def test_frontend_known_hosts_match_backend_allowlist():
