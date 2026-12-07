@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 from urllib.parse import urljoin, urlsplit
 
@@ -117,6 +118,26 @@ def host_allowed(url: str) -> bool:
     return any(host == e or host.endswith("." + e) for e in entries)
 
 
+# Sidecar format version. Entries written without it (or with a different
+# version) are treated as a miss, so a cache populated by an older build can
+# never be trusted to carry a content type this build would not serve.
+_CACHE_VERSION = 2
+
+
+def _safe_content_type(raw: str | None) -> str:
+    """Map an upstream Content-Type to one we are willing to serve from our
+    own origin: images only, and never active content such as SVG (script,
+    foreignObject). Anything else is downgraded to a non-renderable type.
+
+    The allowlist includes whole websites (e.g. retroachievements.org), not
+    just image CDNs, so the claimed type is never trusted verbatim.
+    """
+    media = (raw or "").split(";")[0].strip().lower()
+    if re.fullmatch(r"image/[a-z0-9.+-]+", media) and "xml" not in media:
+        return media
+    return "application/octet-stream"
+
+
 def _cache_paths(cache_dir: str, url: str) -> tuple[str, str]:
     key = hashlib.sha256(url.encode("utf-8")).hexdigest()
     return os.path.join(cache_dir, key + ".img"), os.path.join(cache_dir, key + ".json")
@@ -128,9 +149,14 @@ def _cache_read(cache_dir: str, url: str) -> tuple[bytes, str, float] | None:
     try:
         with open(meta_path, encoding="utf-8") as f:
             meta = json.load(f)
+        if meta.get("v") != _CACHE_VERSION:
+            return None
         with open(img_path, "rb") as f:
             body = f.read()
-        return body, str(meta["content_type"]), float(meta["fetched_at"])
+        # Re-validate on read: the gate at write time does not cover entries
+        # written by older builds (handled by the version check above) or a
+        # hand-edited sidecar.
+        return body, _safe_content_type(str(meta["content_type"])), float(meta["fetched_at"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -144,7 +170,9 @@ def _cache_write(cache_dir: str, url: str, body: bytes, content_type: str) -> No
     os.replace(tmp_path, img_path)
     meta_tmp = meta_path + ".tmp"
     with open(meta_tmp, "w", encoding="utf-8") as f:
-        json.dump({"url": url, "content_type": content_type, "fetched_at": time.time()}, f)
+        json.dump(
+            {"v": _CACHE_VERSION, "url": url, "content_type": content_type, "fetched_at": time.time()}, f
+        )
     os.replace(meta_tmp, meta_path)
     _evict_if_needed(cache_dir)
 
@@ -243,14 +271,7 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
                             log.warning("imgproxy: response over %d bytes for %.200r", max_image, url)
                             return stale()
                     body = bytes(buf)
-                    media = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
-                    if not media.startswith("image/"):
-                        # The allowlist includes whole websites (e.g.
-                        # retroachievements.org), not just image CDNs — never
-                        # serve upstream bytes as their claimed type from our
-                        # origin; downgrade to a non-renderable type.
-                        media = "application/octet-stream"
-                    content_type = media or "application/octet-stream"
+                    content_type = _safe_content_type(resp.headers.get("content-type"))
                     await asyncio.to_thread(_cache_write, cache_dir, url, body, content_type)
                     return body, content_type
             log.warning("imgproxy: too many redirects for %.200r", url)

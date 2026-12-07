@@ -202,6 +202,46 @@ async def test_non_image_content_type_downgraded_and_hardened(client, monkeypatc
     assert "default-src 'none'" in resp.headers["content-security-policy"]
 
 
+async def test_svg_content_type_downgraded(client, monkeypatch):
+    # SVG is an active content type (script, foreignObject); even image/*
+    # must not pass it through from our origin.
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"<svg onload=alert(1)>", headers={"Content-Type": "image/svg+xml"})
+
+    mock_upstream(monkeypatch, handler)
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/octet-stream"
+
+
+async def test_legacy_cache_sidecar_without_version_is_a_miss(client, monkeypatch, tmp_path):
+    # Sidecars written before the content-type gate (no "v" field) must never
+    # be served with their original content type.
+    img_path, meta_path = imgproxy._cache_paths(str(tmp_path), ALLOWED)
+    with open(img_path, "wb") as f:
+        f.write(b"<html>legacy</html>")
+    with open(meta_path, "w", encoding="utf-8") as f:
+        json.dump({"url": ALLOWED, "content_type": "text/html", "fetched_at": time.time()}, f)
+    mock_upstream(monkeypatch, lambda r: httpx.Response(500))
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 502  # legacy entry ignored, upstream failed
+
+
+async def test_cache_read_revalidates_content_type(client, monkeypatch, tmp_path):
+    # Even a current-version sidecar carrying a non-image type (hand-edited
+    # or from a buggy build) is downgraded on the read path.
+    imgproxy._cache_write(str(tmp_path), ALLOWED, b"bytes", "image/png")
+    _, meta_path = imgproxy._cache_paths(str(tmp_path), ALLOWED)
+    meta = json.loads(open(meta_path).read())
+    meta["content_type"] = "text/html"
+    with open(meta_path, "w") as f:
+        json.dump(meta, f)
+    mock_upstream(monkeypatch, lambda r: httpx.Response(500))
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/octet-stream"
+
+
 async def test_cache_eviction_respects_size_cap(client, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "IMG_PROXY_MAX_MB", 0)  # cap of 0 bytes: evict everything
     monkeypatch.setattr(imgproxy, "_last_evict", 0.0)  # bypass the eviction throttle
