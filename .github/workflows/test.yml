@@ -72,8 +72,13 @@ jobs:
   e2e:
     # Browser smoke tests: real layout, which jsdom cannot check. Needs the
     # whole stack — a database, a built frontend and a running server — so it
-    # is its own job rather than bolted onto backend or frontend.
+    # is its own job rather than bolted onto backend or frontend. Runs on both
+    # chromium and firefox (E2E_BROWSER selects the engine in conftest.py).
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
     services:
       postgres:
         image: postgres:16-alpine
@@ -90,6 +95,7 @@ jobs:
           --health-retries 5
     env:
       E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pantheon_e2e
+      E2E_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -105,13 +111,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('requirements-dev.txt') }}
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('requirements-dev.txt') }}
       # --with-deps runs apt on every run (even on browser-cache hit) and the
       # Ubuntu archive mirrors flake on hosted runners — retry before failing.
-      - name: Install Playwright chromium + OS deps
+      - name: Install Playwright browser + OS deps
         run: |
           for attempt in 1 2 3; do
-            playwright install --with-deps chromium && break
+            playwright install --with-deps ${{ matrix.browser }} && break
             [ "$attempt" -eq 3 ] && exit 1
             echo "playwright install attempt $attempt failed; retrying in 20s" >&2
             sleep 20
