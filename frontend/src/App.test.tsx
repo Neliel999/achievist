@@ -48,16 +48,16 @@ vi.mock("./lib/toast", () => ({
   useToast: () => toastMock,
 }));
 
-vi.mock("./pages/HomePage", () => ({ HomePage: () => <div>HomePage-stub</div> }));
-vi.mock("./pages/GamesPage", () => ({ GamesPage: () => <div>GamesPage-stub</div> }));
-vi.mock("./pages/AchievementsPage", () => ({ AchievementsPage: () => <div>AchievementsPage-stub</div> }));
-vi.mock("./pages/ActivityPage", () => ({ ActivityPage: () => <div>ActivityPage-stub</div> }));
-vi.mock("./pages/AccountsPage", () => ({ AccountsPage: () => <div>AccountsPage-stub</div> }));
-vi.mock("./pages/LeaderboardPage", () => ({ LeaderboardPage: () => <div>LeaderboardPage-stub</div> }));
-vi.mock("./pages/MaintenancePage", () => ({ MaintenancePage: () => <div>MaintenancePage-stub</div> }));
-vi.mock("./pages/GameDetailPage", () => ({ GameDetailPage: () => <div>GameDetailPage-stub</div> }));
-vi.mock("./pages/GameComparePage", () => ({ GameComparePage: () => <div>GameComparePage-stub</div> }));
-vi.mock("./pages/StatisticsPage", () => ({ StatisticsPage: () => <div>StatisticsPage-stub</div> }));
+vi.mock("./features/home/HomePage", () => ({ HomePage: () => <div>HomePage-stub</div> }));
+vi.mock("./features/games/GamesPage", () => ({ GamesPage: () => <div>GamesPage-stub</div> }));
+vi.mock("./features/achievements/AchievementsPage", () => ({ AchievementsPage: () => <div>AchievementsPage-stub</div> }));
+vi.mock("./features/activity/ActivityPage", () => ({ ActivityPage: () => <div>ActivityPage-stub</div> }));
+vi.mock("./features/accounts/AccountsPage", () => ({ AccountsPage: () => <div>AccountsPage-stub</div> }));
+vi.mock("./features/leaderboard/LeaderboardPage", () => ({ LeaderboardPage: () => <div>LeaderboardPage-stub</div> }));
+vi.mock("./features/maintenance/MaintenancePage", () => ({ MaintenancePage: () => <div>MaintenancePage-stub</div> }));
+vi.mock("./features/games/GameDetailPage", () => ({ GameDetailPage: () => <div>GameDetailPage-stub</div> }));
+vi.mock("./features/leaderboard/GameComparePage", () => ({ GameComparePage: () => <div>GameComparePage-stub</div> }));
+vi.mock("./features/statistics/StatisticsPage", () => ({ StatisticsPage: () => <div>StatisticsPage-stub</div> }));
 
 // jsdom never loads images; RouteBackdrop awaits decode(), so give it an
 // Image whose decode resolves immediately.

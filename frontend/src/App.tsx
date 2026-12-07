@@ -14,19 +14,19 @@ import { SummaryBar } from "./components/SummaryBar";
 import { BackToTop } from "./components/BackToTop";
 import { CommandPalette } from "./components/CommandPalette";
 import { primaryButtonClass } from "./components/ui";
-import { HomePage } from "./pages/HomePage";
-import { GamesPage } from "./pages/GamesPage";
-import { AchievementsPage } from "./pages/AchievementsPage";
-import { ActivityPage } from "./pages/ActivityPage";
-import { AccountsPage } from "./pages/AccountsPage";
-import { LeaderboardPage } from "./pages/LeaderboardPage";
-import { MaintenancePage } from "./pages/MaintenancePage";
-import { GameDetailPage } from "./pages/GameDetailPage";
-import { GameComparePage } from "./pages/GameComparePage";
+import { HomePage } from "./features/home/HomePage.tsx";
+import { GamesPage } from "./features/games/GamesPage.tsx";
+import { AchievementsPage } from "./features/achievements/AchievementsPage.tsx";
+import { ActivityPage } from "./features/activity/ActivityPage.tsx";
+import { AccountsPage } from "./features/accounts/AccountsPage.tsx";
+import { LeaderboardPage } from "./features/leaderboard/LeaderboardPage.tsx";
+import { MaintenancePage } from "./features/maintenance/MaintenancePage.tsx";
+import { GameDetailPage } from "./features/games/GameDetailPage.tsx";
+import { GameComparePage } from "./features/leaderboard/GameComparePage.tsx";
 
 // Statistics pulls in recharts (~340 kB); load it only when the tab is opened.
 const StatisticsPage = lazy(() =>
-  import("./pages/StatisticsPage").then((m) => ({ default: m.StatisticsPage })),
+  import("./features/statistics/StatisticsPage.tsx").then((m) => ({ default: m.StatisticsPage })),
 );
 
 /** The nav pill for a path: /games/123 still highlights Games, /leaderboard/games/1 Leaderboard. */

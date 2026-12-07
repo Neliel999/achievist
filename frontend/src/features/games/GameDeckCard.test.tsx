@@ -1,10 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { GameCard } from "./GameCard";
-import { GameDeckCard } from "./GameDeckCard";
-import { fmtPlaytime } from "../lib/format";
-import { platformLabel } from "../lib/platforms";
-import type { Game, GameDeck } from "../types";
+import { GameCard } from "./GameCard.tsx";
+import { GameDeckCard } from "./GameDeckCard.tsx";
+import { fmtPlaytime } from "../../lib/format";
+import { platformLabel } from "../../lib/platforms";
+import type { Game, GameDeck } from "../../types";
 
 const gog: Game = {
   platform_game_id: 2,

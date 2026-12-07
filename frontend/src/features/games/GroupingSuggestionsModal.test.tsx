@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { GroupingSuggestion } from "../types";
-import { ToastProvider } from "../lib/toast";
+import type { GroupingSuggestion } from "../../types";
+import { ToastProvider } from "../../lib/toast";
 
-vi.mock("../api", () => ({
+vi.mock("../../api", () => ({
   api: {
     groupGames: vi.fn(),
     dismissGroupingSuggestion: vi.fn(),
@@ -11,8 +11,8 @@ vi.mock("../api", () => ({
 }));
 
 // imported after the mock so the modal picks up the stub
-const { api } = await import("../api");
-const { GroupingSuggestionsModal } = await import("./GroupingSuggestionsModal");
+const { api } = await import("../../api");
+const { GroupingSuggestionsModal } = await import("./GroupingSuggestionsModal.tsx");
 
 const suggestion: GroupingSuggestion = {
   games: [

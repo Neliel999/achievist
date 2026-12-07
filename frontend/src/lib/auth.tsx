@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import type { ReactNode } from "react";
 import { api, onUnauthorized } from "../api";
 import type { User } from "../types";
-import { LoginScreen } from "../pages/LoginScreen";
+import { LoginScreen } from "../features/auth/LoginScreen.tsx";
 
 interface AuthContextValue {
   user: User;

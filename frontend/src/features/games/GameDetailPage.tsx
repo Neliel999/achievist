@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Trophy, Clock, Calendar, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud } from "lucide-react";
-import { api } from "../api";
-import type { Achievement, GameDetail } from "../types";
-import { fmtPlaytime, fmtDate, fmtNum, fmtHours } from "../lib/format";
-import { PlatformBadge } from "../components/PlatformBadge";
-import { PLATFORM_META } from "../lib/platforms";
-import { RARITY_TIER_CLASS, RARITY_TIER_HEX, rarityTier } from "../lib/rarity";
-import { gameDirectUrl, guideSearchUrl } from "../lib/guideLink";
-import { ChangeCoverModal } from "../components/ChangeCoverModal";
-import { useAuth } from "../lib/auth";
-import { bannerArt } from "../lib/art";
+import { api } from "../../api";
+import type { Achievement, GameDetail } from "../../types";
+import { fmtPlaytime, fmtDate, fmtNum, fmtHours } from "../../lib/format";
+import { PlatformBadge } from "../../components/PlatformBadge";
+import { PLATFORM_META } from "../../lib/platforms";
+import { RARITY_TIER_CLASS, RARITY_TIER_HEX, rarityTier } from "../../lib/rarity";
+import { gameDirectUrl, guideSearchUrl } from "../../lib/guideLink";
+import { ChangeCoverModal } from "./ChangeCoverModal";
+import { useAuth } from "../../lib/auth";
+import { bannerArt } from "../../lib/art";
 
 type StatusFilter = "all" | "unlocked" | "locked";
 type SortKey = "default" | "name" | "rarity" | "points" | "unlocked_at";

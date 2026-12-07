@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { RefreshCw, Trash2, Plus, CheckCircle2, AlertCircle } from "lucide-react";
-import { api } from "../api";
-import type { Account, PlatformSchema } from "../types";
-import { platformLabel } from "../lib/platforms";
-import { fmtRelative } from "../lib/format";
-import { ConnectModal } from "../components/ConnectModal";
-import { AccountCardSkeleton } from "../components/Skeleton";
-import { useToast } from "../lib/toast";
+import { api } from "../../api";
+import type { Account, PlatformSchema } from "../../types";
+import { platformLabel } from "../../lib/platforms";
+import { fmtRelative } from "../../lib/format";
+import { ConnectModal } from "./ConnectModal";
+import { AccountCardSkeleton } from "../../components/Skeleton";
+import { useToast } from "../../lib/toast";
 
 export function AccountsPage() {
   const [schemas, setSchemas] = useState<PlatformSchema[]>([]);

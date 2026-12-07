@@ -1,9 +1,9 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChaseListItem, MilestonesResponse, MilestoneTrack } from "../types";
+import type { ChaseListItem, MilestonesResponse, MilestoneTrack } from "../../types";
 
-vi.mock("../api", () => ({
+vi.mock("../../api", () => ({
   api: {
     accounts: vi.fn(),
     milestones: vi.fn(),
@@ -13,8 +13,8 @@ vi.mock("../api", () => ({
 }));
 
 // imported after the mock so HomePage picks up the stub
-const { api } = await import("../api");
-const { HomePage } = await import("./HomePage");
+const { api } = await import("../../api");
+const { HomePage } = await import("./HomePage.tsx");
 
 const emptyTrack = (over: Partial<MilestoneTrack> = {}): MilestoneTrack => ({
   reached: [],

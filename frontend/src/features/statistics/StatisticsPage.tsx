@@ -14,9 +14,9 @@ import {
 import {
   Trophy, Lock, Gamepad2, Crown, CheckCircle2, Percent, Flame, CalendarDays, Sparkles,
 } from "lucide-react";
-import { platformLabel } from "../lib/platforms";
-import { fmtDate } from "../lib/format";
-import { RARITY_TIER_HEX } from "../lib/rarity";
+import { platformLabel } from "../../lib/platforms";
+import { fmtDate } from "../../lib/format";
+import { RARITY_TIER_HEX } from "../../lib/rarity";
 
 interface ProgressionPoint {
   month: string;

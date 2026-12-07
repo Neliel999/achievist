@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Flame, Clock, Trophy } from "lucide-react";
-import { api } from "../api";
-import type { Activity } from "../types";
-import { fmtPlaytime, fmtDate, fmtRelative } from "../lib/format";
-import { PlatformBadge } from "../components/PlatformBadge";
+import { api } from "../../api";
+import type { Activity } from "../../types";
+import { fmtPlaytime, fmtDate, fmtRelative } from "../../lib/format";
+import { PlatformBadge } from "../../components/PlatformBadge";
 
 function Heatmap({ data }: { data: { day: string; count: number }[] }) {
   const counts = useMemo(() => new Map(data.map((d) => [d.day, d.count])), [data]);

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import type { Account, PlatformSchema } from "../types";
-import { api } from "../api";
-import { useModal } from "../lib/useModal";
+import type { Account, PlatformSchema } from "../../types";
+import { api } from "../../api";
+import { useModal } from "../../lib/useModal";
 
 export function ConnectModal({
   schema,

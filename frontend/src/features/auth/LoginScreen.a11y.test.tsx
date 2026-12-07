@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { LoginScreen } from "./LoginScreen";
+import { LoginScreen } from "./LoginScreen.tsx";
 
-vi.mock("../api", () => ({ api: { login: vi.fn(), authSetup: vi.fn() } }));
+vi.mock("../../api", () => ({ api: { login: vi.fn(), authSetup: vi.fn() } }));
 
 /**
  * The login labels were plain text sitting above their inputs, not tied to

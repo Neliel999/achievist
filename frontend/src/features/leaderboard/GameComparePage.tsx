@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Lock, Trophy, ExternalLink } from "lucide-react";
-import { api } from "../api";
-import type { GameComparison } from "../types";
-import { platformLabel } from "../lib/platforms";
-import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
-import { gameDirectUrl, guideSearchUrl } from "../lib/guideLink";
-import { fmtDate } from "../lib/format";
+import { api } from "../../api";
+import type { GameComparison } from "../../types";
+import { platformLabel } from "../../lib/platforms";
+import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
+import { gameDirectUrl, guideSearchUrl } from "../../lib/guideLink";
+import { fmtDate } from "../../lib/format";
 
 export function GameComparePage() {
   const { id } = useParams<{ id: string }>();

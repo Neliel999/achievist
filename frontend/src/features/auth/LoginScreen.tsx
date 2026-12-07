@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Trophy } from "lucide-react";
-import { api } from "../api";
+import { api } from "../../api";
 
 export function LoginScreen({
   needsSetup,

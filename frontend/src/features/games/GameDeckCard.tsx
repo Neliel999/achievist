@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { Game, GameDeck } from "../types";
-import { GameCard } from "./GameCard";
+import type { Game, GameDeck } from "../../types";
+import { GameCard } from "./GameCard.tsx";
 
 type DeckGame = Game & { deck: GameDeck };
 

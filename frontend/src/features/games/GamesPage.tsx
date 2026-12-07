@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Search, List, LayoutGrid, Gamepad2, ListChecks, Lightbulb } from "lucide-react";
-import { api } from "../api";
-import { useToast } from "../lib/toast";
-import { GroupingSuggestionsModal } from "../components/GroupingSuggestionsModal";
-import type { Game, GroupingSuggestion, Summary } from "../types";
-import { GameCard } from "../components/GameCard";
-import { GameRow } from "../components/GameRow";
-import { GameDeckCard } from "../components/GameDeckCard";
-import { GameCardSkeleton, GameRowSkeleton } from "../components/Skeleton";
-import { platformLabel, psnConsoleLabel } from "../lib/platforms";
+import { api } from "../../api";
+import { useToast } from "../../lib/toast";
+import { GroupingSuggestionsModal } from "./GroupingSuggestionsModal";
+import type { Game, GroupingSuggestion, Summary } from "../../types";
+import { GameCard } from "./GameCard";
+import { GameRow } from "./GameRow";
+import { GameDeckCard } from "./GameDeckCard";
+import { GameCardSkeleton, GameRowSkeleton } from "../../components/Skeleton";
+import { platformLabel, psnConsoleLabel } from "../../lib/platforms";
 
 // Scroll position + how many items were loaded when we left, so returning via
 // back/forward can reload enough pages before restoring the scroll offset —

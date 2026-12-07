@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Crown, Medal, Trophy, Gamepad2, CheckCircle2, Swords, Activity, Search } from "lucide-react";
-import { api } from "../api";
+import { api } from "../../api";
 import type {
   FamilyActivityResponse, FamilyUnlockEvent, LeaderboardEntry, LeaderboardResponse, SharedGame, SharedGamesResponse,
-} from "../types";
-import { fmtNum, fmtRelative } from "../lib/format";
-import { platformLabel } from "../lib/platforms";
+} from "../../types";
+import { fmtNum, fmtRelative } from "../../lib/format";
+import { platformLabel } from "../../lib/platforms";
 
 const FAMILY_ACTIVITY_POLL_MS = 45_000;
 

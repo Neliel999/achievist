@@ -1,9 +1,9 @@
 import { Trophy, Clock, Calendar, Hourglass, CheckCircle2 } from "lucide-react";
-import type { Game, GameDeck } from "../types";
-import { fmtPlaytime, fmtDate, fmtHours } from "../lib/format";
-import { platformLabel } from "../lib/platforms";
-import { PlatformBadge } from "./PlatformBadge";
-import { ProgressBar, Tag } from "./ui";
+import type { Game, GameDeck } from "../../types";
+import { fmtPlaytime, fmtDate, fmtHours } from "../../lib/format";
+import { platformLabel } from "../../lib/platforms";
+import { PlatformBadge } from "../../components/PlatformBadge.tsx";
+import { ProgressBar, Tag } from "../../components/ui.tsx";
 
 // Only sgdb_cover_url is genuine landscape art (SGDB's 460x215/920x430 grids,
 // close to this card's aspect ratio). igdb_cover_url is IGDB's t_cover_big_2x

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Trophy, Lock, Gamepad2, ExternalLink } from "lucide-react";
-import { api } from "../api";
-import type { AchievementSearchResult } from "../types";
-import { fmtDate } from "../lib/format";
-import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
-import { guideSearchUrl } from "../lib/guideLink";
-import { PlatformBadge } from "../components/PlatformBadge";
+import { api } from "../../api";
+import type { AchievementSearchResult } from "../../types";
+import { fmtDate } from "../../lib/format";
+import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
+import { guideSearchUrl } from "../../lib/guideLink";
+import { PlatformBadge } from "../../components/PlatformBadge";
 
 const RARITIES = ["", "Legendary", "Epic", "Rare", "Uncommon", "Common"];
 

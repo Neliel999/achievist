@@ -1,7 +1,7 @@
 import { Trophy, Clock, Hourglass } from "lucide-react";
-import type { Game } from "../types";
-import { fmtPlaytime, fmtDate, fmtHours } from "../lib/format";
-import { PlatformBadge } from "./PlatformBadge";
+import type { Game } from "../../types";
+import { fmtPlaytime, fmtDate, fmtHours } from "../../lib/format";
+import { PlatformBadge } from "../../components/PlatformBadge.tsx";
 
 function banner(g: Game): string | null {
   return g.sgdb_cover_url || g.igdb_cover_url || g.icon_url || null;

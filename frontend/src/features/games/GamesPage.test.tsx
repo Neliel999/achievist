@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Game, GroupingSuggestion } from "../types";
-import { ToastProvider } from "../lib/toast";
-import { platformLabel } from "../lib/platforms";
+import type { Game, GroupingSuggestion } from "../../types";
+import { ToastProvider } from "../../lib/toast";
+import { platformLabel } from "../../lib/platforms";
 
-vi.mock("../api", () => ({
+vi.mock("../../api", () => ({
   api: {
     accounts: vi.fn(),
     games: vi.fn(),
@@ -18,8 +18,8 @@ vi.mock("../api", () => ({
 }));
 
 // imported after the mock so GamesPage picks up the stub
-const { api } = await import("../api");
-const { GamesPage } = await import("./GamesPage");
+const { api } = await import("../../api");
+const { GamesPage } = await import("./GamesPage.tsx");
 
 const gog: Game = {
   platform_game_id: 2,

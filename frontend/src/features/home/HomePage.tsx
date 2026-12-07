@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { Crown, Gamepad2, Medal, Target, Trophy, Zap } from "lucide-react";
-import { api } from "../api";
-import { platformLabel } from "../lib/platforms";
-import { fmtDate, fmtRelative } from "../lib/format";
-import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
-import { milestoneTier } from "../lib/milestoneTier";
-import { FADE_UP, pageTransition } from "../lib/motion";
-import { SectionHeading } from "../components/ui";
-import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../types";
+import { api } from "../../api";
+import { platformLabel } from "../../lib/platforms";
+import { fmtDate, fmtRelative } from "../../lib/format";
+import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
+import { milestoneTier } from "../../lib/milestoneTier";
+import { FADE_UP, pageTransition } from "../../lib/motion";
+import { SectionHeading } from "../../components/ui";
+import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../../types";
 
 /**
  * The forward-looking half of the app: what to play next, what's nearly done,

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { X } from "lucide-react";
-import { api } from "../api";
-import type { GroupingSuggestion } from "../types";
-import { useToast } from "../lib/toast";
-import { useModal } from "../lib/useModal";
-import { PlatformBadge } from "./PlatformBadge";
+import { api } from "../../api";
+import type { GroupingSuggestion } from "../../types";
+import { useToast } from "../../lib/toast";
+import { useModal } from "../../lib/useModal";
+import { PlatformBadge } from "../../components/PlatformBadge.tsx";
 
 const BUTTON =
   "rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-50";

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { X, Search, ImageOff, Link } from "lucide-react";
-import { api } from "../api";
-import type { SgdbSearchResult } from "../types";
-import { useToast } from "../lib/toast";
-import { useModal } from "../lib/useModal";
+import { api } from "../../api";
+import type { SgdbSearchResult } from "../../types";
+import { useToast } from "../../lib/toast";
+import { useModal } from "../../lib/useModal";
 
 export type ArtField = "cover" | "portrait" | "icon";
 
