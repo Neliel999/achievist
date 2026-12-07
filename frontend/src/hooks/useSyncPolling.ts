@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { api } from "../api";
 import { useAppStore } from "../store/appStore";
+import { useSettings } from "../store/settingsStore";
 import { useToast } from "../lib/toast";
 
 const UNLOCK_CURSOR_KEY = "pantheon.lastUnlockSeen";
@@ -21,6 +22,7 @@ export function useSyncPolling() {
   // independent of whether a sync is actively running right now, so
   // background scheduled syncs still surface a toast while the tab is open.
   const checkUnlocks = useCallback(async () => {
+    if (!useSettings.getState().unlockToasts) return;
     try {
       // First time this ships (no stored cursor yet): start from "now" so we
       // don't dump every historical unlock ever buffered as a toast flood.

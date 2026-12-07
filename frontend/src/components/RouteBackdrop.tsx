@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { matchPath, useLocation } from "react-router-dom";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { api } from "../api";
 import { backgroundSizeFor, bannerArt } from "../lib/art";
-import { FADE, backdropTransition } from "../lib/motion";
+import { FADE, useBackdropTransition } from "../lib/motion";
+import { useSettings } from "../store/settingsStore";
 
 interface BackdropArt {
   id: string;
@@ -25,7 +26,9 @@ interface BackdropArt {
 export function RouteBackdrop() {
   const location = useLocation();
   const id = matchPath("/games/:id", location.pathname)?.params.id ?? null;
-  const reducedMotion = useReducedMotion();
+  const backdropTrans = useBackdropTransition();
+  const backdropPref = useSettings((s) => s.backdrop);
+  const artOpacity = backdropPref === "subtle" ? "opacity-40" : "opacity-70";
   const [current, setCurrent] = useState<BackdropArt | null>(null);
 
   useEffect(() => {
@@ -67,19 +70,19 @@ export function RouteBackdrop() {
 
   return (
     <AnimatePresence>
-      {current && (
+      {current && backdropPref !== "off" && (
         <motion.div
           key={current.id}
           data-testid="route-backdrop"
           aria-hidden
           className="fixed inset-0 -z-10 overflow-hidden"
           {...FADE}
-          transition={backdropTransition(reducedMotion)}
+          transition={backdropTrans}
         >
           {current.fit === "cover" ? (
             // landscape art: single sharp cover layer
             <div
-              className="absolute inset-0 bg-no-repeat bg-cover bg-center opacity-70"
+              className={`absolute inset-0 bg-no-repeat bg-cover bg-center ${artOpacity}`}
               style={{ backgroundImage: `url(${current.url})` }}
             />
           ) : (
@@ -87,11 +90,11 @@ export function RouteBackdrop() {
               {/* portrait art: blurred cover fill so the sides aren't empty
                   bands, then the sharp height-fitted image centered on top */}
               <div
-                className="absolute inset-0 scale-110 bg-no-repeat bg-cover bg-center opacity-70 blur-md"
+                className={`absolute inset-0 scale-110 bg-no-repeat bg-cover bg-center ${artOpacity} blur-md`}
                 style={{ backgroundImage: `url(${current.url})` }}
               />
               <div
-                className="absolute inset-0 bg-no-repeat bg-center opacity-70"
+                className={`absolute inset-0 bg-no-repeat bg-center ${artOpacity}`}
                 style={{ backgroundImage: `url(${current.url})`, backgroundSize: current.fit }}
               />
             </>

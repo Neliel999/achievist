@@ -1,10 +1,11 @@
 import { useEffect, lazy, Suspense } from "react";
 import { matchPath, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { LogOut, RefreshCw, Trophy } from "lucide-react";
 import { useAuth } from "./lib/auth";
 import { useToast } from "./lib/toast";
-import { PAGE_ENTER, pageTransition } from "./lib/motion";
+import { PAGE_ENTER, usePageTransition } from "./lib/motion";
+import { useSettings, applyAccent } from "./store/settingsStore";
 import { useAppStore } from "./store/appStore";
 import { useSyncPolling } from "./hooks/useSyncPolling";
 import { AppBackground } from "./components/AppBackground";
@@ -23,6 +24,7 @@ import { LeaderboardPage } from "./features/leaderboard/LeaderboardPage.tsx";
 import { MaintenancePage } from "./features/maintenance/MaintenancePage.tsx";
 import { GameDetailPage } from "./features/games/GameDetailPage.tsx";
 import { GameComparePage } from "./features/leaderboard/GameComparePage.tsx";
+import { PreferencesPage } from "./features/preferences/PreferencesPage";
 
 // Statistics pulls in recharts (~340 kB); load it only when the tab is opened.
 const StatisticsPage = lazy(() =>
@@ -41,7 +43,14 @@ export default function App() {
   const location = useLocation();
   const { user, logout } = useAuth();
   const [searchParams] = useSearchParams();
-  const reducedMotion = useReducedMotion();
+  const pageTrans = usePageTransition();
+  const ambient = useSettings((s) => s.ambient);
+  const accent = useSettings((s) => s.accent);
+
+  // Accent presets are plain CSS vars (TW4 utilities reference them).
+  useEffect(() => {
+    applyAccent(accent);
+  }, [accent]);
   const tab = tabFromPath(location.pathname, user.is_admin);
 
   // App-global state and the polling loops live in the store/hooks now.
@@ -83,7 +92,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen ambient-default">
+    <div className={`min-h-screen ${ambient ? "ambient-default" : ""}`}>
       {/* Invisible until focused. Without it the first Tab on every page
           walks the header and all eight nav tabs before reaching content. */}
       <a href="#main" className="skip-link">
@@ -174,7 +183,7 @@ export default function App() {
             key={location.pathname}
             className="mt-6"
             {...PAGE_ENTER}
-            transition={pageTransition(reducedMotion)}
+            transition={pageTrans}
           >
             <Routes location={location}>
               <Route path="/" element={<HomePage />} />
@@ -193,6 +202,10 @@ export default function App() {
               />
               <Route path="/leaderboard" element={<LeaderboardPage />} />
               <Route path="/leaderboard/games/:id" element={<GameComparePage />} />
+              <Route
+                path="/preferences"
+                element={<PreferencesPage />}
+              />
               <Route
                 path="/maintenance"
                 element={user.is_admin ? <MaintenancePage isAdmin={user.is_admin} /> : <Navigate to="/" replace />}

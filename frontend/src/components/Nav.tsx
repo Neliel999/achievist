@@ -1,4 +1,4 @@
-import { Gamepad2, Settings2, BarChart3, Activity, Wrench, Trophy, Crown, House } from "lucide-react";
+import { Gamepad2, Settings2, BarChart3, Activity, Wrench, Trophy, Crown, House, SlidersHorizontal } from "lucide-react";
 
 export type Tab =
   | "home"
@@ -8,6 +8,7 @@ export type Tab =
   | "accounts"
   | "statistics"
   | "leaderboard"
+  | "preferences"
   | "maintenance";
 
 const TABS: { key: Tab; label: string; icon: React.ReactNode; adminOnly?: boolean }[] = [
@@ -18,6 +19,7 @@ const TABS: { key: Tab; label: string; icon: React.ReactNode; adminOnly?: boolea
   { key: "accounts", label: "Accounts", icon: <Settings2 size={16} /> },
   { key: "statistics", label: "Statistics", icon: <BarChart3 size={16} /> },
   { key: "leaderboard", label: "Leaderboard", icon: <Crown size={16} /> },
+  { key: "preferences", label: "Preferences", icon: <SlidersHorizontal size={16} /> },
   { key: "maintenance", label: "Maintenance", icon: <Wrench size={16} />, adminOnly: true },
 ];
 

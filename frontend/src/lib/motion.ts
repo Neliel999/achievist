@@ -1,4 +1,5 @@
-import type { Variants } from "motion/react";
+import { useReducedMotion, type Variants } from "motion/react";
+import { useSettings } from "../store/settingsStore";
 
 /**
  * The app's motion vocabulary (Calino keeps the same in lib/motion.ts):
@@ -42,3 +43,22 @@ export const backdropTransition = (reducedMotion: boolean | null) => ({
   duration: reducedMotion ? 0 : DUR.slow,
   ease: EASE_OUT,
 });
+
+/**
+ * Effective reduced-motion: the user's Preferences setting wins over the OS
+ * media query ("reduced"/"off" force it on, "full" defers to the OS).
+ */
+export function useMotionReduced(): boolean {
+  const pref = useSettings((s) => s.motion);
+  const sysReduced = useReducedMotion();
+  if (pref !== "full") return true;
+  return sysReduced ?? false;
+}
+
+export function usePageTransition() {
+  return pageTransition(useMotionReduced());
+}
+
+export function useBackdropTransition() {
+  return backdropTransition(useMotionReduced());
+}

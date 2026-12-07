@@ -58,6 +58,7 @@ vi.mock("./features/maintenance/MaintenancePage", () => ({ MaintenancePage: () =
 vi.mock("./features/games/GameDetailPage", () => ({ GameDetailPage: () => <div>GameDetailPage-stub</div> }));
 vi.mock("./features/leaderboard/GameComparePage", () => ({ GameComparePage: () => <div>GameComparePage-stub</div> }));
 vi.mock("./features/statistics/StatisticsPage", () => ({ StatisticsPage: () => <div>StatisticsPage-stub</div> }));
+vi.mock("./features/preferences/PreferencesPage", () => ({ PreferencesPage: () => <div>PreferencesPage-stub</div> }));
 
 // jsdom never loads images; RouteBackdrop awaits decode(), so give it an
 // Image whose decode resolves immediately.
@@ -122,6 +123,13 @@ describe("App routing", () => {
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/"));
     expect(await screen.findByText("HomePage-stub")).toBeTruthy();
     authState.isAdmin = true;
+  });
+
+  it("routes /preferences to the preferences page", async () => {
+    renderApp("/");
+    fireEvent.click(navButton("Preferences"));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/preferences"));
+    expect(await screen.findByText("PreferencesPage-stub")).toBeTruthy();
   });
 
   it("redirects unknown paths home", async () => {

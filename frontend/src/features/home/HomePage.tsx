@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { Crown, Gamepad2, Medal, Target, Trophy, Zap } from "lucide-react";
 import { api } from "../../api";
 import { platformLabel } from "../../lib/platforms";
 import { fmtDate, fmtRelative } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
 import { milestoneTier } from "../../lib/milestoneTier";
-import { FADE_UP, pageTransition } from "../../lib/motion";
+import { FADE_UP, usePageTransition } from "../../lib/motion";
 import { SectionHeading, Surface } from "../../components/ui";
 import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../../types";
 
@@ -157,7 +157,7 @@ function MilestoneTrackCard({
 }
 
 export function HomePage() {
-  const reducedMotion = useReducedMotion();
+  const pageTrans = usePageTransition();
   const [milestones, setMilestones] = useState<MilestonesResponse | null>(null);
   const [quickWins, setQuickWins] = useState<QuickWinItem[]>([]);
   const [chaseList, setChaseList] = useState<ChaseListItem[]>([]);
@@ -219,7 +219,7 @@ export function HomePage() {
 
   return (
     <div className="space-y-6">
-      <motion.div {...FADE_UP} transition={pageTransition(reducedMotion)}>
+      <motion.div {...FADE_UP} transition={pageTrans}>
         <SectionHeading as="h1" size="lg" gradient>
           Welcome back
         </SectionHeading>
