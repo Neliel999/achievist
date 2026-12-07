@@ -200,8 +200,48 @@ async def test_non_image_content_type_downgraded_and_hardened(client, monkeypatc
 
 async def test_cache_eviction_respects_size_cap(client, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "IMG_PROXY_MAX_MB", 0)  # cap of 0 bytes: evict everything
+    monkeypatch.setattr(imgproxy, "_last_evict", 0.0)  # bypass the eviction throttle
     mock_upstream(monkeypatch, ok_image)
     resp = await client.get("/api/img", params={"url": ALLOWED})
     assert resp.status_code == 200  # response still served; cache evicted after write
     assert list(tmp_path.glob("*.img")) == []
     assert list(tmp_path.glob("*.json")) == []
+
+
+async def test_eviction_is_throttled(client, monkeypatch, tmp_path):
+    # A write within the throttle window must not rescan the directory.
+    monkeypatch.setattr(config, "IMG_PROXY_MAX_MB", 0)
+    monkeypatch.setattr(imgproxy, "_last_evict", time.time())  # just evicted
+    mock_upstream(monkeypatch, ok_image)
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 200
+    assert len(list(tmp_path.glob("*.img"))) == 1  # kept: no scan ran
+
+
+async def test_redirect_loop_exhaustion_502(client, monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"Location": "https://cdn2.steamgriddb.com/loop"})
+
+    calls = mock_upstream(monkeypatch, handler)
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 502
+    assert len(calls) == imgproxy._MAX_REDIRECTS + 1
+
+
+async def test_oversize_upstream_response_502(client, monkeypatch):
+    monkeypatch.setattr(config, "IMG_PROXY_MAX_IMAGE_MB", 0)  # cap of 0 bytes: any body is too big
+    mock_upstream(monkeypatch, ok_image)
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 502
+
+
+async def test_rate_limit_429(client, monkeypatch):
+    monkeypatch.setattr(config, "IMG_PROXY_RATE_LIMIT", 2)
+    monkeypatch.setattr(config, "IMG_PROXY_RATE_WINDOW_SECONDS", 60)
+    monkeypatch.setattr(imgproxy, "_ip_buckets", {})
+    mock_upstream(monkeypatch, ok_image)
+    first = await client.get("/api/img", params={"url": ALLOWED})
+    second = await client.get("/api/img", params={"url": ALLOWED})
+    third = await client.get("/api/img", params={"url": ALLOWED})
+    assert (first.status_code, second.status_code) == (200, 200)
+    assert third.status_code == 429

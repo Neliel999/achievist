@@ -3207,10 +3207,14 @@ async def exophase_debug(admin: dict = Depends(require_admin)):
     }
 
 @app.get("/api/img")
-async def proxy_image(url: str = Query(...)):
+async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
     """Proxy a remote image through the backend (allowlist + disk cache in
     app/imgproxy.py), so clients that cannot reach the CDN directly still
-    see covers/icons. Non-allowlisted hosts are rejected with 400."""
+    see covers/icons. Non-allowlisted hosts are rejected with 400, and the
+    per-IP budget in imgproxy.allow_request keeps the public endpoint from
+    being used to hammer upstream hosts."""
+    if not imgproxy.allow_request(request.client.host if request.client else "unknown"):
+        raise HTTPException(status_code=429, detail="rate limited")
     if not imgproxy.host_allowed(url):
         raise HTTPException(status_code=400, detail="host not allowed")
     result = await imgproxy.fetch_image(url)

@@ -88,6 +88,12 @@ IMG_PROXY_CACHE_DIR = os.getenv("IMG_PROXY_CACHE_DIR", "/data/img_cache")
 IMG_PROXY_TTL_SECONDS = int(os.getenv("IMG_PROXY_TTL_SECONDS", str(30 * 24 * 3600)))
 IMG_PROXY_MAX_MB = int(os.getenv("IMG_PROXY_MAX_MB", "512"))
 IMG_PROXY_TIMEOUT_SECONDS = float(os.getenv("IMG_PROXY_TIMEOUT_SECONDS", "15"))
+# Largest single upstream response to buffer (streamed, then cached).
+IMG_PROXY_MAX_IMAGE_MB = int(os.getenv("IMG_PROXY_MAX_IMAGE_MB", "32"))
+# Per-IP request budget for the public endpoint (sliding window, in-memory —
+# single-process assumption, same as app/ratelimit.py).
+IMG_PROXY_RATE_LIMIT = int(os.getenv("IMG_PROXY_RATE_LIMIT", "120"))
+IMG_PROXY_RATE_WINDOW_SECONDS = int(os.getenv("IMG_PROXY_RATE_WINDOW_SECONDS", "60"))
 
 
 def enabled_accounts() -> list[dict]:

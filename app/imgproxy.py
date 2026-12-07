@@ -53,6 +53,36 @@ DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = (
 _MAX_REDIRECTS = 3
 _REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 
+# Per-IP sliding-window budget for the public /api/img endpoint. In-memory on
+# purpose: the app runs a single uvicorn process (see Dockerfile), the same
+# assumption app/ratelimit.py makes. Behind a reverse proxy every request
+# arrives from one address, so the default limit is deliberately generous.
+_ip_buckets: dict[str, list[float]] = {}
+_MAX_TRACKED_IPS = 10_000
+
+# Eviction scans the whole cache directory, so even though it is called after
+# every write it actually runs at most this often; the size cap is amortized,
+# not skipped.
+_EVICT_INTERVAL_SECONDS = 60
+_last_evict = 0.0
+
+
+def allow_request(ip: str) -> bool:
+    """True if `ip` is within the /api/img request budget, else False (429)."""
+    limit = config.IMG_PROXY_RATE_LIMIT
+    window = config.IMG_PROXY_RATE_WINDOW_SECONDS
+    now = time.monotonic()
+    bucket = _ip_buckets.setdefault(ip, [])
+    while bucket and now - bucket[0] > window:
+        bucket.pop(0)
+    if len(bucket) >= limit:
+        return False
+    bucket.append(now)
+    if len(_ip_buckets) > _MAX_TRACKED_IPS:
+        oldest = min(_ip_buckets, key=lambda k: _ip_buckets[k][-1] if _ip_buckets[k] else 0.0)
+        _ip_buckets.pop(oldest, None)
+    return True
+
 
 def host_allowed(url: str) -> bool:
     """True only for http(s) URLs on an allowlisted host (exact or subdomain).
@@ -112,7 +142,16 @@ def _cache_write(cache_dir: str, url: str, body: bytes, content_type: str) -> No
 
 
 def _evict_if_needed(cache_dir: str) -> None:
-    """Delete oldest-mtime cache entries (body + sidecar) until under the cap."""
+    """Delete oldest-mtime cache entries (body + sidecar) until under the cap.
+
+    The directory scan is O(n) in the number of cached files, so it runs at
+    most once per _EVICT_INTERVAL_SECONDS even though every write calls this.
+    """
+    global _last_evict
+    now = time.time()
+    if now - _last_evict < _EVICT_INTERVAL_SECONDS:
+        return
+    _last_evict = now
     max_bytes = config.IMG_PROXY_MAX_MB * 1024 * 1024
     try:
         names = [n for n in os.listdir(cache_dir) if n.endswith((".img", ".json"))]
@@ -165,30 +204,42 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
         async with _make_client(config.IMG_PROXY_TIMEOUT_SECONDS) as client:
             current = url
             for _ in range(_MAX_REDIRECTS + 1):
-                resp = await client.get(current, follow_redirects=False)
-                if resp.status_code in _REDIRECT_STATUSES:
-                    location = resp.headers.get("location")
-                    if not location:
+                async with client.stream("GET", current, follow_redirects=False) as resp:
+                    if resp.status_code in _REDIRECT_STATUSES:
+                        location = resp.headers.get("location")
+                        if not location:
+                            return stale()
+                        current = urljoin(current, location)
+                        if not host_allowed(current):
+                            log.warning("imgproxy: redirect to non-allowlisted host: %s", current)
+                            return stale()
+                        continue
+                    if resp.status_code != 200:
+                        log.warning("imgproxy: upstream %s for %s", resp.status_code, url)
                         return stale()
-                    current = urljoin(current, location)
-                    if not host_allowed(current):
-                        log.warning("imgproxy: redirect to non-allowlisted host: %s", current)
-                        return stale()
-                    continue
-                if resp.status_code != 200:
-                    log.warning("imgproxy: upstream %s for %s", resp.status_code, url)
-                    return stale()
-                body = resp.content
-                media = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
-                if not media.startswith("image/"):
-                    # The allowlist includes whole websites (e.g.
-                    # retroachievements.org), not just image CDNs — never
-                    # serve upstream bytes as their claimed type from our
-                    # origin; downgrade to a non-renderable type.
-                    media = "application/octet-stream"
-                content_type = media or "application/octet-stream"
-                await asyncio.to_thread(_cache_write, cache_dir, url, body, content_type)
-                return body, content_type
+                    # Stream with a size cap: resp.content would buffer an
+                    # arbitrarily large body into memory before the cache
+                    # size cap ever gets a chance to run.
+                    max_bytes = config.IMG_PROXY_MAX_IMAGE_MB * 1024 * 1024
+                    chunks: list[bytes] = []
+                    size = 0
+                    async for chunk in resp.aiter_bytes():
+                        size += len(chunk)
+                        if size > max_bytes:
+                            log.warning("imgproxy: response over %d bytes for %s", max_bytes, url)
+                            return stale()
+                        chunks.append(chunk)
+                    body = b"".join(chunks)
+                    media = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+                    if not media.startswith("image/"):
+                        # The allowlist includes whole websites (e.g.
+                        # retroachievements.org), not just image CDNs — never
+                        # serve upstream bytes as their claimed type from our
+                        # origin; downgrade to a non-renderable type.
+                        media = "application/octet-stream"
+                    content_type = media or "application/octet-stream"
+                    await asyncio.to_thread(_cache_write, cache_dir, url, body, content_type)
+                    return body, content_type
             log.warning("imgproxy: too many redirects for %s", url)
             return stale()
     except httpx.HTTPError as e:
