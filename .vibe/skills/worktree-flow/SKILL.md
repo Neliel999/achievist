@@ -25,3 +25,18 @@ From AGENTS.md (canonical):
   review count is 0 because a single maintainer cannot self-approve — the
   merge click is the human gate). Never open any other PR against stable.
 - When upstream moves, use the `rebase-stable` skill instead of merging.
+- Cross-worktree handoff: Vibe sessions are cwd-scoped and file scope anchors at
+  the session root, so editing/testing files inside ANOTHER worktree always
+  triggers permission prompts. Git mechanics across worktrees (add/remove,
+  branch ops, rebase plumbing) may be done from any session; anything that
+  touches files inside a different worktree ends the turn with a handoff
+  instead — tell the user to run `cd ~/Projects/Achievist/<topic> && vibe`
+  (interactive: the trust prompt happens once and then persists, the
+  checkout's in-repo `.vibe/` deny layer loads, and `--continue` is scoped to
+  that folder). Bounded one-shot automation may run `vibe --trust -p "..."`
+  from the worktree cwd, only inside the trusted `~/Projects/Achievist`
+  ancestor, and never for deny-layer-covered actions. Never spawn a plain
+  `vibe -p` in another worktree (programmatic mode runs untrusted — the deny
+  layer does not load), and don't use `vibe --worktree NAME` for this: that
+  creates Vibe-managed worktrees under `$VIBE_HOME/worktrees`, unrelated to
+  these sibling worktrees.
