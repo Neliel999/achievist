@@ -25,10 +25,11 @@ ALLOWED = "https://cdn2.steamgriddb.com/grid/example.png"
 async def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "IMG_PROXY_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(config, "IMG_PROXY_EXTRA_HOSTS", [])
-    # Reset module-level limiter/fetch state so tests are order-independent.
+    # Reset module-level limiter/fetch/cache state so tests are order-independent.
     monkeypatch.setattr(imgproxy, "_ip_buckets", {})
     monkeypatch.setattr(imgproxy, "_inflight", 0)
     monkeypatch.setattr(imgproxy, "_inflight_bytes", 0)
+    monkeypatch.setattr(imgproxy, "_cache_bytes", None)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
@@ -244,7 +245,6 @@ async def test_cache_read_revalidates_content_type(client, monkeypatch, tmp_path
 
 async def test_cache_eviction_respects_size_cap(client, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "IMG_PROXY_MAX_MB", 0)  # cap of 0 bytes: evict everything
-    monkeypatch.setattr(imgproxy, "_last_evict", 0.0)  # bypass the eviction throttle
     mock_upstream(monkeypatch, ok_image)
     resp = await client.get("/api/img", params={"url": ALLOWED})
     assert resp.status_code == 200  # response still served; cache evicted after write
@@ -252,14 +252,34 @@ async def test_cache_eviction_respects_size_cap(client, monkeypatch, tmp_path):
     assert list(tmp_path.glob("*.json")) == []
 
 
-async def test_eviction_is_throttled(client, monkeypatch, tmp_path):
-    # A write within the throttle window must not rescan the directory.
-    monkeypatch.setattr(config, "IMG_PROXY_MAX_MB", 0)
-    monkeypatch.setattr(imgproxy, "_last_evict", time.time())  # just evicted
-    mock_upstream(monkeypatch, ok_image)
-    resp = await client.get("/api/img", params={"url": ALLOWED})
-    assert resp.status_code == 200
-    assert len(list(tmp_path.glob("*.img"))) == 1  # kept: no scan ran
+def test_eviction_deletes_oldest_first_and_collects_tmp_orphans(tmp_path, monkeypatch):
+    # 1 MiB cap: a 2 MiB old entry must go before the small new one, and a
+    # stale .tmp from a crashed write is collected by the same scan.
+    import os
+
+    monkeypatch.setattr(config, "IMG_PROXY_MAX_MB", 1)
+    monkeypatch.setattr(imgproxy, "_cache_bytes", None)
+    old_img, old_json = imgproxy._cache_paths(str(tmp_path), "https://cdn2.steamgriddb.com/old.png")
+    new_img, new_json = imgproxy._cache_paths(str(tmp_path), "https://cdn2.steamgriddb.com/new.png")
+    with open(old_img, "wb") as f:
+        f.write(b"0" * (2 * 1024 * 1024))
+    with open(old_json, "wb") as f:
+        f.write(b"{}")
+    with open(new_img, "wb") as f:
+        f.write(b"new")
+    with open(new_json, "wb") as f:
+        f.write(b"{}")
+    orphan = str(tmp_path / ("0" * 64 + ".tmp"))
+    with open(orphan, "wb") as f:
+        f.write(b"tmp")
+    for p in (orphan, old_img, old_json):
+        os.utime(p, (1000, 1000))  # oldest first: orphan, then the old pair
+
+    imgproxy._evict_if_needed(str(tmp_path), added_bytes=0)
+
+    assert not os.path.exists(orphan)
+    assert not os.path.exists(old_img) and not os.path.exists(old_json)
+    assert os.path.exists(new_img) and os.path.exists(new_json)
 
 
 async def test_redirect_loop_exhaustion_502(client, monkeypatch):

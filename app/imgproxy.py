@@ -69,11 +69,10 @@ _MAX_INFLIGHT = 8
 _inflight = 0
 _inflight_bytes = 0
 
-# Eviction scans the whole cache directory, so even though it is called after
-# every write it actually runs at most this often; the size cap is amortized,
-# not skipped.
-_EVICT_INTERVAL_SECONDS = 60
-_last_evict = 0.0
+# Running total of cache-dir bytes, synced from disk once per process. Makes
+# the under-cap check O(1) per write; the O(n) directory scan runs only when
+# the cap is actually exceeded.
+_cache_bytes: int | None = None
 
 
 def allow_request(ip: str) -> bool:
@@ -174,44 +173,61 @@ def _cache_write(cache_dir: str, url: str, body: bytes, content_type: str) -> No
             {"v": _CACHE_VERSION, "url": url, "content_type": content_type, "fetched_at": time.time()}, f
         )
     os.replace(meta_tmp, meta_path)
-    _evict_if_needed(cache_dir)
+    _evict_if_needed(cache_dir, os.path.getsize(img_path) + os.path.getsize(meta_path))
 
 
-def _evict_if_needed(cache_dir: str) -> None:
-    """Delete oldest-mtime cache entries (body + sidecar) until under the cap.
-
-    The directory scan is O(n) in the number of cached files, so it runs at
-    most once per _EVICT_INTERVAL_SECONDS even though every write calls this.
-    """
-    global _last_evict
-    now = time.time()
-    if now - _last_evict < _EVICT_INTERVAL_SECONDS:
-        return
-    _last_evict = now
-    max_bytes = config.IMG_PROXY_MAX_MB * 1024 * 1024
+def _scan_cache(cache_dir: str) -> list[tuple[str, float, int]]:
+    """All cache files (bodies, sidecars, stale .tmp from crashed writes),
+    oldest first."""
     try:
-        names = [n for n in os.listdir(cache_dir) if n.endswith((".img", ".json"))]
-        files = []
-        for n in names:
-            p = os.path.join(cache_dir, n)
-            files.append((p, os.path.getmtime(p), os.path.getsize(p)))
+        entries = []
+        for name in os.listdir(cache_dir):
+            if not name.endswith((".img", ".json", ".tmp")):
+                continue
+            p = os.path.join(cache_dir, name)
+            try:
+                entries.append((p, os.path.getmtime(p), os.path.getsize(p)))
+            except OSError:
+                continue
+        entries.sort(key=lambda t: t[1])
+        return entries
     except OSError:
+        return []
+
+
+def _evict_if_needed(cache_dir: str, added_bytes: int) -> None:
+    """Keep the cache dir under IMG_PROXY_MAX_MB, deleting oldest first.
+
+    `added_bytes` is the size of the write that just landed, so the common
+    under-cap case never scans the directory; the scan runs only when the cap
+    is exceeded, and also collects orphaned .tmp files from crashed writes.
+    """
+    global _cache_bytes
+    max_bytes = config.IMG_PROXY_MAX_MB * 1024 * 1024
+    if _cache_bytes is None:
+        _cache_bytes = sum(size for _, _, size in _scan_cache(cache_dir))
+    _cache_bytes += added_bytes
+    if _cache_bytes <= max_bytes:
         return
-    total = sum(size for _, _, size in files)
-    files.sort(key=lambda t: t[1])
-    for path, _, size in files:
+    files = _scan_cache(cache_dir)
+    by_path = {p: size for p, _, size in files}
+    total = sum(by_path.values())
+    for path, _, _size in files:
         if total <= max_bytes:
             break
-        try:
-            os.remove(path)
-        except OSError:
-            continue
-        total -= size
-        sidecar = path[:-4] + ".json" if path.endswith(".img") else path[:-5] + ".img"
-        try:
-            os.remove(sidecar)
-        except OSError:
-            pass
+        sidecar = None
+        if path.endswith(".img"):
+            sidecar = path[:-4] + ".json"
+        elif path.endswith(".json"):
+            sidecar = path[:-5] + ".img"
+        for p in (path, sidecar):
+            if p is not None and p in by_path:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+                total -= by_path.pop(p)
+    _cache_bytes = total
 
 
 def _make_client(timeout: float) -> httpx.AsyncClient:
