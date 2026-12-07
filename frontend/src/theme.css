@@ -204,3 +204,15 @@
   background: rgba(91, 140, 255, 0.18);
   border-radius: 4px;
 }
+
+/*
+ * Customize-mode grid: extra empty space below the last row so the bottommost
+ * widget's resize handle is not glued to the bottom edge of the window (a
+ * pointer cannot leave the window, so without this there is no room to drag
+ * the bottom widget taller). The padding sits on the wrapper, not the grid
+ * container — RGL sets the container's height inline and Tailwind's
+ * border-box would eat the padding, adding no page height at all.
+ */
+.dashboard-customizing {
+  padding-bottom: 40vh;
+}

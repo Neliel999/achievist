@@ -177,13 +177,19 @@ export function Dashboard<ID extends string, Ctx>({
         </Surface>
       )}
 
-      {width !== undefined ? (
-        <ReactGridLayout {...gridProps} width={width}>
-          {cells}
-        </ReactGridLayout>
-      ) : (
-        <MeasuredGrid {...gridProps}>{cells}</MeasuredGrid>
-      )}
+      {/* In customize mode the grid gets extra empty space below the last row:
+          a pointer can't leave the window, so without it the bottommost
+          widget's resize handle often sits at the very bottom edge of the
+          viewport after scrolling and there is no room to drag it down. */}
+      <div className={isCustomizing ? "dashboard-customizing" : undefined}>
+        {width !== undefined ? (
+          <ReactGridLayout {...gridProps} width={width}>
+            {cells}
+          </ReactGridLayout>
+        ) : (
+          <MeasuredGrid {...gridProps}>{cells}</MeasuredGrid>
+        )}
+      </div>
     </>
   );
 }

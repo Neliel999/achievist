@@ -107,10 +107,15 @@ describe("Dashboard grid", () => {
     await screen.findByRole("heading", { name: "Alpha" });
     expect(screen.queryByRole("group", { name: /customize dashboard/i })).not.toBeInTheDocument();
     expect(document.querySelector(".dashboard-drag-handle")).toBeNull();
+    // no extra room below the grid outside customize mode
+    expect(document.querySelector(".dashboard-customizing")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Customize" }));
     expect(screen.getByRole("group", { name: /customize dashboard/i })).toBeInTheDocument();
     expect(document.querySelectorAll(".dashboard-drag-handle").length).toBe(3);
+    // customize mode adds drop room below the last row (theme.css pads the
+    // wrapper), so the bottommost widget's resize handle is reachable
+    expect(document.querySelector(".dashboard-customizing")).not.toBeNull();
   });
 
   it("moves a cell with the arrow buttons and saves positions at the schema version", async () => {
