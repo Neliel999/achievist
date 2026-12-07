@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Game, GameDeck } from "../../types";
 import { GameCard } from "./GameCard.tsx";
+import { Surface } from "../../components/ui";
 
 type DeckGame = Game & { deck: GameDeck };
 
@@ -116,10 +117,11 @@ export function GameDeckCard({
       }
     >
       {Array.from({ length: layers }, (_, i) => (
-        <div
+        <Surface
           key={i}
+          variant="raised"
           aria-hidden
-          className="absolute inset-0 rounded-card border border-line bg-ink-800"
+          className="absolute inset-0"
           style={{ transform: `translate(${(i + 1) * STACK_STEP}px, ${(i + 1) * STACK_STEP}px)` }}
         />
       ))}

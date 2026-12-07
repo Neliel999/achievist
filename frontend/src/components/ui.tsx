@@ -25,25 +25,35 @@ export const primaryButtonClass =
  * the ambient backdrop; `hover` adds the lift + glow used by clickable cards
  * (`hover-lift` is what the reduced-motion block in theme.css pins back).
  */
+const SURFACE_SKINS: Record<string, string> = {
+  solid: "border-line bg-ink-850",
+  glass: "border-line/50 bg-ink-850/45 backdrop-blur-md",
+  // decorative stack layer behind a deck card
+  raised: "border-line bg-ink-800",
+  // accent-tinted banner / highlight
+  accent: "border-accent/30 bg-accent/10",
+  "accent-strong": "border-accent/60 bg-ink-850 ring-1 ring-accent/25",
+};
+
 export function Surface({
   children,
   className = "",
   variant = "solid",
   hover = false,
+  as = "div",
   ...rest
 }: {
-  children: ReactNode;
+  children?: ReactNode;
   className?: string;
-  variant?: "solid" | "glass";
+  variant?: keyof typeof SURFACE_SKINS;
   hover?: boolean;
-} & HTMLAttributes<HTMLDivElement>) {
-  const skin =
-    variant === "glass"
-      ? "border-line/50 bg-ink-850/45 backdrop-blur-md"
-      : "border-line bg-ink-850";
+  /** "button" for clickable cards — keeps native button semantics/a11y. */
+  as?: "div" | "button";
+} & HTMLAttributes<HTMLElement>) {
+  const Comp = as;
   return (
-    <div
-      className={`rounded-card border ${skin} ${
+    <Comp
+      className={`rounded-card border ${SURFACE_SKINS[variant]} ${
         hover
           ? "hover-lift transition duration-200 hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-glow"
           : ""
@@ -51,7 +61,7 @@ export function Surface({
       {...rest}
     >
       {children}
-    </div>
+    </Comp>
   );
 }
 

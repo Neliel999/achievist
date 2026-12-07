@@ -61,11 +61,7 @@ function MilestoneTrackCard({
   const pct = next ? Math.min(100, (next.current / next.threshold) * 100) : 100;
 
   return (
-    <div
-      className={`rounded-card border bg-ink-850 p-4 ${
-        fresh ? "border-accent/60 ring-1 ring-accent/25" : "border-line"
-      }`}
-    >
+    <Surface variant={fresh ? "accent-strong" : "solid"} className="p-4">
       <div className="flex items-center justify-between gap-2 text-xs uppercase tracking-wide text-faint">
         <span className="flex items-center gap-2">
           {icon}
@@ -156,7 +152,7 @@ function MilestoneTrackCard({
           })}
         </div>
       )}
-    </div>
+    </Surface>
   );
 }
 

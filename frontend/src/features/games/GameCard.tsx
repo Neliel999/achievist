@@ -3,7 +3,7 @@ import type { Game, GameDeck } from "../../types";
 import { fmtPlaytime, fmtDate, fmtHours } from "../../lib/format";
 import { platformLabel } from "../../lib/platforms";
 import { PlatformBadge } from "../../components/PlatformBadge.tsx";
-import { ProgressBar, Tag } from "../../components/ui.tsx";
+import { ProgressBar, Surface, Tag } from "../../components/ui.tsx";
 
 // Only sgdb_cover_url is genuine landscape art (SGDB's 460x215/920x430 grids,
 // close to this card's aspect ratio). igdb_cover_url is IGDB's t_cover_big_2x
@@ -50,10 +50,12 @@ export function GameCard({
         : null;
 
   return (
-    <button
+    <Surface
+      as="button"
       onClick={onClick}
       aria-pressed={selected}
-      className={`group hover-lift relative flex h-32 w-full overflow-hidden rounded-card border border-line bg-ink-850 text-left transition duration-200 hover:-translate-y-0.5 hover:border-accent/30 hover:shadow-glow${selected ? " ring-2 ring-accent" : ""}`}
+      hover
+      className={`group relative flex h-32 w-full overflow-hidden text-left${selected ? " ring-2 ring-accent" : ""}`}
     >
       {selected && <CheckCircle2 size={20} className="absolute left-2 top-2 z-20 text-accent" />}
       {wide ? (
@@ -169,6 +171,6 @@ export function GameCard({
           )}
         </div>
       </div>
-    </button>
+    </Surface>
   );
 }

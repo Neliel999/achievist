@@ -138,9 +138,10 @@ function Row({ entry, rank, highlight }: { entry: LeaderboardEntry; rank: number
 function SharedGameRow({ game, onCompare }: { game: SharedGame; onCompare: () => void }) {
   const leader = game.players[0];
   return (
-    <button
+    <Surface
+      as="button"
       onClick={onCompare}
-      className="w-full rounded-card border border-line bg-ink-850 p-3.5 text-left transition hover:border-ink-600 sm:p-4"
+      className="w-full p-3.5 text-left transition hover:border-ink-600 sm:p-4"
     >
       <div className="flex items-center gap-3">
         <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-ink-700 text-muted">
@@ -180,7 +181,7 @@ function SharedGameRow({ game, onCompare }: { game: SharedGame; onCompare: () =>
           );
         })}
       </div>
-    </button>
+    </Surface>
   );
 }
 
@@ -327,10 +328,10 @@ export function LeaderboardPage() {
       {!data ? (
         <div className="py-8 text-center text-muted">Loading…</div>
       ) : !data.you_share ? (
-        <div className="mb-5 rounded-card border border-accent/30 bg-accent/10 px-4 py-3 text-sm text-slate-200">
+        <Surface variant="accent" className="mb-5 px-4 py-3 text-sm text-slate-200">
           You're not sharing your stats yet — turn on <strong>Compare achievements with family</strong>{" "}
           from your profile (click your avatar above) so you show up for everyone else too.
-        </div>
+        </Surface>
       ) : null}
 
       {data && (

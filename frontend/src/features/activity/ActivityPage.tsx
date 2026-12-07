@@ -131,10 +131,11 @@ export function ActivityPage() {
         ) : (
           <div className="space-y-2">
             {data.feed.map((f) => (
-              <button
+              <Surface
+                as="button"
                 key={`${f.platform_game_id}-${f.day}`}
                 onClick={() => navigate(`/games/${f.platform_game_id}`)}
-                className="flex w-full items-center gap-3 rounded-card border border-line bg-ink-850 p-3 text-left transition hover:border-ink-600 hover:bg-ink-800"
+                className="flex w-full items-center gap-3 p-3 text-left transition hover:border-ink-600 hover:bg-ink-800"
               >
                 <div className="h-12 w-20 flex-shrink-0 overflow-hidden rounded bg-ink-900">
                   {f.cover_url ? (
@@ -161,7 +162,7 @@ export function ActivityPage() {
                     <img key={i} src={ic} alt="" className="h-8 w-8 rounded object-cover" loading="lazy" />
                   ))}
                 </div>
-              </button>
+              </Surface>
             ))}
           </div>
         )}
