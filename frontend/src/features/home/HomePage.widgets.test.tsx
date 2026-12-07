@@ -56,6 +56,9 @@ const game = (over: Partial<Game> = {}): Game => ({
   completion_pct: 60,
   last_played_at: "2026-03-01T20:00:00Z",
   hltb_remaining: null,
+  canonical_game_id: null,
+  canonical_name: null,
+  deck: null,
   ...over,
 });
 

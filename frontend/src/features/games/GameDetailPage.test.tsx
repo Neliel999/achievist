@@ -51,6 +51,9 @@ const game = (over: Partial<GameDetail> = {}): GameDetail => ({
   completion_pct: 40.4, // rounds to 40
   last_played_at: "2026-02-01T12:00:00Z",
   hltb_remaining: null,
+  canonical_game_id: null,
+  canonical_name: null,
+  deck: null,
   hltb_main: 12,
   hltb_extra: 20,
   hltb_complete: 30,
