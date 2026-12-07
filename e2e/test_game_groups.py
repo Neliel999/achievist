@@ -33,8 +33,9 @@ async def test_grouped_entries_form_a_deck_that_expands_in_place(page, base_url)
         await front.wait_for(timeout=5000)
         # wait for the reload that turns the two entries into one deck:
         # a single card left, so a single progress bar
-        await page.get_by_role("progressbar").first.wait_for(timeout=5000)
-        await page.wait_for_function("document.querySelectorAll('[role=progressbar]').length === 1")
+        # wait for the reload that forms the deck: the second member leaves the
+        # list (don't count progressbars page-wide — other components render them too)
+        await page.get_by_role("heading", name="A Game In Progress").first.wait_for(state="detached", timeout=5000)
         # both entries are now one deck: the second one is no longer listed on its own
         assert await page.get_by_role("heading", name="A Game In Progress").count() == 0
         collapsed_y = await _front_y(page)
