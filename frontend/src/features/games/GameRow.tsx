@@ -1,3 +1,6 @@
+import type { ComponentType } from "react";
+import { Link } from "react-router-dom";
+import { motion } from "motion/react";
 import { Trophy, Clock, Hourglass } from "lucide-react";
 import type { Game } from "../../types";
 import { fmtPlaytime, fmtDate, fmtHours } from "../../lib/format";
@@ -12,11 +15,15 @@ function banner(g: Game): string | null {
 export function GameRow({
   game,
   onClick,
+  to,
   showRemaining,
   selected,
 }: {
   game: Game;
   onClick?: () => void;
+  // Route to navigate to on activation — renders a real link (cmd-click works);
+  // without it, a <button> (multi-select toggle).
+  to?: string;
   // See GameCard: only shown when the list is ordered by time-to-100%.
   showRemaining?: boolean;
   // Multi-select (grouping) state: highlighted, nothing else changes here.
@@ -28,14 +35,19 @@ export function GameRow({
   const played = fmtDate(game.last_played_at);
   const remaining = showRemaining ? fmtHours(game.hltb_remaining) : null;
 
+  // Same pattern as Surface: a real <Link> when routed (cmd-click works),
+  // a <button> in multi-select mode. ComponentType<any> because Link's `to`
+  // and button's HTML attrs don't share a props type.
+  const Root = (to ? Link : "button") as ComponentType<any>;
   return (
-    <button
+    <Root
+      to={to}
       onClick={onClick}
       className={`group flex w-full items-center gap-3 rounded-lg border border-line bg-ink-850 px-3 py-2 text-left transition hover:border-ink-600 hover:bg-ink-800${selected ? " ring-2 ring-accent" : ""}`}
     >
       <div className="h-9 w-16 flex-shrink-0 overflow-hidden rounded bg-ink-900">
         {art ? (
-          <img src={art} alt="" className="h-full w-full object-cover" loading="lazy" />
+          <motion.img src={art} alt="" layoutId={`game-art-${game.platform_game_id}`} className="h-full w-full object-cover" loading="lazy" />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-faint">
             <Trophy size={13} />
@@ -75,6 +87,6 @@ export function GameRow({
       <div className="hidden flex-shrink-0 sm:block">
         <PlatformBadge platform={game.platform} console={game.psn_console} />
       </div>
-    </button>
+    </Root>
   );
 }

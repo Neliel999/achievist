@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { Search, List, LayoutGrid, Gamepad2, ListChecks, Lightbulb } from "lucide-react";
 import { api } from "../../api";
 import { useDebounce } from "../../hooks/useDebounce";
@@ -47,7 +47,6 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [hasAnyAccount, setHasAnyAccount] = useState<boolean | null>(null);
-  const navigate = useNavigate();
 
   const [view, setView] = useState<ViewMode>(
     () => (localStorage.getItem("pantheon.view") as ViewMode) || "grid",
@@ -229,7 +228,7 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   // on a freshly-mounted, mostly-empty list (a no-op). Only restores when the
   // filters match what they were when we left.
   //
-  // Saved explicitly at the moment of navigating away (in openGame below),
+  // Saved explicitly at the moment of navigating away (in saveScroll below),
   // not from an unmount-cleanup effect — by the time a route change actually
   // unmounts this page, the scroll position has often already reset to 0,
   // so that timing can't be trusted.
@@ -277,12 +276,6 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
     } catch {
       /* ignore */
     }
-  }
-
-  // List rows are still buttons — they navigate imperatively.
-  function openGame(id: number) {
-    saveScroll();
-    navigate(`/games/${id}`);
   }
 
   return (
@@ -494,7 +487,8 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
               game={g}
               showRemaining={sort === "fastest"}
               selected={selecting ? isSelected(g) : undefined}
-              onClick={selecting ? () => toggleSelected(g) : () => openGame(g.platform_game_id)}
+              to={selecting ? undefined : `/games/${g.platform_game_id}`}
+              onClick={selecting ? () => toggleSelected(g) : saveScroll}
             />
           ))}
         </div>

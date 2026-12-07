@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import type { Game, GameDeck } from "../../types";
 import { GameCard } from "./GameCard.tsx";
 import { Surface } from "../../components/ui";
+import { usePageTransition } from "../../lib/motion";
 
 type DeckGame = Game & { deck: GameDeck };
 
@@ -85,6 +86,7 @@ export function GameDeckCard({
   };
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<Placement>("down");
+  const fanTransition = usePageTransition();
   useLayoutEffect(() => {
     if (!expanded || !wrapperRef.current) return;
     const measure = () => {
@@ -108,8 +110,9 @@ export function GameDeckCard({
   const layers = expanded ? 0 : Math.min(deck.members.length - 1, 3);
 
   return (
-    <div
+    <motion.div
       ref={wrapperRef}
+      layout
       className="relative"
       style={
         layers
@@ -133,7 +136,13 @@ export function GameDeckCard({
         {frontCard}
       </div>
       {expanded && (
-        <div className={`absolute z-30 w-full space-y-1.5 ${PLACEMENT_CLS[placement]}`}>
+        <motion.div
+          layout
+          className={`absolute z-30 w-full space-y-1.5 ${PLACEMENT_CLS[placement]}`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={fanTransition}
+        >
           {deck.members.map((m, i) => (
             <motion.div
               key={m.platform_game_id}
@@ -149,8 +158,8 @@ export function GameDeckCard({
               />
             </motion.div>
           ))}
-        </div>
+        </motion.div>
       )}
-    </div>
+    </motion.div>
   );
 }
