@@ -19,7 +19,9 @@ async def _front_y(page) -> float:
 async def test_grouped_entries_form_a_deck_that_expands_in_place(page, base_url):
     listed = await page.request.get(f"{base_url}/api/games")
     ids = [g["platform_game_id"] for g in (await listed.json())["games"]]
-    assert len(ids) == 2
+    # The two deck members are seeded as platform_game ids 1 and 2; the recap
+    # seed adds more library entries, so assert a subset, not an exact count.
+    assert {1, 2} <= set(ids)
     try:
         await page.goto(f"{base_url}/?tab=games", wait_until="networkidle")
 
