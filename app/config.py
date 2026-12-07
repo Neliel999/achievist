@@ -1,7 +1,12 @@
+import logging
 import os
+import re
+
 from dotenv import load_dotenv
 
 load_dotenv()
+
+log = logging.getLogger(__name__)
 
 STEAM_API_KEY = os.getenv("STEAM_API_KEY", "")
 STEAM_ID = os.getenv("STEAM_ID", "")
@@ -79,11 +84,23 @@ GOOGLE_SEARCH_ENGINE_ID = os.getenv("GOOGLE_SEARCH_ENGINE_ID", "")
 # comma-separated list of additional hosts to allow beyond the built-in CDN
 # list (e.g. a self-hosted Nextcloud) — also add them to KNOWN_HOSTS in
 # frontend/src/lib/imgUrl.ts or the frontend will not rewrite their URLs.
-IMG_PROXY_EXTRA_HOSTS = [
-    h.strip().lower().rstrip(".")
-    for h in os.getenv("IMG_PROXY_EXTRA_HOSTS", "").split(",")
-    if h.strip()
-]
+# Entries must look like real registrable hosts (at least one dot, hostname
+# characters only): a bare suffix such as "com" would suffix-match every
+# .com site and turn the proxy into an open fetcher.
+def _parse_extra_hosts(raw: str) -> list[str]:
+    out = []
+    for h in raw.split(","):
+        h = h.strip().lower().rstrip(".")
+        if not h:
+            continue
+        if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", h):
+            log.warning("imgproxy: ignoring invalid IMG_PROXY_EXTRA_HOSTS entry %r", h)
+            continue
+        out.append(h)
+    return out
+
+
+IMG_PROXY_EXTRA_HOSTS = _parse_extra_hosts(os.getenv("IMG_PROXY_EXTRA_HOSTS", ""))
 IMG_PROXY_CACHE_DIR = os.getenv("IMG_PROXY_CACHE_DIR", "/data/img_cache")
 IMG_PROXY_TTL_SECONDS = int(os.getenv("IMG_PROXY_TTL_SECONDS", str(30 * 24 * 3600)))
 IMG_PROXY_MAX_MB = int(os.getenv("IMG_PROXY_MAX_MB", "512"))

@@ -245,3 +245,16 @@ async def test_rate_limit_429(client, monkeypatch):
     third = await client.get("/api/img", params={"url": ALLOWED})
     assert (first.status_code, second.status_code) == (200, 200)
     assert third.status_code == 429
+
+
+def test_parse_extra_hosts_rejects_suffixes_and_garbage():
+    from app.config import _parse_extra_hosts
+
+    assert _parse_extra_hosts("nextcloud.example.com, files.example.org.") == [
+        "nextcloud.example.com",
+        "files.example.org",
+    ]
+    # A bare public suffix or malformed entry must not widen the allowlist.
+    assert _parse_extra_hosts("com") == []
+    assert _parse_extra_hosts("evil..com, nota host!, .hidden") == []
+    assert _parse_extra_hosts("") == []
