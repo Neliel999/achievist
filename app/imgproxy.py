@@ -179,7 +179,14 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
                     log.warning("imgproxy: upstream %s for %s", resp.status_code, url)
                     return stale()
                 body = resp.content
-                content_type = resp.headers.get("content-type") or "application/octet-stream"
+                media = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+                if not media.startswith("image/"):
+                    # The allowlist includes whole websites (e.g.
+                    # retroachievements.org), not just image CDNs — never
+                    # serve upstream bytes as their claimed type from our
+                    # origin; downgrade to a non-renderable type.
+                    media = "application/octet-stream"
+                content_type = media or "application/octet-stream"
                 await asyncio.to_thread(_cache_write, cache_dir, url, body, content_type)
                 return body, content_type
             log.warning("imgproxy: too many redirects for %s", url)

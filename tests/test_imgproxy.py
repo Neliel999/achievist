@@ -182,6 +182,22 @@ async def test_network_error_without_cache_502(client, monkeypatch):
     assert resp.status_code == 502
 
 
+async def test_non_image_content_type_downgraded_and_hardened(client, monkeypatch):
+    # The allowlist includes whole websites (retroachievements.org & co.), so
+    # an upstream text/html response must never be served as HTML from our
+    # origin: downgraded to octet-stream plus nosniff/CSP headers.
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"<html><script>alert(1)</script></html>",
+                              headers={"Content-Type": "text/html; charset=utf-8"})
+
+    mock_upstream(monkeypatch, handler)
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/octet-stream"
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    assert "default-src 'none'" in resp.headers["content-security-policy"]
+
+
 async def test_cache_eviction_respects_size_cap(client, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "IMG_PROXY_MAX_MB", 0)  # cap of 0 bytes: evict everything
     mock_upstream(monkeypatch, ok_image)

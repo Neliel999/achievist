@@ -3222,6 +3222,11 @@ async def proxy_image(url: str = Query(...)):
         headers={
             "Content-Type": content_type,
             "Cache-Control": "public, max-age=31536000, immutable",
+            # imgproxy downgrades non-image content types to
+            # application/octet-stream; these headers are the second line of
+            # defense so this origin can never render upstream markup.
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
         },
     )
 
