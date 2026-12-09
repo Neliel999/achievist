@@ -1,5 +1,5 @@
 import { LayoutGrid, RotateCcw } from "lucide-react";
-import { SectionHeading, Surface } from "../../components/ui";
+import { SectionHeading, Surface } from "../../../components/ui";
 import { WidgetIcon } from "./WidgetIcon";
 import type { WidgetDefinition } from "./types";
 

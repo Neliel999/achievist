@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { WidgetPrefs } from "../../types";
+import type { WidgetPrefs } from "../../../types";
 
 /**
  * The shapes a dashboard page's widget catalog is built from — the generic

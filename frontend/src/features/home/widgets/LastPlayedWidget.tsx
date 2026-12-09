@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Play } from "lucide-react";
-import { ProgressBar } from "../../components/ui";
-import { fmtPlaytime, fmtRelative } from "../../lib/format";
-import { platformLabel } from "../../lib/platforms";
-import type { Game } from "../../types";
+import { ProgressBar } from "../../../components/ui";
+import { fmtPlaytime, fmtRelative } from "../../../lib/format";
+import { platformLabel } from "../../../lib/platforms";
+import type { Game } from "../../../types";
 import type { WidgetContext } from "./types";
 
 /** Pointer travel (px) that counts as a deliberate swipe, not a tap. */

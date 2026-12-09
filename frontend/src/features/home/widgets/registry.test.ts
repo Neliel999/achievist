@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HomeLayout } from "../../types";
+import type { HomeLayout } from "../../../types";
 import { widgetSetting, DEFAULT_HOME_LAYOUT, WIDGETS, WIDGET_IDS } from "./registry";
 
 /**

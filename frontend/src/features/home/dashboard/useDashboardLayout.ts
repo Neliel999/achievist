@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useToast } from "../../lib/toast";
-import type { HomeLayout, WidgetPrefs } from "../../types";
+import { useToast } from "../../../lib/toast";
+import type { HomeLayout, WidgetPrefs } from "../../../types";
 import {
   applyGridItems,
   gridItemsFor,

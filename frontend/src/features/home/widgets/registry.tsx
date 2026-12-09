@@ -6,7 +6,7 @@ import { PlatformBreakdownWidget } from "./PlatformBreakdownWidget";
 import { QuickWinsWidget } from "./QuickWinsWidget";
 import { RecentUnlocksWidget } from "./RecentUnlocksWidget";
 import type { HomeWidgetDefinition, WidgetId } from "./types";
-import type { HomeLayout, PlatformChart, WidgetSettings } from "../../types";
+import type { HomeLayout, PlatformChart, WidgetSettings } from "../../../types";
 import { DEFAULT_W } from "../dashboard/layout";
 
 export type { QuickWinItem, WidgetContext, WidgetId } from "./types";

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ChevronDown, ChevronUp, GripVertical, SlidersHorizontal, X } from "lucide-react";
-import { Surface } from "../../components/ui";
+import { Surface } from "../../../components/ui";
 import { WidgetIcon } from "./WidgetIcon";
 import { WidgetSettings } from "./WidgetSettings";
 import { MAX_H, MAX_W } from "./layout";
