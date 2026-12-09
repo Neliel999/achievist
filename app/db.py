@@ -2348,3 +2348,55 @@ async def reset_failed_igdb_ids(conn, platform: str) -> None:
         "UPDATE platform_games SET igdb_id = NULL WHERE platform = %s AND igdb_id = -1",
         (platform,),
     )
+
+
+async def list_xbox_accounts_by_game_count(conn, user_id: int) -> list[dict]:
+    """This user's Xbox accounts, biggest stored library first (dedupe keeps it)."""
+    return await _fetch(
+        conn,
+        """
+        SELECT la.id, la.external_id, COUNT(ug.id) AS games
+        FROM linked_accounts la
+        LEFT JOIN user_games ug ON ug.linked_account_id = la.id
+        WHERE la.platform = 'xbox' AND la.user_id = %s
+        GROUP BY la.id, la.external_id
+        ORDER BY games DESC
+        """,
+        user_id,
+    )
+
+
+async def list_duplicate_xbox_game_groups(conn) -> list[dict]:
+    """Sets of Xbox games sharing a lowercased name: ids and names per set."""
+    return await _fetch(
+        conn,
+        """
+        SELECT lower(pg.name) AS key, array_agg(pg.id) AS ids, array_agg(pg.name) AS names
+        FROM platform_games pg
+        WHERE pg.platform = 'xbox'
+        GROUP BY lower(pg.name)
+        HAVING COUNT(*) > 1
+        """,
+    )
+
+
+async def list_duplicate_xbox_game_rows(conn, ids: list[int]) -> list[dict]:
+    """Earned/total achievement counts for those games, best candidate first."""
+    return await _fetch(
+        conn,
+        """
+        SELECT pg.id, COALESCE(MAX(ug.earned_achievements), 0) AS earned,
+               COALESCE(MAX(ug.total_achievements), 0) AS total
+        FROM platform_games pg
+        LEFT JOIN user_games ug ON ug.platform_game_id = pg.id
+        WHERE pg.id = ANY(%s)
+        GROUP BY pg.id
+        ORDER BY earned DESC, total DESC
+        """,
+        ids,
+    )
+
+
+async def delete_platform_games(conn, ids: list[int]) -> None:
+    """Delete these game rows (their achievements cascade)."""
+    await conn.execute("DELETE FROM platform_games WHERE id = ANY(%s)", (ids,))
