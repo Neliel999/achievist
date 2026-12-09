@@ -128,6 +128,7 @@ Copy `.env.example` to `.env` for these — none are required to start the app:
 | `BACKUP_KEEP_COUNT`, `BACKUP_INTERVAL_HOURS` | Backup retention count / schedule (defaults: 14 kept, every 24h) |
 | `COOKIE_SECURE` | `auto` (default), `true`, or `false` — whether the session cookie carries the Secure flag |
 | `IMG_PROXY_*` | Same-origin image proxy tuning (see "Image proxy" below) |
+| `PLATFORM_ICONS_DIR` | Directory of custom platform icons (see "Platform icons" below) |
 
 ## Image proxy
 
@@ -149,6 +150,36 @@ host (e.g. a self-hosted Nextcloud), add it to `IMG_PROXY_EXTRA_HOSTS` **and**
 to `KNOWN_HOSTS` in `frontend/src/lib/imgUrl.ts`. Do not add wildcard-DNS
 domains (`*.nip.io`, `*.sslip.io`, …) or public suffixes (`co.uk`) — the
 validation is syntactic, not a trust boundary.
+
+## Platform icons
+
+Platform badges in the UI are a colored dot plus a text label by default. To
+use your own icons instead, put image files in a local directory and mount it
+read-only into the app container (works with the prebuilt GHCR image — nothing
+is baked in at build time):
+
+```yaml
+# compose snippet, app service
+    environment:
+      PLATFORM_ICONS_DIR: /data/platform-icons
+    volumes:
+      - ./platform-icons:/data/platform-icons:ro   # your icons live here
+```
+
+Name files `<platform>.<ext>`, where `<platform>` is one of the supported
+platform keys (`steam`, `xbox`, `psn`, `epic`, `gog`, `retroachievements`,
+`wargaming`, `guildwars2`, `ubisoft`, `ea`, `googleplay`, `roblox`) and `<ext>`
+is `svg`, `png` or `webp` (if several formats exist for one platform, svg wins,
+then png, then webp). Files over 1 MiB and anything with another name or
+extension are ignored. With `PLATFORM_ICONS_DIR` unset or empty the feature is
+off and the stock dot + label badges are used — no change for existing
+installs.
+
+The server scans the directory once at startup: `GET /api/platform-icons`
+(behind login) returns the manifest `{etag, icons: {platform: url}}`, and
+`GET /api/platform-icons/<file>` serves each icon same-origin with an
+extension allowlist, explicit Content-Type, `nosniff` and a path-containment
+check. The UI renders them via `<img>`, so SVG scripts never execute.
 
 ## Backups
 
@@ -241,6 +272,7 @@ The frontend is a full SPA; these are the main endpoints it talks to (see `app/m
 | GET | `/api/activity` | Unlock heatmap, streaks, recent-activity feed |
 | GET | `/api/statistics` | Rarity/completion breakdowns, records, progression |
 | GET | `/api/platforms` | Connect-schema for every supported platform |
+| GET | `/api/platform-icons` | Custom platform icon manifest (empty unless `PLATFORM_ICONS_DIR` is set) |
 | GET / POST / DELETE | `/api/accounts` | List / connect / disconnect accounts |
 | POST | `/api/accounts/{id}/sync` | Sync a single account |
 | POST | `/api/sync` | Sync all accounts (202, or 409 if busy) |

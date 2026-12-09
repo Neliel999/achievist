@@ -96,6 +96,8 @@ EXPECTED_ROUTES: list[tuple[str, str, str]] = [
     ('/api/xbox-360-debug', 'GET', 'xbox_360_debug'),
     ('/api/exophase-debug', 'GET', 'exophase_debug'),
     ('/api/img', 'GET', 'proxy_image'),
+    ('/api/platform-icons', 'GET', 'platform_icon_manifest'),
+    ('/api/platform-icons/{filename}', 'GET', 'platform_icon_file'),
     ('/{full_path:path}', 'GET', 'spa_fallback'),
 ]
 

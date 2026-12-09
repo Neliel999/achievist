@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
-from app import config, db, jobs
+from app import config, db, jobs, platform_icons
 from app.db.accounts import account_exists, upsert_account
 from app.db.repair import cleanup_legacy_xbox_achievement_data
 from app.db.users import get_first_admin_id
@@ -33,6 +33,7 @@ from app.routers import (
     img as img_routes,
     leaderboard as leaderboard_routes,
     ops as ops_routes,
+    platform_icons as platform_icons_routes,
     setup as setup_routes,
     statistics as statistics_routes,
     summary as summary_routes,
@@ -89,6 +90,10 @@ async def lifespan(app: FastAPI):
     if any(cleanup_counts.values()):
         log.info("Xbox 360 achievement data cleanup: %s", cleanup_counts)
 
+    # Scan PLATFORM_ICONS_DIR once; the /api/platform-icons routes serve what
+    # this found (empty manifest when the feature is off).
+    platform_icons.load_icons()
+
     asyncio.create_task(run_sync())
     asyncio.create_task(_enrich_hltb())
     asyncio.create_task(_enrich_igdb())
@@ -122,6 +127,7 @@ app.include_router(accounts_routes.router)
 app.include_router(setup_routes.router)
 app.include_router(debug_routes.router)
 app.include_router(img_routes.router)
+app.include_router(platform_icons_routes.router)
 
 
 import mimetypes

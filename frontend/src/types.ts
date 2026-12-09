@@ -297,6 +297,14 @@ export interface PlatformSchema {
   fields: ConnectField[];
 }
 
+// GET /api/platform-icons: operator-supplied icon overrides from
+// PLATFORM_ICONS_DIR. icons maps a platform key to a same-origin URL; empty
+// when the feature is off (stock dot badges are used then).
+export interface PlatformIconsManifest {
+  etag: string;
+  icons: Record<string, string>;
+}
+
 export interface Account {
   id: number;
   platform: string;
