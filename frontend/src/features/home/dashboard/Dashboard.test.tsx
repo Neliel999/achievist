@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { HomeLayout } from "../types";
+import type { HomeLayout } from "../../types";
 import { Dashboard } from "./Dashboard";
 import { LAYOUT_SCHEMA_VERSION } from "./layout";
 import { useDashboardLayout } from "./useDashboardLayout";
@@ -9,7 +9,7 @@ import type { WidgetDefinition } from "./types";
 // The layout hook shouts through a toast when a save fails; these tests render
 // without the app's ToastProvider.
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), achievement: vi.fn() }));
-vi.mock("../components/Toast", () => ({ useToast: () => toast }));
+vi.mock("../../lib/toast", () => ({ useToast: () => toast }));
 
 type Ctx = Record<string, never>;
 

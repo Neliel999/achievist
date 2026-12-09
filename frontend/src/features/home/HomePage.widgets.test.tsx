@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChaseListItem, Game, HomeLayout, MilestonesResponse, PlatformSummary } from "../../types";
-import { LAYOUT_SCHEMA_VERSION } from "../../dashboard/layout";
+import { LAYOUT_SCHEMA_VERSION } from "./dashboard/layout";
 
 vi.mock("../../api", () => ({
   api: {

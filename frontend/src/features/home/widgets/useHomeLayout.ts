@@ -1,7 +1,7 @@
-import { api } from "../api";
+import { api } from "../../api";
 import { useDashboardLayout } from "../dashboard/useDashboardLayout";
 import { DEFAULT_HOME_LAYOUT, WIDGETS } from "./registry";
-import type { HomeLayout } from "../types";
+import type { HomeLayout } from "../../types";
 import type { WidgetId } from "./types";
 
 // Module-level so the hook's load/save effects don't re-fire on every render

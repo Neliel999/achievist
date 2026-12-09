@@ -4,7 +4,7 @@ import type {
   Game,
   MilestonesResponse,
   PlatformSummary,
-} from "../types";
+} from "../../types";
 import type { WidgetDefinition } from "../dashboard/types";
 
 export type { WidgetDefinition, WidgetSettingSpec } from "../dashboard/types";

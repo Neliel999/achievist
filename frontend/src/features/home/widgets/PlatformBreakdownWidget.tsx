@@ -1,8 +1,8 @@
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ProgressBar } from "../components/ui";
-import { fmtPlaytime } from "../lib/format";
-import { platformLabel } from "../lib/platforms";
-import type { PlatformChart } from "../types";
+import { ProgressBar } from "../../components/ui";
+import { fmtPlaytime } from "../../lib/format";
+import { platformLabel } from "../../lib/platforms";
+import type { PlatformChart } from "../../types";
 import type { WidgetContext } from "./types";
 
 /** One color per platform, wrapping around if there are more than this. */

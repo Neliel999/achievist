@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Game, MilestonesResponse, PlatformSummary } from "../types";
+import type { Game, MilestonesResponse, PlatformSummary } from "../../types";
 import { LastPlayedWidget } from "./LastPlayedWidget";
 import type { WidgetContext } from "./types";
 

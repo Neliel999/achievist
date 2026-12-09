@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown, History, Trophy } from "lucide-react";
-import { ProgressRing } from "../components/ui";
-import { fmtDate, fmtRelative } from "../lib/format";
-import { milestoneTier } from "../lib/milestoneTier";
-import type { MilestoneTrack } from "../types";
+import { ProgressRing } from "../../components/ui";
+import { fmtDate, fmtRelative } from "../../lib/format";
+import { milestoneTier } from "../../lib/milestoneTier";
+import type { MilestoneTrack } from "../../types";
 
 // A milestone crossed within this many days still reads as "just happened",
 // and gets the celebratory treatment rather than being filed away as history.

@@ -1,4 +1,4 @@
-import type { HomeLayout, WidgetPrefs, WidgetSettings } from "../types";
+import type { HomeLayout, WidgetPrefs, WidgetSettings } from "../../types";
 import type { WidgetDefinition } from "./types";
 
 /** Dashboard grid geometry. Sizes are spans, not pixels, so they survive any

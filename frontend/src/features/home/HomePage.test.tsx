@@ -22,7 +22,7 @@ vi.mock("../../api", () => ({
 
 // The layout hook calls useToast to report a failed save; these tests render
 // HomePage without the app's ToastProvider (same stub ProfileEditModal uses).
-vi.mock("../components/Toast", () => ({
+vi.mock("../../lib/toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), achievement: vi.fn() }),
 }));
 

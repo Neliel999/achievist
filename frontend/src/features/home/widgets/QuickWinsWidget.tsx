@@ -1,4 +1,4 @@
-import { platformLabel } from "../lib/platforms";
+import { platformLabel } from "../../lib/platforms";
 import type { WidgetContext } from "./types";
 
 /**

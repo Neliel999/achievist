@@ -1,5 +1,5 @@
-import { platformLabel } from "../lib/platforms";
-import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
+import { platformLabel } from "../../lib/platforms";
+import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
 import type { WidgetContext } from "./types";
 
 /**

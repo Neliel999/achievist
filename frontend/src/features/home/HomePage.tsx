@@ -3,9 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { Check, Gamepad2, Pencil } from "lucide-react";
 import { api } from "../../api";
 import { SectionHeading } from "../../components/ui";
-import { Dashboard } from "../../dashboard/Dashboard";
-import { widgetSetting, WIDGETS, type QuickWinItem, type WidgetContext } from "../../widgets/registry";
-import { useHomeLayout } from "../../widgets/useHomeLayout";
+import { Dashboard } from "./dashboard/Dashboard";
+import { widgetSetting, WIDGETS, type QuickWinItem, type WidgetContext } from "./widgets/registry";
+import { useHomeLayout } from "./widgets/useHomeLayout";
 import type {
   ChaseListItem,
   FamilyUnlockEvent,

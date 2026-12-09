@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HomeLayout, WidgetSettings } from "../types";
+import type { HomeLayout, WidgetSettings } from "../../types";
 import { DEFAULT_HOME_LAYOUT, WIDGETS, WIDGET_IDS } from "../widgets/registry";
 import {
   applyGridItems,

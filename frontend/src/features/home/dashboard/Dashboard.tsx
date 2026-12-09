@@ -3,13 +3,13 @@ import ReactGridLayout, { WidthProvider } from "react-grid-layout";
 import type { Layout as RGLLayoutItem } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
-import { Surface } from "../components/ui";
+import { Surface } from "../../components/ui";
 import { WidgetPicker } from "./WidgetPicker";
 import { WidgetShell } from "./WidgetShell";
 import { GRID_COLS, MAX_H, MAX_W, gridItemsFor, widgetPrefs, widgetSpan } from "./layout";
 import type { DashboardController } from "./useDashboardLayout";
 import type { WidgetDefinition } from "./types";
-import type { WidgetSettings } from "../types";
+import type { WidgetSettings } from "../../types";
 
 const MeasuredGrid = WidthProvider(ReactGridLayout);
 

@@ -1,5 +1,5 @@
 import { Trophy } from "lucide-react";
-import { fmtRelative } from "../lib/format";
+import { fmtRelative } from "../../lib/format";
 import type { WidgetContext } from "./types";
 
 /**
