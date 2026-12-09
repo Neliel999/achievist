@@ -160,3 +160,35 @@ describe("rarity breakdown bar", () => {
     expect(screen.getByText("Common")).toBeInTheDocument();
   });
 });
+
+describe("guide links", () => {
+  it("shows a labeled Guide chip on locked achievements only", async () => {
+    setup();
+
+    const chip = await screen.findByRole("link", { name: "Open the guide for Still Locked" });
+    expect(chip).toHaveTextContent("Guide");
+    // no cached link, steam game -> the client-side slug guess of the game page
+    expect(chip).toHaveAttribute("href", "https://truesteamachievements.com/game/Some-Game/achievements");
+    expect(screen.queryByRole("link", { name: /First Steps/ })).toBeNull();
+  });
+
+  it("prefers a server-confirmed per-achievement guide_url when present", async () => {
+    setup({
+      achs: achievements.map((a) =>
+        a.platform_ach_id === "a2"
+          ? { ...a, guide_url: "https://truesteamachievements.com/a9/still-locked-achievement" }
+          : a,
+      ),
+    });
+
+    const chip = await screen.findByRole("link", { name: "Open the guide for Still Locked" });
+    expect(chip).toHaveAttribute("href", "https://truesteamachievements.com/a9/still-locked-achievement");
+  });
+
+  it("links the header Guides entry to the game's guide page", async () => {
+    setup({ detail: game({ guide_url: "https://truesteamachievements.com/game/Some-Game/achievements" }) });
+
+    const guides = await screen.findByRole("link", { name: /Guides/ });
+    expect(guides).toHaveAttribute("href", "https://truesteamachievements.com/game/Some-Game/achievements");
+  });
+});

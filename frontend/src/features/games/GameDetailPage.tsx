@@ -9,8 +9,9 @@ import { PlatformBadge } from "../../components/PlatformBadge";
 import { PLATFORM_META } from "../../lib/platforms";
 import { RARITY_TIER_CLASS, RARITY_TIER_HEX, rarityTier } from "../../lib/rarity";
 import { gameDirectUrl, guideSearchUrl } from "../../lib/guideLink";
+import { GuideLink } from "../../components/GuideLink";
 import { ChangeCoverModal } from "./ChangeCoverModal";
-import { RarityBar, StatTile, Surface } from "../../components/ui";
+import { RarityBar, StatTile, Surface, ProgressBar } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
 import { bannerArt } from "../../lib/art";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
@@ -229,6 +230,17 @@ export function GameDetailPage() {
                   </a>
                 )}
                 {game && (
+                  <a
+                    href={game.guide_url || gameDirectUrl(game.platform, game.name) || guideSearchUrl(game.platform, game.name)}
+                    target="_blank"
+                    rel="noopener"
+                    title="Find guides for this game"
+                    className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+                  >
+                    Guides <ExternalLink size={11} />
+                  </a>
+                )}
+                {game && (
                   <button
                     onClick={() => setChangingCover(true)}
                     className="ml-auto inline-flex items-center gap-1 rounded-lg border border-line bg-ink-800/80 px-2 py-1 text-xs text-slate-200 transition hover:bg-ink-700"
@@ -274,12 +286,12 @@ export function GameDetailPage() {
             completion tile now carries a ring, because it sits with the list) */}
         <div className="border-b border-line/50 px-5 pb-4 pt-4">
           <div className="flex items-center gap-3">
-            <div className="h-2 flex-1 overflow-hidden rounded-full bg-ink-700">
-              <div
-                className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
+            <ProgressBar
+              pct={pct}
+              className="h-2 flex-1"
+              label="Completion"
+              title={`${game?.earned_achievements ?? 0} of ${game?.total_achievements ?? 0} achievements unlocked`}
+            />
             <span className="text-sm font-semibold tabular-nums text-slate-200">{pct}%</span>
           </div>
         </div>
@@ -324,7 +336,7 @@ export function GameDetailPage() {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-line/50 bg-ink-900/50 px-3 py-2 text-sm text-muted backdrop-blur-sm transition hover:text-slate-200 disabled:opacity-50"
                 >
                   <RefreshCw size={14} className={refreshingGuides ? "animate-spin" : ""} />
-                  Guide links
+                  Refresh guide links
                 </button>
               )}
               {user.is_admin && game && game.platform === "xbox" && (
@@ -353,7 +365,9 @@ export function GameDetailPage() {
                   return (
                     <li
                       key={a.platform_ach_id}
-                      className={`flex items-center gap-3 rounded-lg p-2 ${unlocked ? "bg-ink-800/60" : "opacity-60"}`}
+                      className={`flex items-center gap-3 rounded-lg border p-2 transition hover:border-accent/30 hover:bg-ink-800/50 ${
+                        unlocked ? "border-line/40 bg-ink-800/50" : "border-line/30 bg-ink-900/40"
+                      }`}
                     >
                       <div className="relative h-11 w-11 flex-shrink-0 overflow-hidden rounded-md bg-ink-900">
                         {a.icon_url ? (
@@ -389,20 +403,13 @@ export function GameDetailPage() {
                         )}
                       </div>
                       {!unlocked && game && (
-                        <a
-                          href={
-                            a.guide_url ||
-                            game.guide_url ||
-                            gameDirectUrl(game.platform, game.name) ||
-                            guideSearchUrl(game.platform, game.name, a.name)
-                          }
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title="Find a guide for this achievement"
-                          className="flex-shrink-0 rounded-md p-1.5 text-faint transition hover:bg-ink-700 hover:text-accent"
-                        >
-                          <ExternalLink size={14} />
-                        </a>
+                        <GuideLink
+                          platform={game.platform}
+                          gameName={game.name}
+                          achievementName={a.name}
+                          achievementGuideUrl={a.guide_url}
+                          gameGuideUrl={game.guide_url}
+                        />
                       )}
                     </li>
                   );
