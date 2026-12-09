@@ -646,9 +646,9 @@ h11==0.16.0 \
     # via
     #   httpcore
     #   uvicorn
-howlongtobeatpy==1.0.21 \
-    --hash=sha256:396db78b0246185f76a353625a0fb79844636a10801ffaab3e0c571f5cecb082 \
-    --hash=sha256:90f957a1700787ebc9df5ea1136db787780e993c2ec4ccf6e136a958b4ae044b
+howlongtobeatpy==1.0.24 \
+    --hash=sha256:7043f650ecb9cdc3e82b1424ab460e1f0801617d4b5f6ac85891615c278ad378 \
+    --hash=sha256:8b27ce0a0949bfd1bdc6a0aa7b1a5206bcedd89563d27c19d285a17112726c13
     # via -r requirements.in
 httpcore==1.0.9 \
     --hash=sha256:2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55 \
