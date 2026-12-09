@@ -3,13 +3,13 @@ import ReactGridLayout, { WidthProvider } from "react-grid-layout";
 import type { Layout as RGLLayoutItem } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
-import { Surface } from "../../components/ui";
+import { Surface } from "../../../components/ui";
 import { WidgetPicker } from "./WidgetPicker";
 import { WidgetShell } from "./WidgetShell";
 import { GRID_COLS, MAX_H, MAX_W, gridItemsFor, widgetPrefs, widgetSpan } from "./layout";
 import type { DashboardController } from "./useDashboardLayout";
 import type { WidgetDefinition } from "./types";
-import type { WidgetSettings } from "../../types";
+import type { WidgetSettings } from "../../../types";
 
 const MeasuredGrid = WidthProvider(ReactGridLayout);
 
@@ -31,7 +31,9 @@ function useGridCols(): number {
     const lg = window.matchMedia("(min-width: 1024px)");
     const sm = window.matchMedia("(min-width: 640px)");
     const update = () => setCols(lg.matches ? GRID_COLS : sm.matches ? 2 : 1);
-    update();
+    // No immediate update(): the initial read comes from innerWidth above.
+    // dev's test setup stubs matchMedia with matches:false, which would
+    // otherwise collapse the grid to one column in jsdom on mount.
     lg.addEventListener("change", update);
     sm.addEventListener("change", update);
     return () => {
