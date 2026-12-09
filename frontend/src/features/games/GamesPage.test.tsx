@@ -109,6 +109,24 @@ describe("GamesPage decks", () => {
     expect(await screen.findByLabelText(`${platformLabel("gog")!} 80%`)).toBeInTheDocument();
     expect(screen.getByLabelText(`${platformLabel("steam")!} 50%`)).toBeInTheDocument();
   });
+
+  it("collapses the expanded deck on a press outside the deck card, but not inside it", async () => {
+    setup();
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
+
+    fireEvent.click(frontCard());
+    await waitFor(() => expect(currentSearch).toBe("?deck=1"));
+    expect(screen.getByRole("heading", { level: 3, name: "Hades" })).toBeInTheDocument();
+
+    // a press inside the expanded deck (front card) is not an outside press
+    fireEvent.pointerDown(frontCard());
+    expect(currentSearch).toBe("?deck=1");
+
+    // a press anywhere else clears ?deck= and the fan exits
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(currentSearch).toBe(""));
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 3, name: "Hades" })).not.toBeInTheDocument());
+  });
 });
 
 describe("GamesPage grouping mode", () => {

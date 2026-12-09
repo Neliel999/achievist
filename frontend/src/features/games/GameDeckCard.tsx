@@ -106,12 +106,14 @@ export function GameDeckCard({
       selected={selected}
       showRemaining={showRemaining}
       onClick={selecting ? onToggleSelect : expanded ? onCollapse : onExpand}
-      // A layoutId must have exactly one mounted holder at any time: while
-      // expanded the front member's fan card holds "deck-art-<id>" (the art
-      // morphs from the front card into the fan slot), so the front card's
-      // own art drops its layoutId then. Deck ids are namespaced "deck-art-"
-      // so they never collide with the grid/list → detail "game-art-" ids.
-      artLayoutId={expanded ? null : `deck-art-${front.platform_game_id}`}
+      // The front card's art NEVER holds a layoutId (plain <img>): motion only
+      // frees a layoutId on unmount, and the front card stays mounted while
+      // expanded, so a front-held id would collide with the front member's
+      // fan card (two connected holders = the clumsy cross-morph) and would
+      // re-register mid-exit on collapse, hanging the fan's exit. Fan members
+      // use namespaced "deck-art-<id>" ids, so they never collide with the
+      // grid/list → detail "game-art-" ids either.
+      artLayoutId={null}
     />
   );
   const layers = expanded ? 0 : Math.min(deck.members.length - 1, 3);

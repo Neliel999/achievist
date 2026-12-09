@@ -70,6 +70,18 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   // The deck whose per-platform cards are fanned out, from ?deck=<canonical id>.
   const deckParam = searchParams.get("deck");
   const expandedDeck = deckParam ? Number(deckParam) : null;
+  // The expanded deck's wrapper element: a press anywhere outside it collapses
+  // the deck (clears ?deck=), not just a press on the front card.
+  const expandedDeckRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (expandedDeck === null) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const el = expandedDeckRef.current;
+      if (el && !el.contains(e.target as Node)) updateParam("deck", "");
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [expandedDeck]);
   // Grouping mode: cards are selected instead of opened, then grouped or
   // ungrouped in one go. A deck's front card stands for all of its members.
   const [selecting, setSelecting] = useState(false);
@@ -475,7 +487,9 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
                 {card}
               </div>
             ) : (
-              <div key={key}>{card}</div>
+              <div key={key} ref={isExpanded ? expandedDeckRef : undefined}>
+                {card}
+              </div>
             );
           })}
         </div>

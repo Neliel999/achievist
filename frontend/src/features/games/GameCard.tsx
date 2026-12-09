@@ -45,10 +45,13 @@ export function GameCard({
   deck?: GameDeck;
   // Multi-select (grouping) state: highlighted, nothing else changes here.
   selected?: boolean;
-  // Overrides the shared-element layoutId on the wide art; null disables it.
-  // A layoutId must have exactly one mounted holder at any time, so surfaces
-  // that render the same game next to its source (the deck fan) pass a
-  // namespaced id ("deck-art-…") instead of the default "game-art-…".
+  // Overrides the shared-element layoutId on the wide art; null renders a
+  // plain <img> instead of motion.img. A layoutId must have exactly one
+  // mounted holder at any time — and motion only UNREGISTERS a layoutId on
+  // unmount (changing/removing the prop on a mounted element is a no-op), so
+  // the holder must actually unmount. Surfaces that render the same game
+  // next to its source (the deck fan) pass a namespaced id ("deck-art-…")
+  // instead of the default "game-art-…".
   artLayoutId?: string | null;
 }) {
   const wide = landscapeArt(game);
@@ -83,14 +86,27 @@ export function GameCard({
         <>
           {/* full-bleed cover art, sharp — a left-side gradient (in the app's
               own ink colors) carries the text instead of blurring the art */}
-          <motion.img
-            src={wide}
-            alt=""
-            layoutId={artId}
-            onError={imgUrlFallback}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-            loading="lazy"
-          />
+          {artId === undefined ? (
+            // No shared element on this surface (deck front while expanded):
+            // a plain <img> — swapping element type unmounts the motion.img,
+            // which is what actually frees the layoutId for the fan card.
+            <img
+              src={wide}
+              alt=""
+              onError={imgUrlFallback}
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              loading="lazy"
+            />
+          ) : (
+            <motion.img
+              src={wide}
+              alt=""
+              layoutId={artId}
+              onError={imgUrlFallback}
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              loading="lazy"
+            />
+          )}
           <div className="absolute inset-0 bg-gradient-to-r from-ink-850 from-10% via-ink-850/85 via-45% to-transparent to-[90%]" />
           <div className="absolute inset-0 bg-gradient-to-t from-ink-850/40 to-transparent" />
         </>
