@@ -29,6 +29,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from app import config
+from app.http import make_client
 
 log = logging.getLogger(__name__)
 
@@ -270,7 +271,7 @@ def _evict_if_needed(cache_dir: str, added_bytes: int) -> None:
 
 
 def _make_client(timeout: float) -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=timeout)
+    return make_client(timeout=timeout)
 
 
 async def fetch_image(url: str) -> tuple[bytes, str] | None:

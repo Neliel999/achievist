@@ -4,7 +4,6 @@ Admin-only, read-only: each route dumps what the upstream API/HTML actually
 returned, so a sync bug can be diagnosed from evidence instead of guessed at.
 """
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
 from app import config
@@ -15,6 +14,7 @@ from app.db.admin import (
     list_xbox_games_by_missing_icons,
 )
 from app.deps import require_admin
+from app.http import make_client
 
 router = APIRouter()
 
@@ -62,7 +62,7 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
         else (owners or [{"xuid": tokens.xuid, "display_name": None, "username": "(signed-in account; no owner found)"}])
     )
 
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with make_client(timeout=30) as client:
         title_v1_resp = await client.get(
             f"{_ACH}/titles/{title_id}/achievements",
             params={"maxItems": 5},
@@ -147,7 +147,6 @@ async def exophase_debug(admin: dict = Depends(require_admin)):
     from app.platforms.exophase import (
         _EXOPHASE_TITLE_ALIASES,
         _to_slug,
-        fetch_earned_icons,
         fetch_games_list,
     )
 
@@ -159,7 +158,7 @@ async def exophase_debug(admin: dict = Depends(require_admin)):
         return {"error": "EXOPHASE_ACCESS_TOKEN not set — copy the ACCESS_TOKEN cookie from your browser on exophase.com"}
 
     pool = await get_pool()
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with make_client(timeout=30) as client:
         try:
             exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
         except Exception as e:

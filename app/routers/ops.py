@@ -1,8 +1,9 @@
 """Sync, backup and data-export routes.
 
-These read the sync module's live state (app/sync.py) rather than keeping a
-copy: `sync._sync_progress` is the dict the background sync mutates in place,
-so importing the names themselves would only snapshot the initial objects.
+These read the sync module's live state through app/sync.py's accessors
+(sync.sync_progress(), sync.unlock_events()) rather than keeping a copy: the
+background sync mutates those objects in place, so a stale snapshot would
+freeze the progress view.
 """
 
 import asyncio
@@ -29,7 +30,7 @@ async def sync_progress(user: dict = Depends(require_user)):
     # now — it only exposes platform names and progress counts, not
     # account data — but a genuinely per-user progress view would need its
     # own tracking structure rather than this single global dict.
-    return sync._sync_progress
+    return sync.sync_progress()
 
 
 @router.get("/api/unlocks/recent")
@@ -39,7 +40,7 @@ async def recent_unlocks(since: str = "", user: dict = Depends(require_user)):
     poll and toast. Pass `since` back as the `unlocked_at` of the last event
     you've already shown; omit it to get the most recent handful.
     """
-    events = [e for e in sync._unlock_events if e["user_id"] == user["id"]]
+    events = [e for e in sync.unlock_events() if e["user_id"] == user["id"]]
     if since:
         events = [e for e in events if e["unlocked_at"] > since]
     return {"events": events[-15:]}

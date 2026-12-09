@@ -13,6 +13,7 @@ from app.db.games import (
     upsert_platform_game,
     upsert_user_game,
 )
+from app.http import make_client
 from app.platforms.base import Platform
 from app.psn_auth import get_access_token, auth_headers
 
@@ -214,7 +215,7 @@ class PSNPlatform(Platform):
         # when nothing new was earned, or they'd keep their placeholder names.
         missing_details = await get_psn_games_missing_trophy_details(conn)
 
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with make_client(timeout=30) as client:
             account_id = await _resolve_account_id(client, headers, online_id)
 
             titles: list[dict] = []

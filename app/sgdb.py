@@ -4,6 +4,7 @@ import re
 import httpx
 
 from app import config
+from app.http import make_client
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ async def search_grid(name: str) -> str | None:
     if not headers:
         return None
     clean_name = _CLEAN_RE.sub('', name).strip()
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with make_client(timeout=15) as client:
         # Search for game
         resp = await client.get(
             f"{_BASE}/search/autocomplete/{clean_name}",

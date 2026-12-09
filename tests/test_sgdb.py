@@ -6,7 +6,6 @@ stub SteamGridDB responses so these run without real network access.
 """
 
 import httpx
-import pytest
 
 from app import config
 from app.sgdb import _best_backdrop, _headers, search_grid

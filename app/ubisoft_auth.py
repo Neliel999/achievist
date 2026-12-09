@@ -10,11 +10,12 @@ Setup (one-time):
 
 import json
 import logging
-import os
 from base64 import urlsafe_b64decode
 from pathlib import Path
 
 import httpx
+
+from app.http import make_client
 
 log = logging.getLogger(__name__)
 
@@ -86,7 +87,7 @@ async def refresh_session(stored: str | None = None) -> tuple[str, str]:
 
     is_session_ticket = stored.startswith("ewog")
 
-    async with httpx.AsyncClient(timeout=20) as client:
+    async with make_client(timeout=20) as client:
         if not is_session_ticket:
             # rememberMeTicket → renew to get a session ticket + profileId
             headers = {**_base_headers(), "Authorization": f"rm {stored}"}
