@@ -14,7 +14,8 @@ import httpx
 import pytest
 
 from app import auth, db
-from app.main import _sgdb_art_for, app
+from app.main import app
+from app.routers.admin import _sgdb_art_for
 from tests.conftest import requires_db
 
 pytestmark = pytest.mark.asyncio
