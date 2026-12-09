@@ -207,16 +207,28 @@ async def resolve_gamertag(tokens: XboxTokens, gamertag: str) -> str:
     return users[0]["id"]
 
 
+def _restrict_token_file() -> None:
+    """Make the persisted token owner-only — it is a live credential."""
+    try:
+        os.chmod(_TOKEN_FILE, 0o600)
+    except OSError as e:
+        log.warning("Could not set 0600 permissions on %s: %s", _TOKEN_FILE, e)
+
+
 def load_refresh_token() -> str | None:
     try:
-        return _TOKEN_FILE.read_text().strip() or None
+        token = _TOKEN_FILE.read_text().strip() or None
     except FileNotFoundError:
         return None
+    # A token written by an older build may still be group/world-readable.
+    _restrict_token_file()
+    return token
 
 
 def _save_refresh_token(token: str) -> None:
     try:
         _TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
         _TOKEN_FILE.write_text(token)
+        _restrict_token_file()
     except Exception as e:
         log.warning("Could not persist refresh token to %s: %s", _TOKEN_FILE, e)

@@ -1,0 +1,73 @@
+"""
+The Xbox and PSN refresh tokens are long-lived credentials persisted to the
+``/data`` volume. Written under the default umask they come out 0644 — world
+readable — so both platforms must land them at 0600 and tighten a file left
+behind by an older build. These tests run without a database or network: the
+token path is monkeypatched to a tmp_path file and the token is a stub.
+"""
+
+import os
+import stat
+from pathlib import Path
+
+import pytest
+
+from app import psn_auth, xbox_auth
+
+# Stub only — never a real platform credential.
+STUB_TOKEN = "stub-refresh-token-not-a-real-credential"
+
+# (module, its private load function) — xbox's loader is public, psn's is not.
+LOADERS = [
+    pytest.param(xbox_auth, xbox_auth.load_refresh_token, id="xbox"),
+    pytest.param(psn_auth, psn_auth._load_refresh_token, id="psn"),
+]
+MODULES = [
+    pytest.param(xbox_auth, id="xbox"),
+    pytest.param(psn_auth, id="psn"),
+]
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+@pytest.mark.parametrize("pre_existing_mode", [None, 0o644])
+@pytest.mark.parametrize("module", MODULES)
+def test_save_writes_0600(module, pre_existing_mode, tmp_path, monkeypatch):
+    """A freshly created token file is 0600, and so is one left at 0644.
+
+    Rewriting an existing file keeps its mode, so the stale-permissions case
+    needs the explicit chmod after the write just as much as a first write.
+    """
+    token_file = tmp_path / "refresh_token.txt"
+    if pre_existing_mode is not None:
+        token_file.write_text("old")
+        token_file.chmod(pre_existing_mode)
+    monkeypatch.setattr(module, "_TOKEN_FILE", token_file)
+
+    module._save_refresh_token(STUB_TOKEN)
+
+    assert token_file.read_text() == STUB_TOKEN
+    assert _mode(token_file) == 0o600
+
+
+@pytest.mark.parametrize(("module", "load"), LOADERS)
+def test_load_tightens_existing_loose_file(module, load, tmp_path, monkeypatch):
+    """Loading a token left at 0644 by an older build tightens it to 0600."""
+    token_file = tmp_path / "refresh_token.txt"
+    token_file.write_text(STUB_TOKEN)
+    token_file.chmod(0o644)
+    monkeypatch.setattr(module, "_TOKEN_FILE", token_file)
+
+    assert load() == STUB_TOKEN
+
+    assert _mode(token_file) == 0o600
+
+
+@pytest.mark.parametrize(("module", "load"), LOADERS)
+def test_load_missing_file_still_returns_none(module, load, tmp_path, monkeypatch):
+    """The permission tightening must not turn "not signed in" into an error."""
+    monkeypatch.setattr(module, "_TOKEN_FILE", tmp_path / "absent.txt")
+
+    assert load() is None
