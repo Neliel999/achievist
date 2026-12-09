@@ -45,6 +45,23 @@ def _to_slug(name: str) -> str:
     return s.strip("-")
 
 
+# Manual slug aliases for games with abbreviated/different names in our DB vs Exophase
+_EXOPHASE_TITLE_ALIASES: dict[str, str] = {
+    "pgr-4": "project-gotham-racing-4",
+    "pgr-3": "project-gotham-racing-3",
+    "gta-iv": "grand-theft-auto-iv",
+    "gta-iv-pc": "grand-theft-auto-iv",
+    "modern-warfare": "call-of-duty-4-modern-warfare",
+    "brothers-in-arms-hh": "brothers-in-arms-hells-highway",
+    "nfs-undercover": "need-for-speed-undercover",
+    "nfs-prostreet": "need-for-speed-prostreet",
+    "guitar-hero-iii": "guitar-hero-iii-legends-of-rock",
+    "medal-of-honor-airborne": "moh-airborne",
+    "alone-in-the-dark": "alone-in-the-dark-2008",
+    "kane-and-lynch-deadmen": "kane-lynch-dead-men",
+}
+
+
 async def fetch_games_list(
     client: httpx.AsyncClient, player_id: str, access_token: str, environment: str = "xbox"
 ) -> list[dict]:

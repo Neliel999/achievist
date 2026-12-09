@@ -183,31 +183,17 @@ async def _enrich_hltb() -> None:
     await asyncio.gather(*[_lookup(row) for row in rows])
 
 
-
-
-# Manual slug aliases for games with abbreviated/different names in our DB vs Exophase
-_EXOPHASE_TITLE_ALIASES: dict[str, str] = {
-    "pgr-4": "project-gotham-racing-4",
-    "pgr-3": "project-gotham-racing-3",
-    "gta-iv": "grand-theft-auto-iv",
-    "gta-iv-pc": "grand-theft-auto-iv",
-    "modern-warfare": "call-of-duty-4-modern-warfare",
-    "brothers-in-arms-hh": "brothers-in-arms-hells-highway",
-    "nfs-undercover": "need-for-speed-undercover",
-    "nfs-prostreet": "need-for-speed-prostreet",
-    "guitar-hero-iii": "guitar-hero-iii-legends-of-rock",
-    "medal-of-honor-airborne": "moh-airborne",
-    "alone-in-the-dark": "alone-in-the-dark-2008",
-    "kane-and-lynch-deadmen": "kane-lynch-dead-men",
-}
-
-
 async def _enrich_exophase_360_icons() -> None:
     """Fetch Xbox 360 achievement icons from Exophase (earned + locked via page scrape)."""
     if not config.EXOPHASE_PLAYER_ID:
         return
 
-    from app.platforms.exophase import fetch_games_list, fetch_earned_icons, _to_slug
+    from app.platforms.exophase import (
+        _EXOPHASE_TITLE_ALIASES,
+        _to_slug,
+        fetch_earned_icons,
+        fetch_games_list,
+    )
 
     access_token = config.EXOPHASE_ACCESS_TOKEN
     if not access_token:
