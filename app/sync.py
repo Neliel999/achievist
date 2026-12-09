@@ -9,6 +9,7 @@ never rebound, so a reader that holds one always sees the live state.
 
 import asyncio
 import logging
+import re
 
 from app import jobs
 from app.db import get_pool
@@ -66,6 +67,21 @@ def _record_unlock_events(rows: list[dict], user_id: int) -> None:
         del _unlock_events[: len(_unlock_events) - _UNLOCK_EVENTS_MAX]
 
 
+# Query params whose value is a credential. Several platforms pass theirs in
+# the URL query string (Steam: ?key=<api key>), and httpx's error strings embed
+# the request URL — so a failed sync would otherwise write the secret into the
+# progress feed served to every signed-in user, into linked_accounts.last_error
+# and into sync_runs.detail (which travels in database dumps).
+_CREDENTIAL_PARAM_RE = re.compile(
+    r"(?i)\b(key|token|api_key|access_token|refresh_token|password|secret|code)=[^&\s\"']+"
+)
+
+
+def _scrub_error(msg: str) -> str:
+    """Redact credential-looking query-param values from an error string."""
+    return _CREDENTIAL_PARAM_RE.sub(r"\1=<redacted>", msg)
+
+
 async def _sync_one_account(pool, account: dict) -> None:
     """Sync a single connected account, recording status + sync_run rows."""
     platform_cls = PLATFORMS.get(account["platform"])
@@ -107,6 +123,8 @@ async def _sync_one_account(pool, account: dict) -> None:
             # stringify to "" — fall back to the exception's type name so the UI
             # always shows *something* instead of a silent blank error.
             msg = str(exc) or type(exc).__name__
+            # ...but never let a credential in it reach the three sinks below.
+            msg = _scrub_error(msg)
             _sync_progress["platforms"][plat]["status"] = "error"
             _sync_progress["platforms"][plat]["error"] = msg
             if account.get("id"):

@@ -1,0 +1,158 @@
+"""Sync error strings must never carry a credential into shared state.
+
+A failed sync turns its exception into a message with
+``msg = str(exc) or type(exc).__name__``, and httpx's error strings embed the
+request URL. Several platforms put their secret in that URL's query string
+(Steam syncs with ``?key=<api key>``), so the raw message used to land in the
+in-memory progress feed served by ``GET /api/sync/progress`` to any signed-in
+user, in ``linked_accounts.last_error``, and in ``sync_runs.detail`` — which
+also travels in database dumps. ``_scrub_error`` is the single choke point
+that redacts those values; these are DB-free tests of it and of the sink
+wiring in ``_sync_one_account``.
+
+Every secret below is a throwaway stub.
+"""
+
+import httpx
+
+from app import sync
+from app.sync import _scrub_error
+
+_STUB_STEAM_KEY = "STUBSTEAMKEY0123456789"
+
+
+def test_steam_api_key_query_param_is_redacted():
+    msg = (
+        "Client error '401 Unauthorized' for url "
+        "'https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"
+        f"?key={_STUB_STEAM_KEY}&steamid=76561198000000000&include_appinfo=1'"
+    )
+
+    scrubbed = _scrub_error(msg)
+
+    assert _STUB_STEAM_KEY not in scrubbed
+    assert "key=<redacted>" in scrubbed
+    # Non-credential params and the surrounding message survive intact, so the
+    # error stays diagnosable in the UI.
+    assert "steamid=76561198000000000" in scrubbed
+    assert "include_appinfo=1" in scrubbed
+    assert scrubbed.startswith("Client error '401 Unauthorized' for url 'https://api.steampowered.com/")
+
+
+def test_every_credential_param_family_is_redacted():
+    url = (
+        "https://example.invalid/callback"
+        "?key=STUB-KEY&token=STUB-TOKEN&api_key=STUB-API-KEY"
+        "&access_token=STUB-ACCESS&refresh_token=STUB-REFRESH"
+        "&password=STUB-PASSWORD&secret=STUB-SECRET&code=STUB-CODE"
+        "&steamid=76561198000000000"
+    )
+
+    scrubbed = _scrub_error(url)
+
+    for stub in (
+        "STUB-KEY",
+        "STUB-TOKEN",
+        "STUB-API-KEY",
+        "STUB-ACCESS",
+        "STUB-REFRESH",
+        "STUB-PASSWORD",
+        "STUB-SECRET",
+        "STUB-CODE",
+    ):
+        assert stub not in scrubbed
+    assert scrubbed.count("<redacted>") == 8
+    assert "steamid=76561198000000000" in scrubbed
+
+
+def test_ordinary_error_text_is_left_alone():
+    for msg in (
+        "Sync failed: connect timeout",
+        "ReadTimeout",
+        "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"
+        "?steamid=76561198000000000&include_appinfo=1",
+        # `monkey` contains "key" but is not a `key=` param: the word boundary
+        # keeps ordinary words out of the scrubber.
+        "monkey=banana",
+        "the code is 42",
+    ):
+        assert _scrub_error(msg) == msg
+
+
+def test_type_name_fallback_survives_the_scrubber():
+    """Empty-stringifying exceptions fall back to the type name; keep it."""
+    assert _scrub_error("HTTPStatusError") == "HTTPStatusError"
+
+
+def test_empty_string_stays_empty():
+    assert _scrub_error("") == ""
+
+
+async def test_sync_failure_scrubs_all_three_sinks(monkeypatch):
+    """The scrub runs once, before the progress dict, last_error and sync_runs."""
+    url = (
+        "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"
+        f"?key={_STUB_STEAM_KEY}&steamid=76561198000000000"
+    )
+
+    def unauthorized(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, request=request)
+
+    class _FailingSteam:
+        async def sync(self, account, conn):
+            # Same path a real sync takes: httpx builds the message (and puts
+            # the request URL, key included, in it) inside raise_for_status().
+            async with httpx.AsyncClient(transport=httpx.MockTransport(unauthorized)) as client:
+                response = await client.get(url)
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    assert _STUB_STEAM_KEY in str(exc), "fixture must reproduce the leak"
+                    raise
+
+    class _Pool:
+        def connection(self):
+            class _Ctx:
+                async def __aenter__(self):
+                    return object()
+
+                async def __aexit__(self, *exc_info):
+                    return False
+
+            return _Ctx()
+
+    status_calls: list[tuple] = []
+    run_calls: list[tuple] = []
+
+    async def fake_start_sync_run(conn, platform, linked_account_id):
+        return 7
+
+    async def fake_set_account_status(conn, account_id, status, last_error=None):
+        status_calls.append((account_id, status, last_error))
+
+    async def fake_finish_sync_run(conn, run_id, status="ok", detail=None):
+        run_calls.append((run_id, status, detail))
+
+    monkeypatch.setattr(sync, "start_sync_run", fake_start_sync_run)
+    monkeypatch.setattr(sync, "set_account_status", fake_set_account_status)
+    monkeypatch.setattr(sync, "finish_sync_run", fake_finish_sync_run)
+    monkeypatch.setattr(sync, "PLATFORMS", {"steam": _FailingSteam})
+    monkeypatch.setitem(sync._sync_progress, "platforms", {})
+    monkeypatch.setitem(sync._sync_progress, "running", True)
+
+    account = {"id": 3, "user_id": 1, "platform": "steam", "external_id": "76561198000000000"}
+    await sync._sync_one_account(_Pool(), account)
+
+    progress_error = sync._sync_progress["platforms"]["steam"]["error"]
+    assert _STUB_STEAM_KEY not in progress_error
+    assert "key=<redacted>" in progress_error
+    assert sync._sync_progress["platforms"]["steam"]["status"] == "error"
+
+    assert len(status_calls) == 1
+    _, status, last_error = status_calls[0]
+    assert status == "error"
+    assert _STUB_STEAM_KEY not in last_error
+    assert "key=<redacted>" in last_error
+
+    assert run_calls == [(7, "error", progress_error)]
+    assert _STUB_STEAM_KEY not in run_calls[0][2]
