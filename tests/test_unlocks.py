@@ -10,7 +10,8 @@ import httpx
 import pytest
 
 from app import auth, db, main as main_module
-from app.main import _UNLOCK_EVENTS_MAX, _record_unlock_events, _unlock_events, app
+from app.main import app
+from app.sync import _UNLOCK_EVENTS_MAX, _record_unlock_events, _unlock_events
 from tests.conftest import requires_db
 
 
