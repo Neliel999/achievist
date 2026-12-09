@@ -4,7 +4,6 @@ scraper) and the guide-link caching plumbing in app/db.py.
 """
 
 import httpx
-import pytest
 
 from app import config
 from app.db import _fetch, _fetchrow
