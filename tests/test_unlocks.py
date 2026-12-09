@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from app import auth, db, main as main_module
+from app import auth, db
 from app.main import app
 from app.sync import _UNLOCK_EVENTS_MAX, _record_unlock_events, _unlock_events
 from tests.conftest import requires_db
@@ -37,9 +37,9 @@ def _row(name: str, ts: datetime) -> dict:
 def test_record_unlock_events_caps_buffer():
     rows = [_row(f"ach-{i}", datetime(2026, 1, 1, tzinfo=timezone.utc)) for i in range(_UNLOCK_EVENTS_MAX + 20)]
     _record_unlock_events(rows, user_id=1)
-    assert len(main_module._unlock_events) == _UNLOCK_EVENTS_MAX
+    assert len(_unlock_events) == _UNLOCK_EVENTS_MAX
     # the oldest entries should have been dropped, newest kept
-    assert main_module._unlock_events[-1]["achievement_name"] == f"ach-{_UNLOCK_EVENTS_MAX + 19}"
+    assert _unlock_events[-1]["achievement_name"] == f"ach-{_UNLOCK_EVENTS_MAX + 19}"
 
 
 pytestmark = requires_db
