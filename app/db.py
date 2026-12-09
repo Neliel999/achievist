@@ -2285,6 +2285,17 @@ async def get_activity_feed(conn, user_id: int) -> list[dict]:
 # ── Admin tools, ops and diagnostics ────────────────────────────────────────
 
 
+async def get_first_admin_id(conn) -> int | None:
+    """Id of the oldest admin account, or None on a brand-new install.
+
+    The lifespan env-seed migration attaches server-level .env credentials to
+    this account (see config.env_seed_accounts), and skips seeding entirely
+    while no admin exists yet.
+    """
+    row = await _fetchrow(conn, "SELECT id FROM users WHERE is_admin ORDER BY id LIMIT 1")
+    return row["id"] if row else None
+
+
 async def clear_exophase_icons(conn) -> None:
     """Drop every Exophase-sourced icon so the enrichment pass refetches them."""
     await conn.execute(

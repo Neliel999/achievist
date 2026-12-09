@@ -1,19 +1,33 @@
+"""Application composition root.
+
+Nothing here but wiring: the lifespan (schema, migrations, background passes,
+scheduler), the FastAPI app, the router mounts and the SPA fallback at the
+bottom. Every route lives in app/routers/, so this module stays small and
+conflict-free; tests/test_route_inventory.py freezes the surface it mounts.
+"""
+
 import asyncio
 import logging
+
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
-from app import config, db, imgproxy, jobs
-from app.db import _fetchrow
-from app.jobs import _enrich_hltb, _enrich_igdb, _enrich_igdb_aliases, _enrich_sgdb
+from app import config, db, jobs
+from app.jobs import (
+    _enrich_hltb,
+    _enrich_igdb,
+    _enrich_igdb_aliases,
+    _enrich_sgdb,
+)
 from app.routers import (
     accounts as accounts_routes,
     admin as admin_routes,
     auth as auth_routes,
     debug as debug_routes,
     games as games_routes,
+    img as img_routes,
     leaderboard as leaderboard_routes,
     ops as ops_routes,
     setup as setup_routes,
@@ -53,13 +67,13 @@ async def lifespan(app: FastAPI):
     env_seeds = config.env_seed_accounts()
     if env_seeds:
         async with pool.connection() as conn:
-            admin = await _fetchrow(conn, "SELECT id FROM users WHERE is_admin ORDER BY id LIMIT 1")
-        if admin:
+            admin_id = await db.get_first_admin_id(conn)
+        if admin_id:
             for seed in env_seeds:
                 async with pool.connection() as conn:
-                    if not await db.account_exists(conn, admin["id"], seed["platform"]):
+                    if not await db.account_exists(conn, admin_id, seed["platform"]):
                         await db.upsert_account(
-                            conn, admin["id"], seed["platform"], seed["external_id"],
+                            conn, admin_id, seed["platform"], seed["external_id"],
                             seed["credentials"], seed.get("display_name"),
                         )
                         log.info("Seeded %s account from environment", seed["platform"])
@@ -104,54 +118,7 @@ app.include_router(ops_routes.router)
 app.include_router(accounts_routes.router)
 app.include_router(setup_routes.router)
 app.include_router(debug_routes.router)
-
-
-@app.get("/api/img")
-async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
-    """Proxy a remote image through the backend (allowlist + disk cache in
-    app/imgproxy.py), so clients that cannot reach the CDN directly still
-    see covers/icons. Non-allowlisted hosts are rejected with 400, and the
-    per-IP budget in imgproxy.allow_request keeps the public endpoint from
-    being used to hammer upstream hosts."""
-    retry_after = imgproxy.allow_request(request.client.host if request.client else "unknown")
-    if retry_after:
-        raise HTTPException(
-            status_code=429,
-            detail="rate limited",
-            headers={"Retry-After": str(retry_after), "Cache-Control": "no-store"},
-        )
-    if not imgproxy.host_allowed(url):
-        # Errors must never be cached by the browser or an intermediary: only
-        # successful proxied bodies carry the immutable cache header.
-        raise HTTPException(status_code=400, detail="host not allowed", headers={"Cache-Control": "no-store"})
-    try:
-        result = await imgproxy.fetch_image(url)
-    except imgproxy.Throttled:
-        # Admission control, not an upstream failure — say so, and tell the
-        # client when to retry.
-        raise HTTPException(
-            status_code=503,
-            detail="too many in-flight image fetches",
-            headers={"Retry-After": "5", "Cache-Control": "no-store"},
-        )
-    if result is None:
-        # Nothing was cached on this path (e.g. upstream over the size cap),
-        # so stale-if-error has nothing to serve — fail loudly but uncached.
-        raise HTTPException(status_code=502, detail="upstream fetch failed", headers={"Cache-Control": "no-store"})
-    body, content_type = result
-    return Response(
-        content=body,
-        headers={
-            "Content-Type": content_type,
-            "Cache-Control": "public, max-age=31536000, immutable",
-            # imgproxy downgrades non-image content types (incl. SVG) to
-            # application/octet-stream. nosniff stops MIME sniffing, but the
-            # header that actually prevents markup from rendering/executing
-            # on direct navigation is the sandboxed CSP — keep both.
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; sandbox",
-        },
-    )
+app.include_router(img_routes.router)
 
 
 import mimetypes
