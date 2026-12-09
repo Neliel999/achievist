@@ -1,3 +1,5 @@
+import { useEffect, useState, type SyntheticEvent } from "react";
+
 // Rewrites known third-party CDN image URLs to the same-origin proxy
 // (GET /api/img?url=…), so covers/icons render even on clients whose network
 // cannot reach those hosts directly (issue #15). Mirrors
@@ -39,4 +41,63 @@ export function imgUrl(u: string | null | undefined): string | null {
     // not an absolute URL — a relative path, used as-is
   }
   return u;
+}
+
+const PROXY_PREFIX = "/api/img?url=";
+
+/**
+ * Inverse of imgUrl(): the direct upstream URL behind a proxied src
+ * ("/api/img?url=…" → the decoded url param), or the input unchanged.
+ */
+export function directUrl(src: string): string {
+  if (!src.startsWith(PROXY_PREFIX)) return src;
+  try {
+    return decodeURIComponent(src.slice(PROXY_PREFIX.length));
+  } catch {
+    return src;
+  }
+}
+
+/**
+ * onError handler for <img> sites fed by imgUrl(): when the same-origin proxy
+ * fails (e.g. the upstream body is over IMG_PROXY_MAX_IMAGE_MB and 502s, or
+ * the CDN is blocked for the server too), swap to the direct URL once — the
+ * browser has no server-side size cap, so an oversized hero PNG still renders
+ * on clients that CAN reach the CDN. Loop-safe: directUrl(direct) === direct,
+ * so a failing direct load is a no-op.
+ */
+export function imgUrlFallback(e: SyntheticEvent<HTMLImageElement>): void {
+  const img = e.currentTarget;
+  // getAttribute, not .src: the property returns the resolved absolute URL,
+  // the prefix check needs the literal attribute value we rendered.
+  const raw = img.getAttribute("src") ?? "";
+  const direct = directUrl(raw);
+  if (direct !== raw) img.src = direct;
+}
+
+/**
+ * For CSS background-image sites (which have no onError): probe the proxied
+ * URL with a JS Image() first; if the proxy errors, resolve to the direct URL
+ * for clients that can reach the CDN. Returns the URL to paint, or null.
+ */
+export function useProxiedBgUrl(u: string | null | undefined): string | null {
+  const proxied = imgUrl(u);
+  const [resolved, setResolved] = useState<string | null>(proxied);
+  useEffect(() => {
+    setResolved(proxied);
+    if (!proxied || !proxied.startsWith(PROXY_PREFIX)) return;
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (!cancelled) setResolved(proxied);
+    };
+    img.onerror = () => {
+      if (!cancelled) setResolved(directUrl(proxied));
+    };
+    img.src = proxied;
+    return () => {
+      cancelled = true;
+    };
+  }, [proxied]);
+  return resolved;
 }

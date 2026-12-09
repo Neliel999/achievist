@@ -3,6 +3,7 @@ import { matchPath, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../api";
 import { backgroundSizeFor, bannerArt } from "../lib/art";
+import { imgUrl } from "../lib/imgUrl";
 import { FADE, useBackdropTransition } from "../lib/motion";
 import { useSettings } from "../store/settingsStore";
 
@@ -41,25 +42,43 @@ export function RouteBackdrop() {
     (async () => {
       try {
         const g = await api.gameDetail(Number(id));
-        const url = bannerArt(g);
+        const raw = bannerArt(g);
         if (cancelled) return;
-        if (!url) {
+        if (!raw) {
           setCurrent(null);
           return;
         }
-        const img = new Image();
-        img.src = url;
-        try {
-          await img.decode();
-        } catch {
-          // jsdom and older engines: fall back to the load event — but only
-          // if it hasn't already fired, or the promise would never resolve.
-          if (!img.complete) {
-            await new Promise((res) => {
-              img.onload = res;
-              img.onerror = res;
-            });
+        // Load through the same-origin proxy first (CDN-blocked clients need
+        // it); if the proxy errors — e.g. the art is over the proxy's size
+        // cap and returns 502 — fall back to the direct URL, which the browser
+        // fetches without any server-side cap.
+        const proxied = imgUrl(raw);
+        const load = async (src: string): Promise<HTMLImageElement> => {
+          const img = new Image();
+          img.src = src;
+          try {
+            await img.decode();
+          } catch {
+            // jsdom and older engines: fall back to the load event — but only
+            // if it hasn't already fired, or the promise would never resolve.
+            if (!img.complete) {
+              await new Promise((res) => {
+                img.onload = res;
+                img.onerror = res;
+              });
+            }
           }
+          if (img.naturalWidth === 0) throw new Error(`image failed to load: ${src}`);
+          return img;
+        };
+        let url = proxied;
+        let img: HTMLImageElement;
+        try {
+          img = await load(proxied);
+        } catch {
+          if (proxied === raw) throw new Error("no usable art");
+          url = raw;
+          img = await load(raw);
         }
         if (cancelled) return;
         setCurrent({ id, url, fit: backgroundSizeFor(img.naturalWidth, img.naturalHeight) });

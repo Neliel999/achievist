@@ -4,7 +4,7 @@ import { Gamepad2, Search, Trophy, X } from "lucide-react";
 import { api } from "../api";
 import { platformLabel } from "../lib/platforms";
 import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
-import { imgUrl } from "../lib/imgUrl";
+import { imgUrl, imgUrlFallback } from "../lib/imgUrl";
 import type { AchievementSearchResult, Game } from "../types";
 import { Surface } from "./ui";
 
@@ -240,7 +240,7 @@ export function CommandPalette() {
                         }`}
                       >
                         {r.icon ? (
-                          <img src={r.icon} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
+                          <img src={r.icon} onError={imgUrlFallback} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                         ) : (
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-ink-800 text-faint">
                             {r.kind === "game" ? <Gamepad2 size={14} /> : <Trophy size={14} />}

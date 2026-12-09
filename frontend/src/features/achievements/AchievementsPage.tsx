@@ -7,7 +7,7 @@ import type { AchievementSearchResult } from "../../types";
 import { fmtDate } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
 import { guideSearchUrl } from "../../lib/guideLink";
-import { imgUrl } from "../../lib/imgUrl";
+import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { PlatformBadge } from "../../components/PlatformBadge";
 
 const RARITIES = ["", "Legendary", "Epic", "Rare", "Uncommon", "Common"];
@@ -183,7 +183,7 @@ export function AchievementsPage() {
                   <div className="relative h-11 w-11 flex-shrink-0 overflow-hidden rounded-md bg-ink-900">
                     {a.icon_url ? (
                       <img
-                        src={imgUrl(a.icon_url)}
+                        src={imgUrl(a.icon_url)} onError={imgUrlFallback}
                         alt=""
                         className={`h-full w-full object-cover ${isUnlocked ? "" : "grayscale"}`}
                         loading="lazy"
@@ -206,7 +206,7 @@ export function AchievementsPage() {
                     <div className="mt-1 flex items-center gap-1.5 text-xs text-faint">
                       <div className="h-4 w-4 flex-shrink-0 overflow-hidden rounded bg-ink-900">
                         {art ? (
-                          <img src={art} alt="" className="h-full w-full object-cover" loading="lazy" />
+                          <img src={art} onError={imgUrlFallback} alt="" className="h-full w-full object-cover" loading="lazy" />
                         ) : (
                           <Gamepad2 size={10} className="m-auto" />
                         )}

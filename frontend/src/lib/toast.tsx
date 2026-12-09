@@ -1,6 +1,6 @@
 import { toast, Toaster } from "sonner";
 import { Trophy } from "lucide-react";
-import { imgUrl } from "./imgUrl";
+import { imgUrl, imgUrlFallback } from "./imgUrl";
 
 /**
  * Toast API over sonner (Calino does the same with a lib/toast.ts wrapper).
@@ -18,6 +18,7 @@ const toastApi = {
           {opts.icon ? (
             <img
               src={imgUrl(opts.icon)}
+              onError={imgUrlFallback}
               alt=""
               className="mt-0.5 h-9 w-9 flex-shrink-0 rounded-md object-cover ring-1 ring-black/40"
             />

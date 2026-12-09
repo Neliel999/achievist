@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { Trophy, Clock, Calendar, Hourglass, CheckCircle2 } from "lucide-react";
 import type { Game, GameDeck } from "../../types";
 import { fmtPlaytime, fmtDate, fmtHours } from "../../lib/format";
-import { imgUrl } from "../../lib/imgUrl";
+import { imgUrl, imgUrlFallback, useProxiedBgUrl } from "../../lib/imgUrl";
 import { platformLabel } from "../../lib/platforms";
 import { PlatformBadge } from "../../components/PlatformBadge.tsx";
 import { ProgressBar, Surface, Tag } from "../../components/ui.tsx";
@@ -17,7 +17,8 @@ function landscapeArt(g: Game): string | null {
 }
 
 function fallbackArt(g: Game): string | null {
-  return imgUrl(g.igdb_cover_url || g.icon_url);
+  // raw URL — the caller proxies for <img> and probes for CSS backgrounds
+  return g.igdb_cover_url || g.icon_url;
 }
 
 export function GameCard({
@@ -27,6 +28,7 @@ export function GameCard({
   showRemaining,
   deck,
   selected,
+  artLayoutId,
 }: {
   game: Game;
   onClick?: () => void;
@@ -43,9 +45,19 @@ export function GameCard({
   deck?: GameDeck;
   // Multi-select (grouping) state: highlighted, nothing else changes here.
   selected?: boolean;
+  // Overrides the shared-element layoutId on the wide art; null disables it.
+  // A layoutId must have exactly one mounted holder at any time, so surfaces
+  // that render the same game next to its source (the deck fan) pass a
+  // namespaced id ("deck-art-…") instead of the default "game-art-…".
+  artLayoutId?: string | null;
 }) {
   const wide = landscapeArt(game);
-  const fallback = !wide ? fallbackArt(game) : null;
+  const fallbackRaw = !wide ? fallbackArt(game) : null;
+  const fallback = imgUrl(fallbackRaw);
+  // The blurred backdrop is a CSS background (no onError) — probe the proxy
+  // and fall back to the direct URL if it fails.
+  const fallbackBg = useProxiedBgUrl(fallbackRaw);
+  const artId = artLayoutId === null ? undefined : (artLayoutId ?? `game-art-${game.platform_game_id}`);
   const pct = Math.round(deck?.progress?.pct ?? game.completion_pct ?? 0);
   const playtime = fmtPlaytime(deck?.playtime_minutes ?? game.playtime_minutes);
   const played = fmtDate(game.last_played_at);
@@ -74,7 +86,8 @@ export function GameCard({
           <motion.img
             src={wide}
             alt=""
-            layoutId={`game-art-${game.platform_game_id}`}
+            layoutId={artId}
+            onError={imgUrlFallback}
             className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             loading="lazy"
           />
@@ -87,7 +100,7 @@ export function GameCard({
               blur it into a soft ambient backdrop instead of hard-cropping it */}
           <div
             className="pointer-events-none absolute inset-0 scale-110 bg-cover bg-center opacity-[0.16] blur-md transition-opacity duration-300 group-hover:opacity-[0.24]"
-            style={{ backgroundImage: `url(${fallback})` }}
+            style={{ backgroundImage: `url(${fallbackBg ?? fallback})` }}
           />
           <div className="absolute inset-0 bg-gradient-to-r from-ink-850 via-ink-850/70 to-ink-850/95" />
         </>
@@ -104,6 +117,7 @@ export function GameCard({
           <img
             src={fallback}
             alt=""
+            onError={imgUrlFallback}
             className="h-24 w-16 rounded-md object-cover ring-1 ring-black/40"
             loading="lazy"
           />

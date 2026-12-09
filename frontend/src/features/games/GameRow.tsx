@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { Trophy, Clock, Hourglass } from "lucide-react";
 import type { Game } from "../../types";
 import { fmtPlaytime, fmtDate, fmtHours } from "../../lib/format";
-import { imgUrl } from "../../lib/imgUrl";
+import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { PlatformBadge } from "../../components/PlatformBadge.tsx";
 import { ProgressBar } from "../../components/ui";
 
@@ -47,7 +47,7 @@ export function GameRow({
     >
       <div className="h-9 w-16 flex-shrink-0 overflow-hidden rounded bg-ink-900">
         {art ? (
-          <motion.img src={art} alt="" layoutId={`game-art-${game.platform_game_id}`} className="h-full w-full object-cover" loading="lazy" />
+          <motion.img src={art} alt="" layoutId={`game-art-${game.platform_game_id}`} onError={imgUrlFallback} className="h-full w-full object-cover" loading="lazy" />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-faint">
             <Trophy size={13} />

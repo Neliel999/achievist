@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { FileJson, X } from "lucide-react";
 import { api } from "../api";
 import { useModal } from "../lib/useModal";
-import { imgUrl } from "../lib/imgUrl";
+import { imgUrl, imgUrlFallback } from "../lib/imgUrl";
 import type { Profile } from "../types";
 import { useToast } from "../lib/toast";
 import { Surface } from "./ui";
@@ -93,7 +93,15 @@ export function ProfileEditModal({
                 src={imgUrl(avatarUrl.trim())}
                 alt=""
                 className="mt-2 h-14 w-14 rounded-full object-cover ring-1 ring-black/40"
-                onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                onError={(e) => {
+                  // proxy failed — try the direct URL first; hide only when
+                  // no fallback is left (src unchanged)
+                  const before = e.currentTarget.getAttribute("src") ?? "";
+                  imgUrlFallback(e);
+                  if ((e.currentTarget.getAttribute("src") ?? "") === before) {
+                    e.currentTarget.style.visibility = "hidden";
+                  }
+                }}
                 onLoad={(e) => (e.currentTarget.style.visibility = "visible")}
               />
             )}
@@ -113,7 +121,15 @@ export function ProfileEditModal({
                 src={imgUrl(backgroundUrl.trim())}
                 alt=""
                 className="mt-2 h-16 w-full rounded-lg object-cover ring-1 ring-black/40"
-                onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                onError={(e) => {
+                  // proxy failed — try the direct URL first; hide only when
+                  // no fallback is left (src unchanged)
+                  const before = e.currentTarget.getAttribute("src") ?? "";
+                  imgUrlFallback(e);
+                  if ((e.currentTarget.getAttribute("src") ?? "") === before) {
+                    e.currentTarget.style.visibility = "hidden";
+                  }
+                }}
                 onLoad={(e) => (e.currentTarget.style.visibility = "visible")}
               />
             )}

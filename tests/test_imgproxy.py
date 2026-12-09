@@ -362,6 +362,46 @@ async def test_size_cap_boundary_exact_accepted_over_rejected(client, monkeypatc
     assert len(list(tmp_path.glob("*.img"))) == 1  # only the in-cap body was cached
 
 
+def test_default_max_image_mb_covers_sgdb_4k_heroes():
+    # SGDB 4K PNG heroes reach 15-30 MiB (the Granblue Fantasy: Relink hero is
+    # >8 MiB); the default cap must sit above that or every such image 502s.
+    assert config.IMG_PROXY_MAX_IMAGE_MB == 32
+
+
+async def test_image_over_old_8mb_cap_but_under_default_is_served_and_cached(client, monkeypatch, tmp_path):
+    # The Granblue hero scenario: a >8 MiB PNG that the old default cap
+    # rejected with 502 (and never cached) must now proxy and cache fine.
+    monkeypatch.setattr(config, "IMG_PROXY_MAX_IMAGE_MB", 32)
+    body = b"\x89PNG" + b"x" * (9 * 1024 * 1024)  # 9 MiB: over the old cap
+    mock_upstream(monkeypatch, lambda r: httpx.Response(200, content=body, headers={"Content-Type": "image/png"}))
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 200
+    assert len(resp.content) == len(body)
+    assert len(list(tmp_path.glob("*.img"))) == 1
+
+
+async def test_image_over_cap_502_no_store_and_not_cached(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "IMG_PROXY_MAX_IMAGE_MB", 32)
+    body = b"x" * (33 * 1024 * 1024)  # over the 32 MiB cap
+    mock_upstream(monkeypatch, lambda r: httpx.Response(200, content=body, headers={"Content-Type": "image/png"}))
+    resp = await client.get("/api/img", params={"url": ALLOWED})
+    assert resp.status_code == 502
+    assert resp.headers["cache-control"] == "no-store"
+    assert list(tmp_path.glob("*.img")) == []  # the rejected body was not cached
+
+
+async def test_error_responses_carry_no_store(client, monkeypatch):
+    # Only successful proxied bodies may be cached (immutable); every error
+    # (400/429/502/503) must be no-store so a transient failure is retried.
+    mock_upstream(monkeypatch, lambda r: httpx.Response(500))
+    bad_host = await client.get("/api/img", params={"url": "https://example.com/x.png"})
+    assert bad_host.status_code == 400
+    assert bad_host.headers["cache-control"] == "no-store"
+    upstream_fail = await client.get("/api/img", params={"url": ALLOWED})
+    assert upstream_fail.status_code == 502
+    assert upstream_fail.headers["cache-control"] == "no-store"
+
+
 async def test_inflight_cap_waits_then_503_and_releases_slot(client, monkeypatch):
     monkeypatch.setattr(config, "IMG_PROXY_MAX_INFLIGHT", 1)
     monkeypatch.setattr(config, "IMG_PROXY_MAX_INFLIGHT_MB", 64)
