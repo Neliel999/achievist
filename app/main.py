@@ -96,8 +96,8 @@ app = FastAPI(title="Achievist", lifespan=lifespan)
 # ── Auth ──────────────────────────────────────────────────────────────────
 # Phase 1 of multi-user support: users/sessions exist and login works, but
 # most endpoints below this point don't filter by the logged-in user yet
-# (that's a separate, larger follow-up). get_current_user/require_user are
-# in place now so that work can build on them incrementally.
+# (that's a separate, larger follow-up). The auth dependencies
+# (get_current_user/require_user/require_admin) live in app/deps.py.
 
 
 @app.get("/api/auth/status")
@@ -1541,7 +1541,7 @@ async def _refresh_guide_links(platform_game_id: int) -> None:
     Finds TrueSteamAchievements/TrueAchievements per-achievement links for
     this game and caches the result on the achievements themselves. Runs
     detached (asyncio.create_task, same pattern as the enrichment jobs
-    below) rather than blocking the request that triggered it — an external
+    in app/jobs.py) rather than blocking the request that triggered it — an external
     lookup is slow and best-effort by nature, so requests always serve
     whatever guide_url is already cached (possibly none, on a game's very
     first load) instead of waiting on it.
