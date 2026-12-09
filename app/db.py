@@ -2400,3 +2400,40 @@ async def list_duplicate_xbox_game_rows(conn, ids: list[int]) -> list[dict]:
 async def delete_platform_games(conn, ids: list[int]) -> None:
     """Delete these game rows (their achievements cascade)."""
     await conn.execute("DELETE FROM platform_games WHERE id = ANY(%s)", (ids,))
+
+
+async def get_platform_game_title(conn, platform_game_id: int) -> dict | None:
+    """The platform's own app/title id plus the stored name, for one game."""
+    return await _fetchrow(
+        conn,
+        "SELECT platform_app_id, name FROM platform_games WHERE id = %s",
+        platform_game_id,
+    )
+
+
+async def list_platform_game_owners(conn, platform_game_id: int) -> list[dict]:
+    """The Xbox accounts that own a game, with the family member behind each."""
+    return await _fetch(
+        conn,
+        "SELECT DISTINCT la.external_id AS xuid, la.display_name, u.username "
+        "FROM user_games ug "
+        "JOIN linked_accounts la ON la.id = ug.linked_account_id "
+        "JOIN users u ON u.id = la.user_id "
+        "WHERE ug.platform_game_id = %s AND la.platform = 'xbox'",
+        platform_game_id,
+    )
+
+
+async def list_xbox_games_by_missing_icons(conn) -> list[dict]:
+    """Xbox games ranked by how many achievements still have no icon."""
+    return await _fetch(
+        conn,
+        """
+        SELECT DISTINCT pg.name, COUNT(a.id) FILTER (WHERE a.icon_url IS NULL) AS missing_icons
+        FROM platform_games pg
+        JOIN achievements a ON a.platform_game_id = pg.id
+        WHERE pg.platform = 'xbox'
+        GROUP BY pg.name
+        ORDER BY missing_icons DESC
+        """,
+    )

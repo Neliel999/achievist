@@ -1,21 +1,18 @@
 import asyncio
 import logging
-
-import httpx
-
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 
 from app import config, db, imgproxy, jobs
-from app.db import _fetch, _fetchrow
-from app.deps import require_admin
+from app.db import _fetchrow
 from app.jobs import _enrich_hltb, _enrich_igdb, _enrich_igdb_aliases, _enrich_sgdb
 from app.routers import (
     accounts as accounts_routes,
     admin as admin_routes,
     auth as auth_routes,
+    debug as debug_routes,
     games as games_routes,
     leaderboard as leaderboard_routes,
     ops as ops_routes,
@@ -24,7 +21,7 @@ from app.routers import (
     summary as summary_routes,
     users as users_routes,
 )
-from app.sync import _sync_lock, run_sync
+from app.sync import run_sync
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -106,218 +103,8 @@ app.include_router(admin_routes.router)
 app.include_router(ops_routes.router)
 app.include_router(accounts_routes.router)
 app.include_router(setup_routes.router)
+app.include_router(debug_routes.router)
 
-
-@app.get("/api/xbox-360-debug")
-async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict = Depends(require_admin)):
-    """
-    Return raw contract v1/v2 achievement API responses for a 360 game (use
-    the Achievist game_id from /game/<id> URL).
-
-    Always querying tokens.xuid (the backend's signed-in account) used to be
-    a real trap here: "one backend Xbox sign-in authorizes all lookups, then
-    individual accounts get added by gamertag" means the game's actual owner
-    can easily be a *different* xuid than the signed-in one. Querying the
-    wrong xuid returns a perfectly well-formed 200 with an empty achievement
-    list — indistinguishable from "this account genuinely has nothing here"
-    unless you know to doubt it. linked_accounts.external_id *is* the xuid
-    for xbox (every account is keyed by xuid, gamertag or not — see
-    XboxPlatform.sync), so the right one can be looked up instead of assumed.
-    Pass ?xuid= explicitly to check a specific account anyway (e.g. one that
-    doesn't currently have a user_games row for this title).
-    """
-    from app.xbox_auth import get_tokens, load_refresh_token
-    from app.platforms.xbox import _xbl_headers, _ACH, _TITLEHUB
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        row = await _fetchrow(conn, "SELECT platform_app_id, name FROM platform_games WHERE id = %s", game_id)
-        if not row:
-            raise HTTPException(status_code=404, detail=f"Game {game_id} not found")
-        title_id = row["platform_app_id"]
-        game_name = (row["name"] or "").strip().lower()
-
-        owners = await _fetch(
-            conn,
-            "SELECT DISTINCT la.external_id AS xuid, la.display_name, u.username "
-            "FROM user_games ug "
-            "JOIN linked_accounts la ON la.id = ug.linked_account_id "
-            "JOIN users u ON u.id = la.user_id "
-            "WHERE ug.platform_game_id = %s AND la.platform = 'xbox'",
-            game_id,
-        )
-
-    refresh_token = config.XBOX_REFRESH_TOKEN or load_refresh_token()
-    if not refresh_token:
-        raise HTTPException(status_code=400, detail="Xbox not configured")
-    tokens = await get_tokens(refresh_token)
-
-    # Explicit ?xuid= wins; otherwise check every account that actually owns
-    # this game (usually one, but nothing stops two family members owning
-    # the same title under different Xbox accounts).
-    targets = (
-        [{"xuid": xuid, "display_name": None, "username": None}] if xuid
-        else (owners or [{"xuid": tokens.xuid, "display_name": None, "username": "(signed-in account; no owner found)"}])
-    )
-
-    async with httpx.AsyncClient(timeout=30) as client:
-        title_v1_resp = await client.get(
-            f"{_ACH}/titles/{title_id}/achievements",
-            params={"maxItems": 5},
-            headers=_xbl_headers(tokens, contract="1"),
-        )
-        title_v2_resp = await client.get(
-            f"{_ACH}/titles/{title_id}/achievements",
-            params={"maxItems": 5},
-            headers=_xbl_headers(tokens, contract="2"),
-        )
-
-        per_account = []
-        for owner in targets:
-            user_v1_resp = await client.get(
-                f"{_ACH}/users/xuid({owner['xuid']})/achievements",
-                params={"titleId": title_id, "maxItems": 5},
-                headers=_xbl_headers(tokens, contract="1"),
-            )
-            user_v2_resp = await client.get(
-                f"{_ACH}/users/xuid({owner['xuid']})/achievements",
-                params={"titleId": title_id, "maxItems": 5},
-                headers=_xbl_headers(tokens, contract="2"),
-            )
-
-            # The sync path deliberately keeps only one Xbox titleId per game
-            # *name* (titleHistory can list a console release and a separate
-            # re-listing — e.g. a backward-compatibility relist — as two
-            # different titleIds for what is visibly the same game), to
-            # avoid showing duplicate rows. That collapsing only decides
-            # which titleId's achievements get *fetched* — it never merges
-            # the two — so if real unlocks are split across both titleIds,
-            # whichever one loses the "best" comparison is invisible to the
-            # app forever, not just this sync. Surfacing every titleId under
-            # this name here is how to tell whether that's actually happening
-            # rather than guessing at a second sync-logic fix blind.
-            other_titles = []
-            titlehub_resp = await client.get(
-                f"{_TITLEHUB}/users/xuid({owner['xuid']})/titles/titleHistory/decoration/Achievement",
-                headers=_xbl_headers(tokens),
-            )
-            if titlehub_resp.status_code == 200:
-                for t in titlehub_resp.json().get("titles") or []:
-                    if (t.get("name") or "").strip().lower() != game_name:
-                        continue
-                    if str(t.get("titleId")) == title_id:
-                        continue
-                    ach = t.get("achievement") or {}
-                    other_titles.append({
-                        "titleId": t.get("titleId"),
-                        "currentAchievements": ach.get("currentAchievements"),
-                        "totalAchievements": ach.get("totalAchievements"),
-                    })
-
-            per_account.append({
-                "xuid": owner["xuid"],
-                "account": owner["display_name"] or owner["username"],
-                "user_v1_status": user_v1_resp.status_code,
-                "user_v1_sample": user_v1_resp.json() if user_v1_resp.status_code == 200 else user_v1_resp.text,
-                "user_v2_status": user_v2_resp.status_code,
-                "user_v2_sample": user_v2_resp.json() if user_v2_resp.status_code == 200 else user_v2_resp.text,
-                # Non-empty here means real achievements are likely split
-                # across two titleIds for this game and the sync's per-name
-                # "keep the best one" dedup is hiding the other set.
-                "other_titleids_same_name": other_titles,
-            })
-
-    return {
-        "game_id": game_id,
-        "xbox_title_id": title_id,
-        "signed_in_xuid": tokens.xuid,
-        "title_v1_status": title_v1_resp.status_code,
-        "title_v1_sample": title_v1_resp.json() if title_v1_resp.status_code == 200 else title_v1_resp.text,
-        "title_v2_status": title_v2_resp.status_code,
-        "title_v2_sample": title_v2_resp.json() if title_v2_resp.status_code == 200 else title_v2_resp.text,
-        "accounts_checked": per_account,
-    }
-
-
-async def status():
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        accounts = await _fetch(
-            conn,
-            "SELECT id, platform, external_id, display_name, enabled, last_synced_at FROM linked_accounts",
-        )
-        runs = await _fetch(
-            conn,
-            "SELECT id, platform, started_at, finished_at, status, detail FROM sync_runs ORDER BY started_at DESC LIMIT 10",
-        )
-    return {
-        "syncing": _sync_lock.locked(),
-        "accounts": [dict(r) for r in accounts],
-        "recent_runs": [dict(r) for r in runs],
-    }
-
-
-@app.get("/api/exophase-debug")
-async def exophase_debug(admin: dict = Depends(require_admin)):
-    """Debug Exophase integration: show games list fetch result and sample icon lookup."""
-    from app.platforms.exophase import (
-        _EXOPHASE_TITLE_ALIASES,
-        _to_slug,
-        fetch_earned_icons,
-        fetch_games_list,
-    )
-
-    if not config.EXOPHASE_PLAYER_ID:
-        return {"error": "EXOPHASE_PLAYER_ID not configured"}
-
-    access_token = config.EXOPHASE_ACCESS_TOKEN
-    if not access_token:
-        return {"error": "EXOPHASE_ACCESS_TOKEN not set — copy the ACCESS_TOKEN cookie from your browser on exophase.com"}
-
-    pool = await db.get_pool()
-    async with httpx.AsyncClient(timeout=30) as client:
-        try:
-            exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
-        except Exception as e:
-            return {"error": f"Games list fetch failed: {e}"}
-
-    xbox_360_games = [g for g in exo_games if g["is_360"]]
-    all_games_slugs = {_to_slug(g["title"]): g["master_id"] for g in exo_games}
-    xbox_360_slugs = {_to_slug(g["title"]): g["master_id"] for g in xbox_360_games}
-
-    # Get Xbox games in our DB that have achievements with no icons
-    async with pool.connection() as conn:
-        db_rows = await _fetch(
-            conn,
-            """
-            SELECT DISTINCT pg.name, COUNT(a.id) FILTER (WHERE a.icon_url IS NULL) AS missing_icons
-            FROM platform_games pg
-            JOIN achievements a ON a.platform_game_id = pg.id
-            WHERE pg.platform = 'xbox'
-            GROUP BY pg.name
-            ORDER BY missing_icons DESC
-            """,
-        )
-
-    match_results = []
-    for row in db_rows:
-        db_slug = _to_slug(row["name"])
-        exo_slug = _EXOPHASE_TITLE_ALIASES.get(db_slug, db_slug)
-        aliased = exo_slug != db_slug
-        match_results.append({
-            "db_game": row["name"],
-            "slug": db_slug,
-            "exo_slug": exo_slug if aliased else None,
-            "missing_icons": row["missing_icons"],
-            "exophase_match": all_games_slugs.get(exo_slug),
-            "is_360_match": xbox_360_slugs.get(exo_slug),
-        })
-
-    return {
-        "exophase_total_games": len(exo_games),
-        "exophase_360_games": len(xbox_360_games),
-        "exophase_360_titles": [g["title"] for g in xbox_360_games],
-        "db_xbox_games_with_missing_icons": match_results,
-    }
 
 @app.get("/api/img")
 async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
