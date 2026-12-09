@@ -52,6 +52,11 @@ async def hltb_test(name: str = Query(...), admin: dict = Depends(require_admin)
     query = hltb_names.clean_name(name)
     try:
         results = await HowLongToBeat(0.0).async_search(query)
+        if results is None:
+            # None means the request failed (site moved, blocked, offline);
+            # [] is a genuine no-match. Tell them apart — the enrichment job
+            # treats them differently too.
+            return {"error": "request failed", "name": name, "searched": query}
         if not results:
             return {"error": "no results", "name": name, "searched": query}
         best = max(results, key=lambda r: r.similarity)

@@ -167,6 +167,17 @@ async def _enrich_hltb() -> None:
             try:
                 query = hltb_names.clean_name(row["name"])
                 results = await hltb.async_search(query)
+                if results is None:
+                    # The library returns None when the request itself failed,
+                    # as opposed to [] for a genuine no-match. Writing -1 here
+                    # would make the failure permanent (the query only picks up
+                    # hltb_main IS NULL rows), so leave it NULL and retry on the
+                    # next boot/sync run instead.
+                    log.warning(
+                        "HLTB lookup request failed for %s (searched: %s) — left NULL, will retry on next run",
+                        row["name"], query,
+                    )
+                    return
                 if not results:
                     log.info("HLTB no results for: %s (searched: %s)", row["name"], query)
                     async with pool.connection() as conn:
