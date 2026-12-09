@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Trophy, Clock, Calendar, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud } from "lucide-react";
+import { ArrowLeft, Trophy, Clock, Calendar, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud, Timer } from "lucide-react";
 import { api } from "../../api";
 import type { Achievement, GameDetail } from "../../types";
 import { fmtPlaytime, fmtDate, fmtNum, fmtHours } from "../../lib/format";
@@ -10,9 +10,9 @@ import { PLATFORM_META } from "../../lib/platforms";
 import { RARITY_TIER_CLASS, RARITY_TIER_HEX, rarityTier } from "../../lib/rarity";
 import { gameDirectUrl, guideSearchUrl } from "../../lib/guideLink";
 import { ChangeCoverModal } from "./ChangeCoverModal";
+import { RarityBar, StatTile, Surface } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
 import { bannerArt } from "../../lib/art";
-import { Surface } from "../../components/ui";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 
 type StatusFilter = "all" | "unlocked" | "locked";
@@ -241,8 +241,38 @@ export function GameDetailPage() {
           </div>
         </div>
 
-        {/* progress */}
-        <div className="border-b border-line/50 px-5 pb-4">
+        {/* stat hero — the three numbers this page exists to answer, at a size
+            that can be read straight off the header instead of being hunted
+            for in the sidebar */}
+        <div className="grid grid-cols-1 gap-2 border-b border-line/50 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-3">
+          {game && fmtPlaytime(game.playtime_minutes) && (
+            <StatTile
+              label="Playtime"
+              tone="accent"
+              icon={<Clock size={18} />}
+              value={fmtPlaytime(game.playtime_minutes)!}
+            />
+          )}
+          <StatTile
+            label="Completion"
+            tone="good"
+            icon={<Trophy size={18} />}
+            value={game ? `${game.earned_achievements}/${game.total_achievements}` : "—"}
+            ringPct={pct}
+          />
+          {hltbParts.length > 0 && (
+            <StatTile
+              label="Time to beat"
+              tone="warn"
+              icon={<Timer size={18} />}
+              value={hltbParts[0][1]!}
+            />
+          )}
+        </div>
+
+        {/* progress (the achievement list's own bar — kept even though the
+            completion tile now carries a ring, because it sits with the list) */}
+        <div className="border-b border-line/50 px-5 pb-4 pt-4">
           <div className="flex items-center gap-3">
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-ink-700">
               <div
@@ -383,14 +413,6 @@ export function GameDetailPage() {
 
           {/* sidebar */}
           <div className="space-y-3 lg:border-l lg:border-line/50 lg:pl-4">
-            <div className="grid grid-cols-3 gap-2 lg:grid-cols-1">
-              {game && fmtPlaytime(game.playtime_minutes) && (
-                <StatBox label="Playtime" value={fmtPlaytime(game.playtime_minutes)!} />
-              )}
-              <StatBox label="Completion" value={`${pct}%`} />
-              {hltbParts.length > 0 && <StatBox label="Time to beat" value={hltbParts[0][1]!} />}
-            </div>
-
             {hltbParts.length > 1 && (
               <div className="rounded-lg border border-line/50 bg-ink-900/50 p-3 backdrop-blur-sm">
                 <div className="mb-1.5 text-xs font-semibold text-slate-200">Time to beat</div>
@@ -408,20 +430,14 @@ export function GameDetailPage() {
             {game && game.rarity_summary.length > 0 && (
               <div className="rounded-lg border border-line/50 bg-ink-900/50 p-3 backdrop-blur-sm">
                 <div className="mb-1.5 text-xs font-semibold text-slate-200">Rarity breakdown</div>
-                <div className="space-y-1.5">
-                  {game.rarity_summary.map((r) => (
-                    <div key={r.tier} className="flex items-center justify-between text-xs">
-                      <span className="flex items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: RARITY_TIER_HEX[r.tier] }}
-                        />
-                        <span className={RARITY_TIER_CLASS[r.tier]}>{r.tier}</span>
-                      </span>
-                      <span className="font-medium text-slate-300">{r.cnt}</span>
-                    </div>
-                  ))}
-                </div>
+                <RarityBar
+                  segments={game.rarity_summary.map((r) => ({
+                    label: r.tier,
+                    count: r.cnt,
+                    color: RARITY_TIER_HEX[r.tier],
+                    textClass: RARITY_TIER_CLASS[r.tier],
+                  }))}
+                />
               </div>
             )}
           </div>
@@ -438,15 +454,6 @@ export function GameDetailPage() {
           }}
         />
       )}
-    </div>
-  );
-}
-
-function StatBox({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border border-line/50 bg-ink-900/50 px-3 py-2 text-center backdrop-blur-sm lg:text-left">
-      <div className="text-[10px] uppercase tracking-wide text-faint">{label}</div>
-      <div className="mt-0.5 text-sm font-semibold text-slate-200">{value}</div>
     </div>
   );
 }
