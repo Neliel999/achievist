@@ -171,7 +171,10 @@ export function GameDeckCard({
               className={`absolute z-30 w-full space-y-1.5 ${PLACEMENT_CLS[placement]}`}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+              // no exit on the container: a container-level opacity fade
+              // (0.2s) would hide the members' longer (~0.4s) spring-back.
+              // The members' own exit props carry the de-spawn, and
+              // AnimatePresence still defers the unmount until they finish.
               transition={fanTransition}
             >
               {deck.members.map((m, i) => {
