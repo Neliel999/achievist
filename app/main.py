@@ -6,428 +6,29 @@ from contextlib import asynccontextmanager
 
 from datetime import date, datetime, timedelta, timezone
 
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, backup, config, db, grouping, hltb as hltb_names, imgproxy, milestones as milestones_def, ratelimit
+from app import auth, backup, config, db, grouping, hltb as hltb_names, imgproxy, jobs, milestones as milestones_def, ratelimit
 from app.db import _fetch, _fetchrow
+from app.deps import get_current_user, require_admin, require_user
+from app.jobs import (
+    _EXOPHASE_TITLE_ALIASES,
+    _enrich_exophase_360_icons,
+    _enrich_hltb,
+    _enrich_igdb,
+    _enrich_igdb_aliases,
+    _enrich_sgdb,
+)
 from app.platforms import PLATFORMS
 from app.platforms import trueachievements
+from app.sync import _sync_lock, _sync_progress, _unlock_events, run_sync
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
-
-_sync_lock = asyncio.Lock()
-_scheduler = AsyncIOScheduler()
-
-# In-memory sync progress tracker
-_sync_progress: dict = {
-    "running": False,
-    "started_at": None,
-    "platforms": {},  # platform -> {status, games_seen, achievements_synced, error}
-}
-
-# In-memory feed of newly-unlocked achievements, for the frontend to poll and
-# toast. Capped ring buffer — losing old entries on restart is fine, this is
-# just a live notification feed, not a record of truth (that's user_achievements).
-_UNLOCK_EVENTS_MAX = 300
-_unlock_events: list[dict] = []
-
-
-def _record_unlock_events(rows: list[dict], user_id: int) -> None:
-    for r in rows:
-        _unlock_events.append({
-            "user_id": user_id,
-            "unlocked_at": r["unlocked_at"].isoformat(),
-            "game_name": r["game_name"],
-            "platform": r["platform"],
-            "platform_game_id": r["platform_game_id"],
-            "achievement_name": r["achievement_name"],
-            "icon_url": r["icon_url"],
-            "points": r["points"],
-        })
-    if len(_unlock_events) > _UNLOCK_EVENTS_MAX:
-        del _unlock_events[: len(_unlock_events) - _UNLOCK_EVENTS_MAX]
-
-
-async def _enrich_igdb(retry_failed: bool = False) -> None:
-    """Fetch IGDB cover art for games that don't have it yet (parallel with semaphore)."""
-    if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
-        return
-    from app.igdb import search_cover
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        if retry_failed:
-            rows = await _fetch(
-                conn,
-                "SELECT id, name, platform FROM platform_games WHERE (igdb_id IS NULL OR igdb_id = -1) AND total_achievements > 0",
-            )
-        else:
-            rows = await _fetch(
-                conn,
-                "SELECT id, name, platform FROM platform_games WHERE igdb_id IS NULL AND total_achievements > 0",
-            )
-    log.info("IGDB enrichment: %d games to look up", len(rows))
-    sem = asyncio.Semaphore(5)
-
-    async def _lookup(row):
-        async with sem:
-            try:
-                result = await search_cover(row["name"], row["platform"])
-                if result:
-                    igdb_id, cover_url = result
-                    async with pool.connection() as conn:
-                        await db.upsert_igdb_game(conn, igdb_id, row["name"], cover_url)
-                        await db.set_igdb_id(conn, row["id"], igdb_id)
-                    log.info("IGDB cover found for '%s'", row["name"])
-                else:
-                    async with pool.connection() as conn:
-                        await conn.execute(
-                            "UPDATE platform_games SET igdb_id = -1 WHERE id = %s", (row["id"],)
-                        )
-                await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
-            except Exception:
-                log.exception("IGDB lookup failed for %s", row["name"])
-
-    await asyncio.gather(*[_lookup(row) for row in rows])
-
-
-async def _enrich_igdb_aliases() -> None:
-    """Cache IGDB alternative names for matched games (feeds grouping suggestions)."""
-    if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
-        return
-    from app.igdb import fetch_aliases
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        rows = await _fetch(
-            conn,
-            """
-            SELECT id FROM igdb_games
-            WHERE aliases_fetched_at IS NULL
-              AND id IN (SELECT igdb_id FROM platform_games WHERE igdb_id > 0)
-            """,
-        )
-    log.info("IGDB alias enrichment: %d games to look up", len(rows))
-    sem = asyncio.Semaphore(5)
-
-    async def _lookup(row):
-        async with sem:
-            try:
-                names = await fetch_aliases(row["id"])
-                async with pool.connection() as conn:
-                    await db.set_igdb_aliases(conn, row["id"], names)
-                    await conn.commit()
-                await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
-            except Exception:
-                # Left unstamped, so the next run looks again.
-                log.exception("IGDB alias lookup failed for %s", row["id"])
-
-    await asyncio.gather(*[_lookup(row) for row in rows])
-
-
-async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
-    """Fetch SteamGridDB landscape cover art for games that don't have it yet."""
-    if not config.SGDB_API_KEY:
-        return
-    from app.sgdb import search_grid
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        if force:
-            # Re-fetch everything, including games that already have a cover —
-            # used once after switching the SGDB source from Grids to Heroes,
-            # since existing covers won't otherwise be revisited.
-            await conn.execute(
-                "UPDATE platform_games SET sgdb_cover_url = NULL WHERE total_achievements > 0"
-            )
-            rows = await _fetch(
-                conn,
-                "SELECT id, name FROM platform_games WHERE total_achievements > 0",
-            )
-        elif retry_failed:
-            rows = await _fetch(
-                conn,
-                "SELECT id, name FROM platform_games WHERE (sgdb_cover_url IS NULL OR sgdb_cover_url = '') AND total_achievements > 0",
-            )
-        else:
-            rows = await _fetch(
-                conn,
-                "SELECT id, name FROM platform_games WHERE sgdb_cover_url IS NULL AND total_achievements > 0",
-            )
-    log.info("SGDB enrichment: %d games to look up", len(rows))
-    sem = asyncio.Semaphore(3)
-
-    async def _lookup(row):
-        async with sem:
-            try:
-                url = await search_grid(row["name"])
-                async with pool.connection() as conn:
-                    await db.set_sgdb_cover(conn, row["id"], url or "")
-                if url:
-                    log.info("SGDB cover found for '%s'", row["name"])
-                await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
-            except Exception:
-                log.exception("SGDB lookup failed for %s", row["name"])
-
-    await asyncio.gather(*[_lookup(row) for row in rows])
-
-
-async def _enrich_hltb() -> None:
-    """Fetch How Long To Beat times for games that don't have them yet (parallel with semaphore)."""
-    try:
-        from howlongtobeatpy import HowLongToBeat
-    except ImportError:
-        log.warning("howlongtobeatpy not installed; skipping HLTB enrichment")
-        return
-
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        rows = await _fetch(
-            conn,
-            "SELECT id, name FROM platform_games WHERE hltb_main IS NULL AND total_achievements > 0",
-        )
-
-    log.info("HLTB enrichment: %d games to look up", len(rows))
-    hltb = HowLongToBeat(0.0)
-    sem = asyncio.Semaphore(3)
-
-    async def _lookup(row):
-        async with sem:
-            try:
-                query = hltb_names.clean_name(row["name"])
-                results = await hltb.async_search(query)
-                if not results:
-                    log.info("HLTB no results for: %s (searched: %s)", row["name"], query)
-                    async with pool.connection() as conn:
-                        await db.update_hltb(conn, row["id"], -1, None, None)
-                    return
-                best = max(results, key=lambda r: r.similarity)
-                log.info("HLTB best match for '%s': '%s' (sim=%.2f)", row["name"], best.game_name, best.similarity)
-                main = float(best.main_story) if best.main_story and best.main_story > 0 else None
-                extra = float(best.main_extra) if best.main_extra and best.main_extra > 0 else None
-                complete = float(best.completionist) if best.completionist and best.completionist > 0 else None
-                async with pool.connection() as conn:
-                    await db.update_hltb(conn, row["id"], main or -1, extra, complete)
-                await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
-            except Exception:
-                log.exception("HLTB lookup failed for %s", row["name"])
-
-    await asyncio.gather(*[_lookup(row) for row in rows])
-
-
-
-
-# Manual slug aliases for games with abbreviated/different names in our DB vs Exophase
-_EXOPHASE_TITLE_ALIASES: dict[str, str] = {
-    "pgr-4": "project-gotham-racing-4",
-    "pgr-3": "project-gotham-racing-3",
-    "gta-iv": "grand-theft-auto-iv",
-    "gta-iv-pc": "grand-theft-auto-iv",
-    "modern-warfare": "call-of-duty-4-modern-warfare",
-    "brothers-in-arms-hh": "brothers-in-arms-hells-highway",
-    "nfs-undercover": "need-for-speed-undercover",
-    "nfs-prostreet": "need-for-speed-prostreet",
-    "guitar-hero-iii": "guitar-hero-iii-legends-of-rock",
-    "medal-of-honor-airborne": "moh-airborne",
-    "alone-in-the-dark": "alone-in-the-dark-2008",
-    "kane-and-lynch-deadmen": "kane-lynch-dead-men",
-}
-
-
-async def _enrich_exophase_360_icons() -> None:
-    """Fetch Xbox 360 achievement icons from Exophase (earned + locked via page scrape)."""
-    if not config.EXOPHASE_PLAYER_ID:
-        return
-
-    from app.platforms.exophase import fetch_games_list, fetch_earned_icons, _to_slug
-
-    access_token = config.EXOPHASE_ACCESS_TOKEN
-    if not access_token:
-        log.warning("Exophase: EXOPHASE_ACCESS_TOKEN not set; skipping enrichment")
-        return
-
-    pool = await db.get_pool()
-    async with httpx.AsyncClient(timeout=30) as client:
-        try:
-            exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
-        except Exception:
-            log.exception("Exophase games list fetch failed")
-            return
-
-        # Build title→exo_game map for ALL games
-        exo_by_title: dict[str, dict] = {}
-        for g in exo_games:
-            exo_by_title[_to_slug(g["title"])] = g
-
-        if not exo_by_title:
-            return
-
-        # Find ALL Xbox achievements without icons (earned and locked)
-        async with pool.connection() as conn:
-            rows = await _fetch(
-                conn,
-                """
-                SELECT a.id, a.name, pg.name AS game_name
-                FROM achievements a
-                JOIN platform_games pg ON pg.id = a.platform_game_id
-                WHERE pg.platform = 'xbox' AND a.icon_url IS NULL
-                """,
-            )
-
-        if not rows:
-            log.info("Exophase enrichment: no Xbox achievements missing icons")
-            return
-
-        log.info("Exophase enrichment: %d Xbox achievements missing icons", len(rows))
-
-        # Group achievements by game name
-        by_game: dict[str, list[dict]] = {}
-        for row in rows:
-            by_game.setdefault(row["game_name"], []).append(row)
-
-        updated = 0
-        for game_name, achs in by_game.items():
-            db_slug = _to_slug(game_name)
-            exo_slug = _EXOPHASE_TITLE_ALIASES.get(db_slug, db_slug)
-            exo_game = exo_by_title.get(exo_slug)
-            if not exo_game:
-                continue
-
-            try:
-                icons = await fetch_earned_icons(
-                    exo_game["master_playerid"], exo_game["master_id"]
-                )
-            except Exception:
-                log.exception("Exophase earned fetch failed for %s", game_name)
-                continue
-
-            if not icons:
-                continue
-
-            await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
-
-            async with pool.connection() as conn:
-                for ach in achs:
-                    slug = _to_slug(ach["name"])
-                    icon_url = icons.get(slug)
-                    if icon_url:
-                        await conn.execute(
-                            "UPDATE achievements SET icon_url = %s WHERE id = %s",
-                            (icon_url, ach["id"]),
-                        )
-                        updated += 1
-
-        log.info("Exophase enrichment: updated %d achievement icons", updated)
-
-
-async def _sync_one_account(pool, account: dict) -> None:
-    """Sync a single connected account, recording status + sync_run rows."""
-    platform_cls = PLATFORMS.get(account["platform"])
-    if not platform_cls:
-        return
-    plat = account["platform"]
-    log.info("Syncing %s / %s", plat, account["external_id"])
-    _sync_progress["platforms"][plat] = {
-        "status": "running",
-        "games_seen": 0,
-        "achievements_synced": 0,
-        "error": None,
-    }
-    async with pool.connection() as conn:
-        run_row = await _fetchrow(
-            conn,
-            "INSERT INTO sync_runs (platform, linked_account_id, started_at, status) "
-            "VALUES (%s, %s, now(), 'running') RETURNING id",
-            plat, account.get("id"),
-        )
-        run_id = run_row["id"] if run_row else None
-        try:
-            worker = platform_cls()
-            worker._progress = _sync_progress["platforms"][plat]
-            await worker.sync(account, conn)
-            if run_id:
-                await conn.execute(
-                    "UPDATE sync_runs SET finished_at = now(), status = 'ok' WHERE id = %s",
-                    (run_id,),
-                )
-            # Only look for "new" unlocks if this account has synced
-            # successfully before — on a brand-new account's first sync,
-            # everything just synced in is historical backlog, not new.
-            prev_synced_at = account.get("last_synced_at")
-            if account.get("id") and prev_synced_at:
-                try:
-                    new_rows = await db.unlocks_since(conn, account["id"], prev_synced_at)
-                    _record_unlock_events(new_rows, account["user_id"])
-                except Exception:
-                    log.exception("Failed to collect new-unlock events for %s", plat)
-            if account.get("id"):
-                await db.set_account_status(conn, account["id"], "connected")
-            _sync_progress["platforms"][plat]["status"] = "done"
-            log.info("Sync done: %s", plat)
-        except Exception as exc:
-            log.exception("Sync failed: %s", plat)
-            # Some exceptions (httpx timeouts/connect errors, bare asyncio.TimeoutError)
-            # stringify to "" — fall back to the exception's type name so the UI
-            # always shows *something* instead of a silent blank error.
-            msg = str(exc) or type(exc).__name__
-            _sync_progress["platforms"][plat]["status"] = "error"
-            _sync_progress["platforms"][plat]["error"] = msg
-            if account.get("id"):
-                await db.set_account_status(conn, account["id"], "error", msg[:500])
-            if run_id:
-                await conn.execute(
-                    "UPDATE sync_runs SET finished_at = now(), status = 'error', detail = %s WHERE id = %s",
-                    (msg, run_id),
-                )
-
-
-async def run_sync(account_id: int | None = None, user_id: int | None = None) -> None:
-    """
-    Syncs every enabled account by default (the scheduled background job).
-    Pass user_id to scope a run to one logged-in user's own accounts (the
-    manual "Sync" button), or account_id for a single account.
-    """
-    if _sync_lock.locked():
-        log.info("Sync already running, skipping")
-        return
-    async with _sync_lock:
-        from datetime import datetime, timezone
-        _sync_progress["running"] = True
-        _sync_progress["started_at"] = datetime.now(timezone.utc).isoformat()
-        _sync_progress["platforms"] = {}
-
-        pool = await db.get_pool()
-        async with pool.connection() as conn:
-            accounts = await db.list_all_accounts(conn)
-        accounts = [a for a in accounts if a.get("enabled", True)]
-        if user_id is not None:
-            accounts = [a for a in accounts if a["user_id"] == user_id]
-        if account_id is not None:
-            accounts = [a for a in accounts if a["id"] == account_id]
-
-        for account in accounts:
-            await _sync_one_account(pool, account)
-
-        # Runs here (after a sync has had the chance to populate
-        # platform_games.is_360) rather than at boot, since it can only act
-        # safely on titles confirmed as legacy 360 — see the function's
-        # docstring for why "locked, numeric id, no date" alone isn't
-        # enough signal on its own.
-        async with pool.connection() as conn:
-            restored = await db.repair_wrongly_locked_xbox_360_achievements(conn)
-            await conn.commit()
-        if restored:
-            log.info("Xbox 360 achievement repair: restored %d wrongly-locked achievement(s)", restored)
-
-        _sync_progress["running"] = False
-        asyncio.create_task(_enrich_hltb())
-        asyncio.create_task(_enrich_igdb())
-        asyncio.create_task(_enrich_igdb_aliases())
-        asyncio.create_task(_enrich_sgdb())
-        asyncio.create_task(_enrich_exophase_360_icons())
 
 
 @asynccontextmanager
@@ -480,32 +81,13 @@ async def lifespan(app: FastAPI):
     asyncio.create_task(_enrich_igdb_aliases())
     asyncio.create_task(_enrich_sgdb())
 
-    await _purge_expired_sessions()
-    _scheduler.add_job(_purge_expired_sessions, "interval", hours=24)
-    _scheduler.add_job(run_sync, "interval", hours=config.SYNC_INTERVAL_HOURS)
-    _scheduler.add_job(backup.create_backup_safe, "interval", hours=config.BACKUP_INTERVAL_HOURS)
-    _scheduler.start()
+    await jobs.register_jobs()
 
     yield
 
-    _scheduler.shutdown(wait=False)
+    jobs._scheduler.shutdown(wait=False)
     if db._pool:
         await db._pool.close()
-
-
-async def _purge_expired_sessions() -> None:
-    """Daily, and once at boot so an install that has been running for months
-    without this doesn't wait a day for its first sweep."""
-    try:
-        pool = await db.get_pool()
-        async with pool.connection() as conn:
-            removed = await db.delete_expired_sessions(conn)
-        if removed:
-            log.info("Purged %d expired session(s)", removed)
-    except Exception as e:
-        # A failed sweep must never take the scheduler down with it; the rows
-        # are inert either way and the next run will pick them up.
-        log.warning("Expired-session purge failed: %s", e)
 
 
 app = FastAPI(title="Achievist", lifespan=lifespan)
@@ -514,27 +96,8 @@ app = FastAPI(title="Achievist", lifespan=lifespan)
 # ── Auth ──────────────────────────────────────────────────────────────────
 # Phase 1 of multi-user support: users/sessions exist and login works, but
 # most endpoints below this point don't filter by the logged-in user yet
-# (that's a separate, larger follow-up). get_current_user/require_user are
-# in place now so that work can build on them incrementally.
-
-async def get_current_user(achievist_session: str | None = Cookie(None)) -> dict | None:
-    if not achievist_session:
-        return None
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        return await db.get_session_user(conn, achievist_session)
-
-
-async def require_user(user: dict | None = Depends(get_current_user)) -> dict:
-    if not user:
-        raise HTTPException(status_code=401, detail="Not logged in")
-    return user
-
-
-async def require_admin(user: dict = Depends(require_user)) -> dict:
-    if not user["is_admin"]:
-        raise HTTPException(status_code=403, detail="Admin access required")
-    return user
+# (that's a separate, larger follow-up). The auth dependencies
+# (get_current_user/require_user/require_admin) live in app/deps.py.
 
 
 @app.get("/api/auth/status")
@@ -1978,7 +1541,7 @@ async def _refresh_guide_links(platform_game_id: int) -> None:
     Finds TrueSteamAchievements/TrueAchievements per-achievement links for
     this game and caches the result on the achievements themselves. Runs
     detached (asyncio.create_task, same pattern as the enrichment jobs
-    below) rather than blocking the request that triggered it — an external
+    in app/jobs.py) rather than blocking the request that triggered it — an external
     lookup is slow and best-effort by nature, so requests always serve
     whatever guide_url is already cached (possibly none, on a game's very
     first load) instead of waiting on it.
