@@ -8,7 +8,6 @@ the manual re-run triggers and the raw-response diagnostics used to debug them.
 import asyncio
 import logging
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import config, hltb as hltb_names
@@ -30,6 +29,7 @@ from app.db.admin import (
 from app.db.art import ART_FIELDS, set_game_art, set_sgdb_cover
 from app.db.games import list_xbox_owner_ids
 from app.deps import require_admin, require_user
+from app.http import make_client
 from app.jobs import (
     _enrich_exophase_360_icons,
     _enrich_hltb,
@@ -94,7 +94,7 @@ async def exophase_origin_debug(
     headers = dict(_BASE_HEADERS)
     headers["Cookie"] = f"ACCESS_TOKEN={config.EXOPHASE_ACCESS_TOKEN}"
 
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with make_client(timeout=30) as client:
         if game_id and player_id:
             r = await client.get(
                 f"{_API}/public/player/{player_id}/game/{game_id}/earned",
@@ -166,7 +166,7 @@ async def exophase_page_debug(
     awards = await fetch_game_page_awards(exo_slug, page_type)
 
     url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+    async with make_client(timeout=30, follow_redirects=True) as client:
         r = await client.get(url, headers=_PAGE_HEADERS)
 
     text = r.text
@@ -360,10 +360,9 @@ async def sgdb_search(q: str, _user: dict = Depends(require_user)):
     """
     if not config.SGDB_API_KEY:
         return {"error": "SGDB not configured"}
-    import httpx
     headers = {"Authorization": f"Bearer {config.SGDB_API_KEY}"}
     base = "https://www.steamgriddb.com/api/v2"
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with make_client(timeout=15) as client:
         # If query is a numeric ID, fetch art directly
         if q.strip().isdigit():
             game_id = int(q.strip())

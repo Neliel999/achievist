@@ -17,6 +17,7 @@ import unicodedata
 import httpx
 
 from app import config
+from app.http import make_client
 
 log = logging.getLogger(__name__)
 
@@ -128,7 +129,7 @@ async def fetch_achievement_links(platform: str, game_name: str) -> dict[str, st
         return {}
 
     try:
-        async with httpx.AsyncClient(timeout=20, headers=_HEADERS, follow_redirects=True) as client:
+        async with make_client(timeout=20, headers=_HEADERS, follow_redirects=True) as client:
             resp = await client.get(url)
     except httpx.HTTPError as e:
         log.warning("TrueAchievements fetch failed for %r: %s", game_name, e)
@@ -177,7 +178,7 @@ async def search_achievement_url(platform: str, game_name: str, achievement_name
         "num": 3,
     }
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with make_client(timeout=15) as client:
             resp = await client.get("https://www.googleapis.com/customsearch/v1", params=params)
     except httpx.HTTPError as e:
         log.warning("Guide search failed for %r / %r: %s", game_name, achievement_name, e)

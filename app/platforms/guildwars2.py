@@ -1,12 +1,11 @@
 import asyncio
 import logging
 
-import httpx
-
 from app import config
 from app.db.accounts import upsert_linked_account
 from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
 from app.db.games import upsert_platform_game, upsert_user_game
+from app.http import make_client
 from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
@@ -37,7 +36,7 @@ class GuildWars2Platform(Platform):
         linked_id = await upsert_linked_account(conn, account["user_id"], "guildwars2", account["external_id"])
         earned_cache = await get_earned_counts(conn, linked_id)
 
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with make_client(timeout=30) as client:
             # Fetch total achievement count
             resp = await client.get(f"{_BASE}/achievements", headers=headers)
             if resp.status_code != 200:

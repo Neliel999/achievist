@@ -27,9 +27,8 @@ import re
 import time
 from urllib.parse import urlencode
 
-import httpx
-
 from app import config
+from app.http import make_client
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +71,7 @@ def extract_code(text: str) -> str:
 async def _token_request(params: dict) -> dict:
     """GET auth.gog.com/token with query params (GOG's non-standard but required shape)."""
     params = {**params, "client_id": config.GOG_CLIENT_ID, "client_secret": config.GOG_CLIENT_SECRET}
-    async with httpx.AsyncClient(timeout=20) as client:
+    async with make_client(timeout=20) as client:
         resp = await client.get(_TOKEN_URL, params=params)
     if resp.status_code != 200:
         detail = ""
@@ -140,7 +139,7 @@ async def get_access_token(credentials: dict) -> tuple[str, dict]:
 async def fetch_user_data(access_token: str) -> dict:
     """embed.gog.com/userData.json → {userId, username, ...}; {} on any failure."""
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
+        async with make_client(timeout=20) as client:
             resp = await client.get(
                 _USER_DATA_URL,
                 headers={"Authorization": f"Bearer {access_token}"},
