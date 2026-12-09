@@ -69,11 +69,16 @@ jobs:
           pip-compile --generate-hashes --output-file=requirements-dev.txt requirements-dev.in
           git diff --exit-code -- requirements.txt requirements-dev.txt
 
-  e2e:
+  e2e-browser:
     # Browser smoke tests: real layout, which jsdom cannot check. Needs the
     # whole stack — a database, a built frontend and a running server — so it
     # is its own job rather than bolted onto backend or frontend. Runs on both
     # chromium and firefox (E2E_BROWSER selects the engine in conftest.py).
+    # Named e2e-<browser> so the required check "e2e" below stays a single
+    # check run: branch protection on dev lists "e2e", and a matrix job named
+    # e2e would only report "e2e (chromium)"/"e2e (firefox)", leaving the
+    # required "e2e" context forever "Expected" and the PR unmergeable.
+    name: e2e (${{ matrix.browser }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -128,6 +133,17 @@ jobs:
       - run: npm run build
         working-directory: frontend
       - run: pytest e2e -q
+
+  e2e:
+    # Required-check shim: dev's branch protection requires a check named
+    # "e2e" (AGENTS.md contract). The real work is the e2e-browser matrix
+    # above; this job reports the "Tests / e2e" check run once both legs
+    # passed. Do not remove without updating the protection rule.
+    name: e2e
+    needs: e2e-browser
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "browser e2e passed on chromium and firefox"
 
   stable-pr-guard:
     # stable accepts exactly one kind of PR: the promotion PR from dev.
