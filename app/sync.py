@@ -1,15 +1,17 @@
 """Account sync: the sync run itself, its in-memory progress, and the
 newly-unlocked-achievement feed the frontend polls and toasts.
 
-Deliberately FastAPI-free — the routes that read this state live in app.main and
-import the objects below, which are only ever mutated in place, never rebound.
+Deliberately FastAPI-free — the routes that read this state live in
+app/routers/ops.py and go through the sync_progress() / unlock_events()
+accessors below. The objects they hand out are only ever mutated in place,
+never rebound, so a reader that holds one always sees the live state.
 """
 
 import asyncio
 import logging
 
 from app import jobs
-from app.db import _fetchrow, get_pool
+from app.db import get_pool
 from app.db.accounts import (
     finish_sync_run,
     list_all_accounts,
@@ -36,6 +38,16 @@ _sync_progress: dict = {
 # just a live notification feed, not a record of truth (that's user_achievements).
 _UNLOCK_EVENTS_MAX = 300
 _unlock_events: list[dict] = []
+
+
+def sync_progress() -> dict:
+    """The live sync-progress dict, as mutated in place by run_sync."""
+    return _sync_progress
+
+
+def unlock_events() -> list:
+    """The live unlock-event ring buffer, as appended to in place by syncs."""
+    return _unlock_events
 
 
 def _record_unlock_events(rows: list[dict], user_id: int) -> None:

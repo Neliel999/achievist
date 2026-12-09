@@ -8,7 +8,6 @@ from a sync run, or triggered by an admin route.
 import asyncio
 import logging
 
-import httpx
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app import backup, config, hltb as hltb_names
@@ -16,6 +15,7 @@ from app.db import _fetch, get_pool
 from app.db.art import set_sgdb_cover
 from app.db.games import set_igdb_aliases, set_igdb_id, update_hltb, upsert_igdb_game
 from app.db.users import delete_expired_sessions
+from app.http import make_client
 
 log = logging.getLogger(__name__)
 
@@ -204,7 +204,7 @@ async def _enrich_exophase_360_icons() -> None:
         return
 
     pool = await get_pool()
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with make_client(timeout=30) as client:
         try:
             exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
         except Exception:
@@ -292,14 +292,29 @@ async def _purge_expired_sessions() -> None:
         log.warning("Expired-session purge failed: %s", e)
 
 
-async def register_jobs() -> None:
-    """Run the boot sweep, then schedule the periodic jobs and start up."""
+def schedule_jobs(scheduler) -> None:
+    """Register the periodic jobs on `scheduler`; starting it is not our call.
+
+    Kept separate from register_jobs() so the job set can be inspected without
+    starting a timer (tests/test_jobs.py) and so scheduling stays independent of
+    the one-off boot sweep.
+    """
     # Deferred import: app.sync imports this module for its post-sync enrichment
     # tasks, so importing app.sync at module level here would be circular.
     from app.sync import run_sync
 
+    scheduler.add_job(_purge_expired_sessions, "interval", hours=24)
+    scheduler.add_job(run_sync, "interval", hours=config.SYNC_INTERVAL_HOURS)
+    scheduler.add_job(backup.create_backup_safe, "interval", hours=config.BACKUP_INTERVAL_HOURS)
+
+
+async def register_jobs() -> None:
+    """Run the boot sweep, then schedule the periodic jobs and start up."""
     await _purge_expired_sessions()
-    _scheduler.add_job(_purge_expired_sessions, "interval", hours=24)
-    _scheduler.add_job(run_sync, "interval", hours=config.SYNC_INTERVAL_HOURS)
-    _scheduler.add_job(backup.create_backup_safe, "interval", hours=config.BACKUP_INTERVAL_HOURS)
+    schedule_jobs(_scheduler)
     _scheduler.start()
+
+
+def shutdown() -> None:
+    """Stop the scheduler; an in-flight job is abandoned rather than awaited."""
+    _scheduler.shutdown(wait=False)

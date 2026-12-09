@@ -99,7 +99,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    jobs._scheduler.shutdown(wait=False)
+    jobs.shutdown()
     if db._pool:
         await db._pool.close()
 
