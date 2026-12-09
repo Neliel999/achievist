@@ -1363,3 +1363,920 @@ async def update_profile(conn, display_name: str | None, avatar_url: str | None)
         display_name, avatar_url,
     )
     return dict(row)
+
+
+# ── Library: the games list, one game, and grouping ────────────────────────
+
+# Estimated hours still needed to reach 100% on a game: its How Long To Beat
+# completionist figure scaled by the fraction of achievements still unearned.
+# NULL whenever there's no usable figure — never looked up, or HLTB had none
+# (the enrichment stores -1 in hltb_main for that case and leaves the rest
+# NULL) — so callers can sort those last rather than treating "unknown" as
+# "instant". Both columns are NUMERIC, so ROUND(value, 1) needs no cast.
+_HLTB_REMAINING_SQL = """
+        CASE WHEN pg.hltb_complete > 0
+             THEN ROUND(pg.hltb_complete * (100 - ug.completion_pct) / 100, 1)
+        END
+"""
+
+
+# Platform entries of the same canonical game are shown as one deck. Every
+# row is bucketed by `gkey` (its canonical game, or -id for an entry on its
+# own); the g_* window values aggregate the whole bucket so a deck's totals
+# never depend on the active filters, and `rn = 1` picks the representative
+# entry (highest completion, then most playtime). For ungrouped entries each
+# g_* value is simply the entry's own.
+_DECK_KEY = "COALESCE(pg.canonical_game_id, -pg.id)"
+
+_BASE_CTE = f"""
+    WITH base AS (
+        SELECT
+            pg.id               AS platform_game_id,
+            pg.platform,
+            pg.platform_app_id,
+            CASE WHEN pg.platform = 'ubisoft' THEN COALESCE(ig.name, pg.name) ELSE pg.name END AS name,
+            COALESCE(pg.icon_url_override, pg.icon_url) AS icon_url,
+            pg.store_id,
+            pg.psn_console,
+            pg.sgdb_cover_url,
+            COALESCE(pg.portrait_cover_url, ig.cover_url) AS igdb_cover_url,
+            ug.playtime_minutes,
+            ug.earned_achievements,
+            ug.total_achievements,
+            ug.completion_pct,
+            ug.last_played_at,
+            {_HLTB_REMAINING_SQL} AS hltb_remaining,
+            pg.canonical_game_id,
+            g.name               AS canonical_name,
+            pg.name              AS raw_name,
+            {_DECK_KEY}          AS gkey,
+            MAX(ug.completion_pct) OVER w AS g_pct,
+            MAX(ug.earned_achievements) OVER w AS g_earned,
+            SUM(COALESCE(ug.playtime_minutes, 0)) OVER w AS g_play,
+            MAX(ug.last_played_at) OVER w AS g_last,
+            MIN(({_HLTB_REMAINING_SQL})) OVER w AS g_hltb,
+            ROW_NUMBER() OVER (PARTITION BY {_DECK_KEY}
+                ORDER BY ug.completion_pct DESC, ug.playtime_minutes DESC NULLS LAST, pg.id) AS rn
+        FROM user_games ug
+        JOIN platform_games pg ON pg.id = ug.platform_game_id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id
+        LEFT JOIN games g ON g.id = pg.canonical_game_id
+        LEFT JOIN igdb_games ig ON ig.id = pg.igdb_id AND pg.igdb_id > 0
+        WHERE ug.total_achievements > 0 AND la.user_id = %s
+        WINDOW w AS (PARTITION BY {_DECK_KEY})
+    )
+"""
+
+# Deck-level completion: completed = some entry at 100%, in progress =
+# something earned but no entry at 100%, not started = nothing earned anywhere.
+_DECK_COMPLETION_FILTERS = {
+    "completed": "g_pct >= 100",
+    "in_progress": "g_earned > 0 AND g_pct < 100",
+    "not_started": "g_earned = 0",
+}
+
+_DECK_ORDER = {
+    "completion": "g_pct DESC, gkey",
+    "recent": "g_last DESC NULLS LAST, gkey",
+    "playtime": "g_play DESC, gkey",
+    "name": "COALESCE(canonical_name, name) ASC, gkey",
+    # Already-mastered decks sort last however little time they'd "need":
+    # there's no remaining time to spend on a game that's already at 100%,
+    # so they'd otherwise pin themselves to the top of a list whose whole
+    # purpose is picking what to finish next.
+    "fastest": "CASE WHEN g_pct >= 100 THEN 1 ELSE 0 END, g_hltb ASC NULLS LAST, gkey",
+}
+
+
+async def get_deck_members(conn, user_id: int, gkeys: list[int]) -> list[dict]:
+    """Every member of the user's groups, whatever the active filters are."""
+    return await _fetch(
+        conn,
+        _BASE_CTE
+        + """
+        SELECT * FROM base
+        WHERE canonical_game_id = ANY(%s)
+        ORDER BY gkey, completion_pct DESC, playtime_minutes DESC NULLS LAST, platform_game_id
+        """,
+        user_id, gkeys,
+    )
+
+
+async def get_deck_progress_rows(conn, user_id: int, gkeys: list[int]) -> list[dict]:
+    """One row per achievement of the given groups, with its unlock state."""
+    return await _fetch(
+        conn,
+        """
+        SELECT pg.canonical_game_id AS gkey, pg.id AS platform_game_id,
+               a.id AS achievement_id, a.name,
+               COALESCE(ua.unlocked, FALSE) AS unlocked
+        FROM user_games ug
+        JOIN platform_games pg ON pg.id = ug.platform_game_id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id
+        JOIN achievements a ON a.platform_game_id = pg.id
+        LEFT JOIN user_achievements ua
+               ON ua.achievement_id = a.id AND ua.linked_account_id = ug.linked_account_id
+        WHERE la.user_id = %s AND ug.total_achievements > 0
+          AND pg.canonical_game_id = ANY(%s)
+        """,
+        user_id, gkeys,
+    )
+
+
+async def get_games_page(
+    conn, user_id: int, *, sort: str, platform: str | None, console: str | None,
+    search: str | None, completion: str | None, page: int, page_size: int,
+) -> tuple[int, list[dict]]:
+    """One page of library rows and the deck count behind it.
+
+    One row per deck (or per ungrouped entry). Orderings end with the deck
+    key — monotonic in pg.id for ungrouped entries — so paginated results
+    stay stable however many rows share a sort value.
+    """
+    offset = (page - 1) * page_size
+    # Filters pick the decks to show: a deck matches when any member does.
+    filters: list[str] = []
+    params: list = [user_id]
+    if platform:
+        filters.append("platform = %s")
+        params.append(platform)
+    if console:
+        # Token match: a game tagged "PS5,PS4" appears under the PS5 filter too.
+        filters.append("strpos(',' || psn_console || ',', %s) > 0")
+        params.append(f",{console},")
+    if search:
+        # raw_name is the synced platform name; a deck also matches its canonical name.
+        filters.append("(raw_name ILIKE %s OR canonical_name ILIKE %s)")
+        params += [f"%{search}%"] * 2
+    if completion:
+        filters.append(f"({_DECK_COMPLETION_FILTERS[completion]})")
+    hit = "SELECT DISTINCT gkey FROM base"
+    if filters:
+        hit += " WHERE " + " AND ".join(filters)
+
+    total_row = await _fetchrow(
+        conn,
+        _BASE_CTE + f"SELECT COUNT(*) AS cnt FROM ({hit}) AS hit",
+        *params,
+    )
+    rows = await _fetch(
+        conn,
+        _BASE_CTE
+        + f"""
+        SELECT base.* FROM base
+        JOIN ({hit}) AS hit USING (gkey)
+        WHERE rn = 1
+        ORDER BY {_DECK_ORDER[sort]}
+        LIMIT %s OFFSET %s
+        """,
+        *params, page_size, offset,
+    )
+    return total_row["cnt"], rows
+
+
+async def get_psn_consoles(conn, user_id: int) -> list[dict]:
+    """Distinct individual PSN console tokens (PS5/PS4/PSVITA/PS3) across the user's games."""
+    return await _fetch(
+        conn,
+        """
+        SELECT DISTINCT trim(t) AS console
+        FROM platform_games pg
+        JOIN user_games ug ON ug.platform_game_id = pg.id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+        CROSS JOIN LATERAL unnest(string_to_array(pg.psn_console, ',')) AS t
+        WHERE pg.platform = 'psn' AND pg.psn_console IS NOT NULL
+        ORDER BY 1
+        """,
+        user_id,
+    )
+
+
+_RARITY_TIER_SQL = {
+    "Legendary": "a.rarity_pct <= 1",
+    "Epic": "a.rarity_pct > 1 AND a.rarity_pct <= 5",
+    "Rare": "a.rarity_pct > 5 AND a.rarity_pct <= 20",
+    "Uncommon": "a.rarity_pct > 20 AND a.rarity_pct <= 50",
+    "Common": "a.rarity_pct > 50",
+}
+
+
+async def search_achievements(
+    conn, user_id: int, *, q: str | None, rarity: str | None, platform: str | None,
+    unlocked: str | None, sort: str, page: int, page_size: int,
+) -> tuple[int, list[dict]]:
+    """Achievements across the whole library, not just within one game."""
+    order = {
+        "rarity": "a.rarity_pct ASC NULLS LAST, a.id",
+        "name": "a.name ASC, a.id",
+        "points": "a.points DESC NULLS LAST, a.id",
+        "unlocked_at": "ua.unlocked_at DESC NULLS LAST, a.id",
+    }[sort]
+
+    # Both the JOIN's "la.user_id = %s" and any filter placeholders below are
+    # interpolated into the same query string, so this param must come first
+    # to match its position in the SQL text (right after the games-I-own
+    # join, before the WHERE filters).
+    filters = []
+    params: list = [user_id]
+
+    if q:
+        filters.append("(a.name ILIKE %s OR a.description ILIKE %s)")
+        params.extend([f"%{q}%", f"%{q}%"])
+    if platform:
+        filters.append("pg.platform = %s")
+        params.append(platform)
+    if unlocked == "true":
+        filters.append("ua.unlocked = TRUE")
+    elif unlocked == "false":
+        filters.append("(ua.unlocked IS NULL OR ua.unlocked = FALSE)")
+    if rarity:
+        filters.append(_RARITY_TIER_SQL[rarity])
+
+    where = ("WHERE " + " AND ".join(filters)) if filters else ""
+    offset = (page - 1) * page_size
+
+    total_row = await _fetchrow(
+        conn,
+        f"""
+        SELECT COUNT(*) AS cnt
+        FROM achievements a
+        JOIN platform_games pg ON pg.id = a.platform_game_id
+        JOIN user_games ug ON ug.platform_game_id = pg.id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+        LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.linked_account_id = la.id
+        {where}
+        """,
+        *params,
+    )
+    rows = await _fetch(
+        conn,
+        f"""
+        SELECT
+            a.platform_ach_id, a.name, a.description, a.icon_url, a.points, a.rarity_pct,
+            ua.unlocked, ua.unlocked_at,
+            pg.id AS platform_game_id, pg.name AS game_name, pg.platform,
+            pg.sgdb_cover_url, COALESCE(pg.icon_url_override, pg.icon_url) AS game_icon_url
+        FROM achievements a
+        JOIN platform_games pg ON pg.id = a.platform_game_id
+        JOIN user_games ug ON ug.platform_game_id = pg.id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+        LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.linked_account_id = la.id
+        {where}
+        ORDER BY {order}
+        LIMIT %s OFFSET %s
+        """,
+        *params, page_size, offset,
+    )
+    return total_row["cnt"], rows
+
+
+async def get_grouping_suggestion_rows(conn, user_id: int) -> list[dict]:
+    """The user's platform entries, with what grouping needs to compare them."""
+    return await _fetch(
+        conn,
+        """
+        SELECT pg.id AS platform_game_id, pg.platform, pg.psn_console, pg.name,
+               MAX(ug.completion_pct) AS completion_pct, pg.canonical_game_id,
+               CASE WHEN pg.igdb_id > 0 THEN pg.igdb_id END AS igdb_id,
+               (SELECT ig2.name FROM igdb_games ig2 WHERE ig2.id = pg.igdb_id) AS igdb_name,
+               COALESCE((
+                   SELECT array_agg(a.name) FROM igdb_game_aliases a WHERE a.igdb_id = pg.igdb_id
+               ), '{}') AS aliases
+        FROM user_games ug
+        JOIN platform_games pg ON pg.id = ug.platform_game_id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id
+        WHERE la.user_id = %s AND ug.total_achievements > 0
+        GROUP BY pg.id
+        """,
+        user_id,
+    )
+
+
+async def list_dismissed_group_pairs(conn, user_id: int) -> list[dict]:
+    """Game pairs this user has already said are not the same game."""
+    return await _fetch(
+        conn,
+        "SELECT pg_a, pg_b FROM game_group_dismissed WHERE user_id = %s",
+        user_id,
+    )
+
+
+async def dismiss_group_pairs(conn, user_id: int, pairs: list[tuple[int, int]]) -> None:
+    """Remember pairs of entries that are not the same game, for this user."""
+    async with conn.cursor() as cur:
+        await cur.executemany(
+            """
+            INSERT INTO game_group_dismissed (user_id, pg_a, pg_b)
+            VALUES (%s, %s, %s) ON CONFLICT DO NOTHING
+            """,
+            [(user_id, a, b) for a, b in pairs],
+        )
+
+
+async def get_game_detail(conn, user_id: int, platform_game_id: int) -> dict | None:
+    """One game's row as the user sees it: their own progress, plus the catalog art."""
+    return await _fetchrow(
+        conn,
+        """
+        SELECT
+            pg.id               AS platform_game_id,
+            pg.platform,
+            pg.platform_app_id,
+            CASE WHEN pg.platform = 'ubisoft' THEN COALESCE(ig.name, pg.name) ELSE pg.name END AS name,
+            COALESCE(pg.icon_url_override, pg.icon_url) AS icon_url,
+            pg.store_id,
+            pg.psn_console,
+            pg.sgdb_cover_url,
+            pg.guide_url,
+            pg.hltb_main,
+            pg.hltb_extra,
+            pg.hltb_complete,
+            pg.portrait_cover_url,
+            COALESCE(pg.portrait_cover_url, ig.cover_url) AS igdb_cover_url,
+            ug.linked_account_id,
+            ug.playtime_minutes,
+            ug.earned_achievements,
+            ug.total_achievements,
+            ug.completion_pct,
+            ug.last_played_at
+        FROM user_games ug
+        JOIN platform_games pg ON pg.id = ug.platform_game_id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+        LEFT JOIN igdb_games ig ON ig.id = pg.igdb_id AND pg.igdb_id > 0
+        WHERE pg.id = %s
+        """,
+        user_id, platform_game_id,
+    )
+
+
+async def get_game_rarity_summary(conn, platform_game_id: int, linked_account_id: int) -> list[dict]:
+    """Unlocked-achievement counts per rarity tier, rarest tier first."""
+    return await _fetch(
+        conn,
+        """
+        SELECT tier, COUNT(*) AS cnt FROM (
+            SELECT CASE
+                WHEN a.rarity_pct <= 1  THEN 'Legendary'
+                WHEN a.rarity_pct <= 5  THEN 'Epic'
+                WHEN a.rarity_pct <= 20 THEN 'Rare'
+                WHEN a.rarity_pct <= 50 THEN 'Uncommon'
+                ELSE 'Common'
+            END AS tier
+            FROM user_achievements ua
+            JOIN achievements a ON a.id = ua.achievement_id
+            WHERE a.platform_game_id = %s AND ua.linked_account_id = %s
+              AND ua.unlocked = true AND a.rarity_pct IS NOT NULL
+        ) sub GROUP BY tier ORDER BY MIN(
+            CASE tier
+                WHEN 'Legendary' THEN 1 WHEN 'Epic' THEN 2
+                WHEN 'Rare' THEN 3 WHEN 'Uncommon' THEN 4 ELSE 5
+            END
+        )
+        """,
+        platform_game_id, linked_account_id,
+    )
+
+
+async def get_game_points_total(conn, platform_game_id: int, linked_account_id: int) -> int:
+    """Points from the achievements this account has unlocked in one game."""
+    row = await _fetchrow(
+        conn,
+        """
+        SELECT SUM(a.points) AS total_points
+        FROM user_achievements ua
+        JOIN achievements a ON a.id = ua.achievement_id
+        WHERE a.platform_game_id = %s AND ua.linked_account_id = %s
+          AND ua.unlocked = true AND a.points IS NOT NULL
+        """,
+        platform_game_id, linked_account_id,
+    )
+    return int(row["total_points"] or 0) if row else 0
+
+
+async def platform_game_exists(conn, platform_game_id: int) -> bool:
+    return await _fetchrow(
+        conn, "SELECT id FROM platform_games WHERE id = %s", platform_game_id,
+    ) is not None
+
+
+async def get_platform_game_guide_url(conn, platform_game_id: int) -> str | None:
+    row = await _fetchrow(conn, "SELECT guide_url FROM platform_games WHERE id = %s", platform_game_id)
+    return row["guide_url"] if row else None
+
+
+async def list_game_achievements(conn, user_id: int, platform_game_id: int) -> list[dict]:
+    """One game's achievements as the user sees them: unlocked first, then by name."""
+    return await _fetch(
+        conn,
+        """
+        SELECT
+            a.platform_ach_id,
+            a.name,
+            a.description,
+            a.icon_url,
+            a.points,
+            a.rarity_pct,
+            a.guide_url,
+            ua.unlocked,
+            ua.unlocked_at
+        FROM achievements a
+        JOIN user_games ug ON ug.platform_game_id = a.platform_game_id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+        LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.linked_account_id = la.id
+        WHERE a.platform_game_id = %s
+        ORDER BY ua.unlocked DESC NULLS LAST, a.name
+        """,
+        user_id, platform_game_id,
+    )
+
+
+async def get_xbox_platform_game(conn, platform_game_id: int) -> dict | None:
+    """The row's name, only when that id belongs to an Xbox game."""
+    return await _fetchrow(
+        conn,
+        "SELECT name FROM platform_games WHERE id = %s AND platform = 'xbox'",
+        platform_game_id,
+    )
+
+
+async def list_raw_achievement_names(conn, platform_game_id: int) -> list[dict]:
+    """Every stored achievement name for a game, NULLs included."""
+    return await _fetch(
+        conn,
+        "SELECT name FROM achievements WHERE platform_game_id = %s",
+        platform_game_id,
+    )
+
+
+async def list_xbox_owner_ids(conn, platform_game_id: int) -> list[int]:
+    """linked_account ids of the Xbox accounts that actually own this game."""
+    rows = await _fetch(
+        conn,
+        "SELECT DISTINCT ug.linked_account_id FROM user_games ug "
+        "JOIN linked_accounts la ON la.id = ug.linked_account_id "
+        "WHERE ug.platform_game_id = %s AND la.platform = 'xbox'",
+        platform_game_id,
+    )
+    return [r["linked_account_id"] for r in rows]
+
+
+# ── Statistics, milestones, chase list and activity ────────────────────────
+
+
+async def get_statistics_general(conn, user_id: int) -> dict:
+    """Lifetime totals and records for the statistics tiles."""
+    return await _fetchrow(
+        conn,
+        """
+        SELECT
+            SUM(ug.earned_achievements)                                          AS unlocked,
+            SUM(ug.total_achievements - ug.earned_achievements)                  AS locked,
+            COUNT(*)                                                             AS games_total,
+            -- see /api/summary's perfect_games: >= catches pre-clamp rows
+            COUNT(*) FILTER (WHERE ug.completion_pct >= 100)                    AS mastered,
+            COUNT(*) FILTER (WHERE ug.completion_pct >= 80 AND ug.completion_pct < 100) AS finished,
+            ROUND(AVG(ug.completion_pct), 1)                                    AS avg_completion,
+            ROUND(SUM(ug.earned_achievements)::numeric
+                  / NULLIF(SUM(ug.total_achievements), 0) * 100, 2)             AS absolute_completion,
+            COUNT(*) FILTER (WHERE ug.earned_achievements > 0)                  AS active_games,
+            COUNT(*) FILTER (WHERE ug.earned_achievements = 0)                  AS untouched_games
+        FROM user_games ug
+        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+        WHERE ug.total_achievements > 0
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_daily_max(conn, user_id: int) -> dict | None:
+    """Best day by unlock count."""
+    return await _fetchrow(
+        conn,
+        """
+        SELECT COUNT(*) AS cnt
+        FROM user_achievements ua
+        JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+        WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+        GROUP BY ua.unlocked_at::date
+        ORDER BY cnt DESC LIMIT 1
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_monthly_max(conn, user_id: int) -> dict | None:
+    """Best month by unlock count."""
+    return await _fetchrow(
+        conn,
+        """
+        SELECT COUNT(*) AS cnt
+        FROM user_achievements ua
+        JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+        WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+        GROUP BY DATE_TRUNC('month', ua.unlocked_at)
+        ORDER BY cnt DESC LIMIT 1
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_rarity(conn, user_id: int) -> list[dict]:
+    """Unlocked-achievement counts per rarity tier, rarest tier first."""
+    return await _fetch(
+        conn,
+        """
+        SELECT tier, COUNT(*) AS cnt
+        FROM (
+            SELECT
+                CASE
+                    WHEN a.rarity_pct <= 1  THEN 'Legendary'
+                    WHEN a.rarity_pct <= 5  THEN 'Epic'
+                    WHEN a.rarity_pct <= 20 THEN 'Rare'
+                    WHEN a.rarity_pct <= 50 THEN 'Uncommon'
+                    ELSE 'Common'
+                END AS tier,
+                a.rarity_pct
+            FROM user_achievements ua
+            JOIN achievements a ON a.id = ua.achievement_id
+            JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+            WHERE ua.unlocked = true AND a.rarity_pct IS NOT NULL
+        ) sub
+        GROUP BY tier
+        ORDER BY MIN(rarity_pct)
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_completion_dist(conn, user_id: int) -> list[dict]:
+    """How many of the user's games sit in each completion bracket."""
+    return await _fetch(
+        conn,
+        """
+        SELECT bracket, COUNT(*) AS cnt
+        FROM (
+            SELECT
+                -- Bands are cut on the *rounded* percentage so every
+                -- label is literally true of the games under it. The
+                -- labels used to share their endpoints (25 was claimed
+                -- by both of the first two), and since completion_pct
+                -- carries one decimal place, whole-number labels only
+                -- line up with the data once it is rounded: a game on
+                -- 25.4 belongs under the first band, not the second.
+                --
+                -- The outer two bands deliberately stay on the raw
+                -- value. Zero has to mean nothing earned at all, and
+                -- 0.4 is progress even though it rounds down to it;
+                -- likewise a hundred has to mean actually finished, and
+                -- 99.6 is not, even though it rounds up to it.
+                --
+                -- (Note for editors: this whole string is passed
+                -- through psycopg parameter interpolation, so a literal
+                -- percent sign has to be doubled even inside a comment.
+                -- Easier to write these in words.)
+                CASE
+                    WHEN ug.completion_pct = 0                THEN '0%%'
+                    WHEN ROUND(ug.completion_pct) <= 25       THEN '1-25%%'
+                    WHEN ROUND(ug.completion_pct) <= 50       THEN '26-50%%'
+                    WHEN ROUND(ug.completion_pct) <= 75       THEN '51-75%%'
+                    WHEN ug.completion_pct < 100              THEN '76-99%%'
+                    ELSE '100%%'
+                END AS bracket
+            FROM user_games ug
+            JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+            WHERE ug.total_achievements > 0
+        ) sub
+        GROUP BY bracket
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_platform_earned(conn, user_id: int) -> list[dict]:
+    """Achievements earned per platform."""
+    return await _fetch(
+        conn,
+        """
+        SELECT pg.platform, SUM(ug.earned_achievements) AS earned
+        FROM user_games ug
+        JOIN platform_games pg ON pg.id = ug.platform_game_id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+        GROUP BY pg.platform
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_progression(conn, user_id: int) -> list[dict]:
+    """Unlocks per month, oldest first."""
+    return await _fetch(
+        conn,
+        """
+        SELECT DATE_TRUNC('month', ua.unlocked_at)::date AS month, COUNT(*) AS cnt
+        FROM user_achievements ua
+        JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+        WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+        GROUP BY DATE_TRUNC('month', ua.unlocked_at)::date
+        ORDER BY DATE_TRUNC('month', ua.unlocked_at)::date
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_points_progression(conn, user_id: int) -> list[dict]:
+    """Achievist points earned per month, oldest first."""
+    return await _fetch(
+        conn,
+        """
+        SELECT DATE_TRUNC('month', ua.unlocked_at)::date AS month,
+               COALESCE(SUM(a.points), 0) AS pts
+        FROM user_achievements ua
+        JOIN achievements a ON a.id = ua.achievement_id
+        JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+        WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+        GROUP BY DATE_TRUNC('month', ua.unlocked_at)::date
+        ORDER BY DATE_TRUNC('month', ua.unlocked_at)::date
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_on_this_day(conn, user_id: int) -> list[dict]:
+    """Achievements unlocked on today's month/day in earlier years."""
+    return await _fetch(
+        conn,
+        """
+        SELECT ua.unlocked_at AS unlocked_at, a.name AS ach_name, a.icon_url AS ach_icon,
+               pg.name AS game_name, pg.platform AS platform
+        FROM user_achievements ua
+        JOIN achievements a ON a.id = ua.achievement_id
+        JOIN platform_games pg ON pg.id = a.platform_game_id
+        JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+        WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+          AND EXTRACT(MONTH FROM ua.unlocked_at) = EXTRACT(MONTH FROM CURRENT_DATE)
+          AND EXTRACT(DAY FROM ua.unlocked_at) = EXTRACT(DAY FROM CURRENT_DATE)
+          AND ua.unlocked_at::date <> CURRENT_DATE
+        ORDER BY ua.unlocked_at DESC
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_best_day(conn, user_id: int) -> dict | None:
+    """The single day with the most unlocks, with its count."""
+    return await _fetchrow(
+        conn,
+        """
+        SELECT ua.unlocked_at::date AS day, COUNT(*) AS cnt
+        FROM user_achievements ua
+        JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+        WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+        GROUP BY ua.unlocked_at::date
+        ORDER BY cnt DESC LIMIT 1
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_best_month(conn, user_id: int) -> dict | None:
+    """The single month with the most unlocks, with its count."""
+    return await _fetchrow(
+        conn,
+        """
+        SELECT DATE_TRUNC('month', ua.unlocked_at)::date AS month, COUNT(*) AS cnt
+        FROM user_achievements ua
+        JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+        WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+        GROUP BY DATE_TRUNC('month', ua.unlocked_at)::date
+        ORDER BY cnt DESC LIMIT 1
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_streak(conn, user_id: int) -> dict | None:
+    """Longest run of consecutive days with at least one unlock."""
+    return await _fetchrow(
+        conn,
+        """
+        WITH daily AS (
+            SELECT DISTINCT ua.unlocked_at::date AS day
+            FROM user_achievements ua
+            JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+            WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+        ),
+        grouped AS (
+            SELECT day, day - (ROW_NUMBER() OVER (ORDER BY day))::int AS grp
+            FROM daily
+        ),
+        streaks AS (
+            SELECT MIN(day) AS start, MAX(day) AS finish,
+                   COUNT(*) AS days
+            FROM grouped GROUP BY grp
+        )
+        SELECT start, finish, days FROM streaks ORDER BY days DESC LIMIT 1
+        """,
+        user_id,
+    )
+
+
+async def get_statistics_platform_games(conn, user_id: int, platform: str) -> list[dict]:
+    """Top games by completion on one platform, for the drilldown modal."""
+    return await _fetch(
+        conn,
+        """
+        SELECT pg.id AS platform_game_id,
+               CASE WHEN pg.platform = 'ubisoft' THEN COALESCE(ig.name, pg.name) ELSE pg.name END AS name,
+               COALESCE(pg.icon_url_override, pg.icon_url) AS icon_url,
+               COALESCE(pg.portrait_cover_url, ig.cover_url) AS igdb_cover_url, pg.platform_app_id,
+               ug.earned_achievements, ug.total_achievements, ug.completion_pct
+        FROM user_games ug
+        JOIN platform_games pg ON pg.id = ug.platform_game_id
+        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+        LEFT JOIN igdb_games ig ON ig.id = pg.igdb_id AND pg.igdb_id > 0
+        WHERE pg.platform = %s AND ug.total_achievements > 0
+        ORDER BY ug.earned_achievements DESC
+        LIMIT 50
+        """,
+        user_id, platform,
+    )
+
+
+async def get_milestone_totals(conn, user_id: int) -> dict:
+    """The two counters the milestones panel compares its thresholds against."""
+    return await _fetchrow(
+        conn,
+        """
+        SELECT
+            COALESCE(SUM(ug.earned_achievements), 0)              AS unlocked,
+            COUNT(*) FILTER (WHERE ug.completion_pct >= 100)      AS mastered
+        FROM user_games ug
+        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+        WHERE ug.total_achievements > 0
+        """,
+        user_id,
+    )
+
+
+async def list_milestone_unlocks(conn, user_id: int, thresholds: list[int]) -> list[dict]:
+    """The nth unlocked achievements, for the requested milestone thresholds."""
+    return await _fetch(
+        conn,
+        """
+        WITH ordered AS (
+            SELECT ROW_NUMBER() OVER (ORDER BY ua.unlocked_at, ua.achievement_id) AS n,
+                   a.name        AS achievement_name,
+                   a.icon_url    AS icon_url,
+                   pg.name       AS game_name,
+                   pg.platform   AS platform,
+                   ua.unlocked_at
+            FROM user_achievements ua
+            JOIN achievements a ON a.id = ua.achievement_id
+            JOIN platform_games pg ON pg.id = a.platform_game_id
+            JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+            WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+        )
+        SELECT * FROM ordered WHERE n = ANY(%s)
+        """,
+        user_id, thresholds,
+    )
+
+
+async def list_milestone_mastered(conn, user_id: int, thresholds: list[int]) -> list[dict]:
+    """The nth mastered games, for the requested milestone thresholds."""
+    return await _fetch(
+        conn,
+        """
+        WITH mastered AS (
+            SELECT pg.id            AS platform_game_id,
+                   pg.name          AS game_name,
+                   pg.platform      AS platform,
+                   COALESCE(pg.icon_url_override, pg.icon_url) AS icon_url,
+                   MAX(ua.unlocked_at) AS reached_at
+            FROM user_games ug
+            JOIN platform_games pg ON pg.id = ug.platform_game_id
+            JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+            JOIN achievements a ON a.platform_game_id = pg.id
+            JOIN user_achievements ua
+              ON ua.achievement_id = a.id
+             AND ua.linked_account_id = ug.linked_account_id
+            WHERE ug.completion_pct >= 100
+              AND ug.total_achievements > 0
+              AND ua.unlocked = true
+              AND ua.unlocked_at IS NOT NULL
+            GROUP BY pg.id, pg.name, pg.platform, pg.icon_url
+        ), ranked AS (
+            -- A game is "mastered" as of its final unlock, so that
+            -- timestamp is what orders one mastered game against the
+            -- next; platform_game_id only breaks ties.
+            SELECT ROW_NUMBER() OVER (ORDER BY reached_at, platform_game_id) AS n, *
+            FROM mastered
+        )
+        SELECT * FROM ranked WHERE n = ANY(%s)
+        """,
+        user_id, thresholds,
+    )
+
+
+async def get_chase_list(conn, user_id: int, recent_games: int, per_game: int, total: int) -> list[dict]:
+    """The rarest achievements still locked in the most recently played games."""
+    return await _fetch(
+        conn,
+        """
+        WITH recent AS (
+            SELECT ug.platform_game_id,
+                   ug.linked_account_id,
+                   pg.name     AS game_name,
+                   pg.platform AS platform
+            FROM user_games ug
+            JOIN platform_games pg ON pg.id = ug.platform_game_id
+            JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
+            WHERE ug.last_played_at IS NOT NULL
+              AND ug.total_achievements > 0
+              AND ug.earned_achievements < ug.total_achievements
+            ORDER BY ug.last_played_at DESC, ug.platform_game_id
+            LIMIT %s
+        ),
+        ranked AS (
+            SELECT r.platform_game_id,
+                   r.game_name,
+                   r.platform,
+                   a.platform_ach_id,
+                   a.name,
+                   a.icon_url,
+                   a.rarity_pct,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY r.platform_game_id
+                       ORDER BY a.rarity_pct ASC, a.id
+                   ) AS rn
+            FROM recent r
+            JOIN achievements a ON a.platform_game_id = r.platform_game_id
+            -- LEFT JOIN, not INNER: a platform can list an achievement the
+            -- user has no row for at all, which is as locked as it gets.
+            LEFT JOIN user_achievements ua
+                   ON ua.achievement_id = a.id
+                  AND ua.linked_account_id = r.linked_account_id
+            WHERE a.rarity_pct IS NOT NULL
+              AND (ua.unlocked IS NULL OR ua.unlocked = FALSE)
+        )
+        SELECT platform_game_id, game_name, platform,
+               platform_ach_id, name, icon_url, rarity_pct
+        FROM ranked
+        WHERE rn <= %s
+        ORDER BY rarity_pct ASC, platform_game_id
+        LIMIT %s
+        """,
+        user_id, recent_games, per_game, total,
+    )
+
+
+async def get_activity_heatmap(conn, user_id: int) -> list[dict]:
+    """Unlock count per day over the last 53 weeks, oldest first."""
+    return await _fetch(
+        conn,
+        """
+        SELECT ua.unlocked_at::date AS day, COUNT(*) AS cnt
+        FROM user_achievements ua
+        JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+        WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+          AND ua.unlocked_at >= now() - interval '53 weeks'
+        GROUP BY ua.unlocked_at::date
+        ORDER BY day
+        """,
+        user_id,
+    )
+
+
+async def get_activity_playtime_total(conn, user_id: int) -> dict:
+    """Total playtime across every game the user owns."""
+    return await _fetchrow(
+        conn,
+        "SELECT COALESCE(SUM(ug.playtime_minutes), 0) AS total FROM user_games ug "
+        "JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s",
+        user_id,
+    )
+
+
+async def get_activity_feed(conn, user_id: int) -> list[dict]:
+    """The 40 most recent days with unlocks, newest first, with sample icons."""
+    return await _fetch(
+        conn,
+        """
+        SELECT pg.id AS platform_game_id, pg.name, pg.platform,
+               COALESCE(pg.icon_url_override, pg.icon_url) AS icon_url, pg.sgdb_cover_url, COALESCE(pg.portrait_cover_url, ig.cover_url) AS igdb_cover_url,
+               ua.unlocked_at::date AS day,
+               COUNT(*) AS cnt,
+               (array_remove(array_agg(a.icon_url ORDER BY ua.unlocked_at DESC), NULL))[1:6] AS icons
+        FROM user_achievements ua
+        JOIN achievements a ON a.id = ua.achievement_id
+        JOIN platform_games pg ON pg.id = a.platform_game_id
+        JOIN linked_accounts la ON la.id = ua.linked_account_id AND la.user_id = %s
+        LEFT JOIN igdb_games ig ON ig.id = pg.igdb_id AND pg.igdb_id > 0
+        WHERE ua.unlocked = true AND ua.unlocked_at IS NOT NULL
+        GROUP BY pg.id, pg.name, pg.platform, pg.icon_url, pg.sgdb_cover_url,
+                 ig.cover_url, ua.unlocked_at::date
+        ORDER BY ua.unlocked_at::date DESC, cnt DESC
+        LIMIT 40
+        """,
+        user_id,
+    )

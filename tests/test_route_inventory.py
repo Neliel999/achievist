@@ -1,11 +1,24 @@
 """
 Route inventory contract test.
 
-Freezes the exact API surface — path, methods, handler name, in registration
-order — so the main.py -> routers/ + sync/jobs + db-package refactor cannot
-silently drop, rename, re-method or reorder a route. Registration order is
-part of the contract: /api/games/{platform_game_id} only matches after
-/api/games/group because it is declared later.
+Freezes the exact API surface — path, methods and handler name — so the
+main.py -> routers/ + sync/jobs + db-package refactor cannot silently drop,
+rename or re-method a route. EXPECTED_ROUTES stays frozen: it is written out
+by hand and compared as a sorted multiset, so a lost, duplicated, renamed or
+re-methoded route still fails, while moving a handler into another module
+(which is what the refactor does) does not.
+
+Registration order is not frozen any more, because after the split the
+declarations no longer live in one file and most of them cannot affect each
+other. Order only matters within a prefix family, and only there when one
+route could match a path belonging to another: Starlette matches in
+registration order, so a parameterized route declared first would swallow its
+static siblings under the same prefix — /api/games/{platform_game_id} only
+leaves /api/games/group alone because the static path comes first. Those
+orderings are behaviourally load-bearing, so they are asserted explicitly
+below on the live app. (The {full_path:path} SPA catch-all is last by the same
+rule; it is covered by tests/test_endpoint_auth.py, where a catch-all in front
+of /api/* would answer with HTML instead of a 401.)
 
 If a change to this list is intentional, update EXPECTED_ROUTES deliberately
 in the same PR that changes the routes.
@@ -87,6 +100,27 @@ EXPECTED_ROUTES: list[tuple[str, str, str]] = [
 ]
 
 
+# Orderings that are behaviourally load-bearing: a static path that has a
+# parameterized sibling under the same prefix, and must therefore be
+# registered first. (method, static path, parameterized sibling path)
+STATIC_BEFORE_PARAMETER: list[tuple[str, str, str]] = [
+    # The library: every static /api/games/* path is declared before
+    # /api/games/{platform_game_id}, which would otherwise match them all.
+    ("POST", "/api/games/group", "/api/games/{platform_game_id}"),
+    ("POST", "/api/games/ungroup", "/api/games/{platform_game_id}"),
+    ("GET", "/api/games/grouping-suggestions", "/api/games/{platform_game_id}"),
+    ("POST", "/api/games/grouping-suggestions/dismiss", "/api/games/{platform_game_id}"),
+    # The other prefix families: static list/collection routes ahead of the
+    # {placeholder} route that shares their prefix.
+    ("GET", "/api/backups", "/api/backups/{filename}"),
+    ("GET", "/api/accounts", "/api/accounts/{account_id}"),
+    ("POST", "/api/accounts", "/api/accounts/{account_id}"),
+    ("GET", "/api/users", "/api/users/{user_id}"),
+    ("POST", "/api/users", "/api/users/{user_id}"),
+    ("GET", "/api/leaderboard/games", "/api/leaderboard/games/{platform_game_id}/compare"),
+]
+
+
 def _inventory() -> list[tuple[str, str, str]]:
     return [
         (r.path, ",".join(sorted(r.methods)), r.name)
@@ -95,5 +129,25 @@ def _inventory() -> list[tuple[str, str, str]]:
     ]
 
 
+def _route_index(path: str, method: str | None = None) -> int:
+    """Registration position of a route on the live app (first match)."""
+    for i, route in enumerate(app.routes):
+        if not isinstance(route, APIRoute) or route.path != path:
+            continue
+        if method is None or method in route.methods:
+            return i
+    raise AssertionError(f"route not registered: {method or '*'} {path}")
+
+
 def test_route_inventory_is_unchanged():
-    assert _inventory() == EXPECTED_ROUTES
+    # Same surface, whatever module the handlers now live in: sorted, so a
+    # route moved to another router keeps the test green, while a dropped,
+    # duplicated, renamed or re-methoded one does not.
+    assert sorted(_inventory()) == sorted(EXPECTED_ROUTES)
+
+    # And the orderings that do have to hold still hold.
+    for method, static_path, parameterized_path in STATIC_BEFORE_PARAMETER:
+        assert _route_index(static_path, method) < _route_index(parameterized_path), (
+            f"{method} {static_path} must be registered before "
+            f"{parameterized_path}, which matches it"
+        )
