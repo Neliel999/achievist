@@ -13,7 +13,12 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from app import auth, db
+from app import auth
+from app.db import _fetchrow
+from app.db.accounts import upsert_account
+from app.db.achievements import upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from app.routers.admin import _sgdb_art_for
 from tests.conftest import requires_db
@@ -30,10 +35,10 @@ async def client():
 
 @requires_db
 async def _seed(db_conn, client) -> tuple[int, int]:
-    user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
-    account_id = await db.upsert_account(db_conn, user["id"], "steam", "111", {})
-    game_id = await db.upsert_platform_game(db_conn, "steam", "42", "Art Test", "https://cdn/steam-icon.png", 10)
-    await db.upsert_user_game(db_conn, account_id, game_id, 0, 1, 10)
+    user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+    account_id = await upsert_account(db_conn, user["id"], "steam", "111", {})
+    game_id = await upsert_platform_game(db_conn, "steam", "42", "Art Test", "https://cdn/steam-icon.png", 10)
+    await upsert_user_game(db_conn, account_id, game_id, 0, 1, 10)
     await db_conn.commit()
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})
     return game_id, account_id
@@ -46,12 +51,12 @@ async def test_art_set_portrait_icon_cover_roundtrip_and_reset(db_conn, client):
     for field, column in (("portrait", "portrait_cover_url"), ("icon", "icon_url_override"), ("cover", "sgdb_cover_url")):
         r = await client.post("/api/art-set", params={"platform_game_id": game_id, "field": field, "url": "https://cdn/custom.png"})
         assert r.status_code == 200, (field, r.text)
-        row = await db._fetchrow(db_conn, f"SELECT {column} AS v FROM platform_games WHERE id = %s", game_id)
+        row = await _fetchrow(db_conn, f"SELECT {column} AS v FROM platform_games WHERE id = %s", game_id)
         assert row["v"] == "https://cdn/custom.png"
 
         r = await client.post("/api/art-set", params={"platform_game_id": game_id, "field": field, "url": ""})
         assert r.status_code == 200, (field, r.text)
-        row = await db._fetchrow(db_conn, f"SELECT {column} AS v FROM platform_games WHERE id = %s", game_id)
+        row = await _fetchrow(db_conn, f"SELECT {column} AS v FROM platform_games WHERE id = %s", game_id)
         # cover keeps the historic '' reset marker; portrait/icon store NULL
         assert row["v"] == ("" if field == "cover" else None)
 
@@ -90,7 +95,7 @@ async def test_art_set_rejects_non_http_url(db_conn, client):
     for bad in ("javascript:alert(1)", "ftp://cdn/x.png", "not a url"):
         r = await client.post("/api/art-set", params={"platform_game_id": game_id, "field": "icon", "url": bad})
         assert r.status_code == 400, (bad, r.text)
-    row = await db._fetchrow(db_conn, "SELECT icon_url_override AS v FROM platform_games WHERE id = %s", game_id)
+    row = await _fetchrow(db_conn, "SELECT icon_url_override AS v FROM platform_games WHERE id = %s", game_id)
     assert row["v"] is None
 
 
@@ -104,10 +109,10 @@ async def test_art_set_unknown_game_returns_404(db_conn, client):
 @requires_db
 async def test_activity_feed_reads_icon_override_through_coalesce(db_conn, client):
     game_id, account_id = await _seed(db_conn, client)
-    ach_id = await db.upsert_achievement(
+    ach_id = await upsert_achievement(
         db_conn, game_id, "ach-1", "First", "desc", "https://cdn/ach.png", 10, 5.0
     )
-    await db.upsert_user_achievement(db_conn, account_id, ach_id, True, datetime.now(timezone.utc))
+    await upsert_user_achievement(db_conn, account_id, ach_id, True, datetime.now(timezone.utc))
     await db_conn.commit()
 
     await client.post("/api/art-set", params={"platform_game_id": game_id, "field": "icon", "url": "https://cdn/icon-override.png"})

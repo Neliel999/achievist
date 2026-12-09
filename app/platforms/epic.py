@@ -4,7 +4,10 @@ from datetime import datetime
 
 import httpx
 
-from app import config, db
+from app import config
+from app.db.accounts import upsert_linked_account
+from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
 from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
@@ -65,8 +68,8 @@ class EpicPlatform(Platform):
         delay = config.REQUEST_DELAY_SECONDS
         headers = {**_HEADERS, "Referer": f"https://store.epicgames.com/u/{account_id}"}
 
-        linked_id = await db.upsert_linked_account(conn, account["user_id"], "epic", account_id)
-        earned_cache = await db.get_earned_counts(conn, linked_id)
+        linked_id = await upsert_linked_account(conn, account["user_id"], "epic", account_id)
+        earned_cache = await get_earned_counts(conn, linked_id)
 
         async with httpx.AsyncClient(timeout=30) as client:
             # 1) Enumerate the player's games (paginated).
@@ -101,8 +104,8 @@ class EpicPlatform(Platform):
                     continue
 
                 self._inc("games_seen")
-                pg_id = await db.upsert_platform_game(conn, "epic", sandbox_id, name, cover, total, slug)
-                await db.upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
+                pg_id = await upsert_platform_game(conn, "epic", sandbox_id, name, cover, total, slug)
+                await upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
 
                 cached = earned_cache.get(sandbox_id)
                 if cached and cached["earned"] == earned and cached["stored"] >= total > 0:
@@ -143,7 +146,7 @@ class EpicPlatform(Platform):
                     is_unlocked = ach_name in unlocked
                     icon = ach.get("unlockedIconLink") if is_unlocked else ach.get("lockedIconLink")
                     rarity = (ach.get("rarity") or {}).get("percent")
-                    db_ach_id = await db.upsert_achievement(
+                    db_ach_id = await upsert_achievement(
                         conn,
                         pg_id,
                         ach_name,
@@ -153,6 +156,6 @@ class EpicPlatform(Platform):
                         ach.get("XP"),
                         rarity,
                     )
-                    await db.upsert_user_achievement(
+                    await upsert_user_achievement(
                         conn, linked_id, db_ach_id, is_unlocked, _parse_date(unlocked.get(ach_name)),
                     )

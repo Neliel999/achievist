@@ -8,7 +8,10 @@ GET /api/psn/consoles lists the user's distinct individual console tokens.
 import httpx
 import pytest
 
-from app import auth, db
+from app import auth
+from app.db.accounts import upsert_account
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -23,13 +26,13 @@ async def client():
 
 
 async def _login_with_psn_games(db_conn, client) -> None:
-    user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
-    account_id = await db.upsert_account(db_conn, user["id"], "psn", "111", {})
-    ps5 = await db.upsert_platform_game(db_conn, "psn", "NPWR00001_00", "PS5 Game", None, 10, psn_console="PS5")
-    ps4 = await db.upsert_platform_game(db_conn, "psn", "NPWR00002_00", "PS4 Game", None, 10, psn_console="PS4")
-    cross = await db.upsert_platform_game(db_conn, "psn", "NPWR00003_00", "Cross Game", None, 10, psn_console="PS3,PSVITA")
+    user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+    account_id = await upsert_account(db_conn, user["id"], "psn", "111", {})
+    ps5 = await upsert_platform_game(db_conn, "psn", "NPWR00001_00", "PS5 Game", None, 10, psn_console="PS5")
+    ps4 = await upsert_platform_game(db_conn, "psn", "NPWR00002_00", "PS4 Game", None, 10, psn_console="PS4")
+    cross = await upsert_platform_game(db_conn, "psn", "NPWR00003_00", "Cross Game", None, 10, psn_console="PS3,PSVITA")
     for pg_id in (ps5, ps4, cross):
-        await db.upsert_user_game(db_conn, account_id, pg_id, 0, 1, 10)
+        await upsert_user_game(db_conn, account_id, pg_id, 0, 1, 10)
     await db_conn.commit()
 
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})

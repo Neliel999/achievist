@@ -10,7 +10,22 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app import config, db, sync
+from app import config, sync
+from app.db import get_pool
+from app.db.accounts import (
+    delete_account,
+    delete_other_accounts_for_platform,
+    get_account,
+    get_account_by_key,
+    list_accounts as db_list_accounts,
+    upsert_account,
+)
+from app.db.admin import (
+    delete_platform_games,
+    list_duplicate_xbox_game_groups,
+    list_duplicate_xbox_game_rows,
+    list_xbox_accounts_by_game_count,
+)
 from app.deps import require_admin, require_user
 from app.platforms import PLATFORMS
 
@@ -53,9 +68,9 @@ async def list_platforms(_user: dict = Depends(require_user)):
 
 @router.get("/api/accounts")
 async def list_accounts(user: dict = Depends(require_user)):
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        rows = await db.list_accounts(conn, user["id"])
+        rows = await db_list_accounts(conn, user["id"])
     return [_redact_account(r) for r in rows]
 
 
@@ -87,10 +102,10 @@ async def connect_account(payload: dict, user: dict = Depends(require_user)):
     if not external_id:
         raise HTTPException(status_code=400, detail="external_id is required for this platform")
 
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
         # Merge with any existing credentials so editing one field doesn't wipe the rest.
-        existing = await db.get_account_by_key(conn, user["id"], platform, str(external_id))
+        existing = await get_account_by_key(conn, user["id"], platform, str(external_id))
         merged = {**(existing["credentials"] if existing else {}), **creds}
 
         # Validate required fields against the merged result (skip external_id).
@@ -100,19 +115,19 @@ async def connect_account(payload: dict, user: dict = Depends(require_user)):
             if field.get("required") and not merged.get(field["name"]):
                 raise HTTPException(status_code=400, detail=f"Missing required field: {field['label']}")
 
-        await db.delete_other_accounts_for_platform(conn, user["id"], platform, str(external_id))
-        account_id = await db.upsert_account(conn, user["id"], platform, str(external_id), merged)
+        await delete_other_accounts_for_platform(conn, user["id"], platform, str(external_id))
+        account_id = await upsert_account(conn, user["id"], platform, str(external_id), merged)
     return {"id": account_id, "status": "connected"}
 
 
 @router.delete("/api/accounts/{account_id}", status_code=204)
 async def disconnect_account(account_id: int, user: dict = Depends(require_user)):
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        acct = await db.get_account(conn, account_id, user["id"])
+        acct = await get_account(conn, account_id, user["id"])
         if not acct:
             raise HTTPException(status_code=404, detail="Account not found")
-        await db.delete_account(conn, account_id, user["id"])
+        await delete_account(conn, account_id, user["id"])
     return None
 
 
@@ -120,9 +135,9 @@ async def disconnect_account(account_id: int, user: dict = Depends(require_user)
 async def sync_account(account_id: int, user: dict = Depends(require_user)):
     if sync._sync_lock.locked():
         raise HTTPException(status_code=409, detail="Sync already in progress")
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        acct = await db.get_account(conn, account_id, user["id"])
+        acct = await get_account(conn, account_id, user["id"])
     if not acct:
         raise HTTPException(status_code=404, detail="Account not found")
     asyncio.create_task(sync.run_sync(account_id=account_id))
@@ -136,15 +151,15 @@ async def xbox_dedup(user: dict = Depends(require_user)):
     with the most stored games and delete the others (removes duplicate
     library entries).
     """
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        rows = await db.list_xbox_accounts_by_game_count(conn, user["id"])
+        rows = await list_xbox_accounts_by_game_count(conn, user["id"])
         if len(rows) <= 1:
             return {"status": "ok", "removed": 0, "kept": rows[0]["external_id"] if rows else None}
         keep = rows[0]
         removed = []
         for r in rows[1:]:
-            await db.delete_account(conn, r["id"], user["id"])
+            await delete_account(conn, r["id"], user["id"])
             removed.append(r["external_id"])
     return {"status": "ok", "kept": keep["external_id"], "kept_games": keep["games"], "removed": removed}
 
@@ -158,17 +173,17 @@ async def xbox_dedup_games(admin: dict = Depends(require_admin)):
     same (lowercased) name, keep the one with the most achievements earned and
     delete the rest.
     """
-    pool = await db.get_pool()
+    pool = await get_pool()
     merged = []
     async with pool.connection() as conn:
-        groups = await db.list_duplicate_xbox_game_groups(conn)
+        groups = await list_duplicate_xbox_game_groups(conn)
         for g in groups:
             ids = g["ids"]
-            rows = await db.list_duplicate_xbox_game_rows(conn, ids)
+            rows = await list_duplicate_xbox_game_rows(conn, ids)
             keep_id = rows[0]["id"]
             remove_ids = [r["id"] for r in rows[1:]]
             if remove_ids:
-                await db.delete_platform_games(conn, remove_ids)
+                await delete_platform_games(conn, remove_ids)
             merged.append({"name": g["names"][0], "kept": keep_id, "removed": remove_ids})
     return {"status": "ok", "merged": merged}
 

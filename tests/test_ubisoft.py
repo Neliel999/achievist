@@ -8,7 +8,10 @@ app.platforms.exophase.sync_environment.
 
 import pytest
 
-from app import config, db
+from app import config
+from app.db import _fetchrow
+from app.db.accounts import upsert_linked_account
+from app.db.users import create_user
 from app.platforms import exophase as exophase_module
 from app.platforms.ubisoft import UbisoftPlatform
 from tests.conftest import requires_db
@@ -26,7 +29,7 @@ async def test_missing_exophase_config_raises(monkeypatch):
 async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
     monkeypatch.setattr(config, "EXOPHASE_PLAYER_ID", "123")
     monkeypatch.setattr(config, "EXOPHASE_ACCESS_TOKEN", "tok")
-    user = await db.create_user(db_conn, "parent", "x")
+    user = await create_user(db_conn, "parent", "x")
 
     async def fake_games(client, player_id, access_token, environment):
         assert environment == "uplay"
@@ -62,8 +65,8 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
     await UbisoftPlatform().sync({"external_id": "ubisoft", "user_id": user["id"]}, db_conn)
     await db_conn.commit()
 
-    linked_id = await db.upsert_linked_account(db_conn, user["id"], "ubisoft", "ubisoft")
-    row = await db._fetchrow(
+    linked_id = await upsert_linked_account(db_conn, user["id"], "ubisoft", "ubisoft")
+    row = await _fetchrow(
         db_conn,
         "SELECT ug.earned_achievements, ug.total_achievements FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "

@@ -56,7 +56,12 @@ import asyncio, os, sys
 sys.path.insert(0, {repo!r})
 os.environ["DATABASE_URL"] = {url!r}
 from datetime import datetime, timedelta
-from app import auth, config, db
+from app import auth, config
+from app.db import apply_schema, get_pool
+from app.db.accounts import upsert_account
+from app.db.achievements import upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 
 config.DATABASE_URL = {url!r}
 
@@ -64,30 +69,30 @@ TABLES = ["sync_runs", "user_achievements", "achievements", "user_games",
           "platform_games", "igdb_games", "sessions", "linked_accounts", "users"]
 
 async def main():
-    pool = await db.get_pool()
+    pool = await get_pool()
     try:
-        await db.apply_schema(pool)
+        await apply_schema(pool)
         async with pool.connection() as conn:
             for table in TABLES:
                 await conn.execute("TRUNCATE TABLE " + table + " RESTART IDENTITY CASCADE")
 
-            user = await db.create_user(conn, {username!r}, auth.hash_password({password!r}), is_admin=True)
-            account = await db.upsert_account(conn, user["id"], "steam", "111", {{}})
+            user = await create_user(conn, {username!r}, auth.hash_password({password!r}), is_admin=True)
+            account = await upsert_account(conn, user["id"], "steam", "111", {{}})
             now = datetime.now()
 
             # One finished game and one in progress, so Quick Wins, the chase
             # list and both milestone cards all have something to render.
-            done = await db.upsert_platform_game(conn, "steam", "1", "A Finished Game", None, 4)
-            await db.upsert_user_game(conn, account, done, 600, 4, 4, now - timedelta(days=3))
+            done = await upsert_platform_game(conn, "steam", "1", "A Finished Game", None, 4)
+            await upsert_user_game(conn, account, done, 600, 4, 4, now - timedelta(days=3))
             for i in range(4):
-                a = await db.upsert_achievement(conn, done, "d%d" % i, "Cleared %d" % i, "", None, 10, 20.0)
-                await db.upsert_user_achievement(conn, account, a, True, now - timedelta(days=3, hours=i))
+                a = await upsert_achievement(conn, done, "d%d" % i, "Cleared %d" % i, "", None, 10, 20.0)
+                await upsert_user_achievement(conn, account, a, True, now - timedelta(days=3, hours=i))
 
-            wip = await db.upsert_platform_game(conn, "steam", "2", "A Game In Progress", None, 6)
-            await db.upsert_user_game(conn, account, wip, 120, 2, 6, now - timedelta(days=1))
+            wip = await upsert_platform_game(conn, "steam", "2", "A Game In Progress", None, 6)
+            await upsert_user_game(conn, account, wip, 120, 2, 6, now - timedelta(days=1))
             for i in range(6):
-                a = await db.upsert_achievement(conn, wip, "w%d" % i, "Objective %d" % i, "", None, 10, 3.5 + i)
-                await db.upsert_user_achievement(
+                a = await upsert_achievement(conn, wip, "w%d" % i, "Objective %d" % i, "", None, 10, 3.5 + i)
+                await upsert_user_achievement(
                     conn, account, a, i < 2, now - timedelta(days=1) if i < 2 else None)
             await conn.commit()
     finally:

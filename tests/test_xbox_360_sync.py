@@ -16,7 +16,8 @@ import logging
 
 import httpx
 
-from app import db
+from app.db import _fetch, _fetchrow
+from app.db.users import create_user
 from app.platforms.xbox import XboxPlatform
 from app.xbox_auth import XboxTokens
 from tests.conftest import requires_db
@@ -78,7 +79,7 @@ async def test_a_failed_achievement_fetch_does_not_erase_or_fabricate_data(monke
     exactly as it was — not wipe it, and not silently record zero."""
     from app import auth
 
-    user = await db.create_user(db_conn, "p1", auth.hash_password("password1234"), is_admin=True)
+    user = await create_user(db_conn, "p1", auth.hash_password("password1234"), is_admin=True)
     account = {"user_id": user["id"], "external_id": "xbox", "credentials": {}}
     platform = XboxPlatform()
 
@@ -105,7 +106,7 @@ async def test_a_failed_achievement_fetch_does_not_erase_or_fabricate_data(monke
     await platform.sync(account, db_conn)
     await db_conn.commit()
 
-    rows = await db._fetch(
+    rows = await _fetch(
         db_conn,
         "SELECT a.platform_ach_id, ua.unlocked FROM achievements a "
         "JOIN platform_games pg ON pg.id = a.platform_game_id "
@@ -137,7 +138,7 @@ async def test_a_failed_achievement_fetch_does_not_erase_or_fabricate_data(monke
         for r in caplog.records
     ), "a failed 360 achievement fetch must be logged, not swallowed silently"
 
-    rows_after = await db._fetch(
+    rows_after = await _fetch(
         db_conn,
         "SELECT a.platform_ach_id, ua.unlocked FROM achievements a "
         "JOIN platform_games pg ON pg.id = a.platform_game_id "
@@ -166,7 +167,7 @@ async def test_a_later_successful_sync_picks_up_the_new_unlock(monkeypatch, db_c
     cheap enough (one bounded, paginated call) to just always ask."""
     from app import auth
 
-    user = await db.create_user(db_conn, "p2", auth.hash_password("password1234"), is_admin=True)
+    user = await create_user(db_conn, "p2", auth.hash_password("password1234"), is_admin=True)
     account = {"user_id": user["id"], "external_id": "xbox", "credentials": {}}
     platform = XboxPlatform()
 
@@ -213,7 +214,7 @@ async def test_a_later_successful_sync_picks_up_the_new_unlock(monkeypatch, db_c
     await platform.sync(account, db_conn)
     await db_conn.commit()
 
-    rows = await db._fetch(
+    rows = await _fetch(
         db_conn,
         "SELECT a.platform_ach_id, ua.unlocked FROM achievements a "
         "JOIN platform_games pg ON pg.id = a.platform_game_id "
@@ -238,7 +239,7 @@ async def test_a_1753_placeholder_from_xbox_itself_is_stored_as_unlocked_with_no
     so it must be stored unlocked, just with no fabricated date."""
     from app import auth
 
-    user = await db.create_user(db_conn, "p3", auth.hash_password("password1234"), is_admin=True)
+    user = await create_user(db_conn, "p3", auth.hash_password("password1234"), is_admin=True)
     account = {"user_id": user["id"], "external_id": "xbox", "credentials": {}}
     platform = XboxPlatform()
 
@@ -264,7 +265,7 @@ async def test_a_1753_placeholder_from_xbox_itself_is_stored_as_unlocked_with_no
     await platform.sync(account, db_conn)
     await db_conn.commit()
 
-    row = await db._fetchrow(
+    row = await _fetchrow(
         db_conn,
         "SELECT ua.unlocked, ua.unlocked_at FROM achievements a "
         "JOIN platform_games pg ON pg.id = a.platform_game_id "
@@ -286,7 +287,7 @@ async def test_360_achievement_icon_is_built_from_title_and_image_ids(monkeypatc
     breaks a background <img> load on the app's HTTPS pages."""
     from app import auth
 
-    user = await db.create_user(db_conn, "p4", auth.hash_password("password1234"), is_admin=True)
+    user = await create_user(db_conn, "p4", auth.hash_password("password1234"), is_admin=True)
     account = {"user_id": user["id"], "external_id": "xbox", "credentials": {}}
     platform = XboxPlatform()
 
@@ -312,7 +313,7 @@ async def test_360_achievement_icon_is_built_from_title_and_image_ids(monkeypatc
     await platform.sync(account, db_conn)
     await db_conn.commit()
 
-    row = await db._fetchrow(
+    row = await _fetchrow(
         db_conn,
         "SELECT a.icon_url FROM achievements a "
         "JOIN platform_games pg ON pg.id = a.platform_game_id "

@@ -11,7 +11,8 @@ as a wrong password so it can't be used to enumerate accounts.
 import httpx
 import pytest
 
-from app import auth, db, ratelimit
+from app import auth, ratelimit
+from app.db.users import create_session, create_user, delete_expired_sessions, get_session_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -74,7 +75,7 @@ def test_ip_budget_is_looser_than_the_username_budget():
 
 @requires_db
 async def test_repeated_wrong_passwords_get_429_then_the_right_one_still_fails(db_conn, client):
-    await db.create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
+    await create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
     await db_conn.commit()
 
     for _ in range(ratelimit.USER_MAX_ATTEMPTS):
@@ -93,7 +94,7 @@ async def test_repeated_wrong_passwords_get_429_then_the_right_one_still_fails(d
 
 @requires_db
 async def test_a_correct_password_clears_the_failure_count(db_conn, client):
-    await db.create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
+    await create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
     await db_conn.commit()
 
     for _ in range(ratelimit.USER_MAX_ATTEMPTS - 1):
@@ -110,7 +111,7 @@ async def test_a_correct_password_clears_the_failure_count(db_conn, client):
 
 @requires_db
 async def test_unknown_username_is_indistinguishable_from_a_wrong_password(db_conn, client):
-    await db.create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
+    await create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
     await db_conn.commit()
 
     real = await client.post("/api/auth/login", json={"username": "dad", "password": "nope"})
@@ -123,14 +124,14 @@ async def test_unknown_username_is_indistinguishable_from_a_wrong_password(db_co
 async def test_expired_sessions_are_purged_and_live_ones_are_not(db_conn):
     from datetime import datetime, timedelta, timezone
 
-    user = await db.create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
+    user = await create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
     now = datetime.now(timezone.utc)
-    await db.create_session(db_conn, "live-token", user["id"], now + timedelta(days=1))
-    await db.create_session(db_conn, "dead-token", user["id"], now - timedelta(days=1))
+    await create_session(db_conn, "live-token", user["id"], now + timedelta(days=1))
+    await create_session(db_conn, "dead-token", user["id"], now - timedelta(days=1))
     await db_conn.commit()
 
-    removed = await db.delete_expired_sessions(db_conn)
+    removed = await delete_expired_sessions(db_conn)
     assert removed == 1
 
-    assert await db.get_session_user(db_conn, "live-token") is not None
-    assert await db.get_session_user(db_conn, "dead-token") is None
+    assert await get_session_user(db_conn, "live-token") is not None
+    assert await get_session_user(db_conn, "dead-token") is None

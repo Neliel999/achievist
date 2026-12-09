@@ -12,7 +12,11 @@ from datetime import datetime
 import httpx
 import pytest
 
-from app import auth, db, milestones
+from app import auth, milestones
+from app.db.accounts import upsert_account
+from app.db.achievements import upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -54,12 +58,12 @@ class TestLeaderboardMilestonePoints:
 
     @staticmethod
     async def _seed(db_conn, user_id: int, *, earned: int, total: int, app_id: str) -> None:
-        account_id = await db.upsert_account(db_conn, user_id, "steam", f"ext-{app_id}", {})
-        game = await db.upsert_platform_game(db_conn, "steam", app_id, f"Game {app_id}", None, total)
-        await db.upsert_user_game(db_conn, account_id, game, 0, earned, total)
+        account_id = await upsert_account(db_conn, user_id, "steam", f"ext-{app_id}", {})
+        game = await upsert_platform_game(db_conn, "steam", app_id, f"Game {app_id}", None, total)
+        await upsert_user_game(db_conn, account_id, game, 0, earned, total)
 
     async def test_matches_the_shared_table(self, db_conn, client):
-        user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+        user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
         # 600 unlocked achievements, none of these games mastered
         await self._seed(db_conn, user["id"], earned=600, total=1000, app_id="a")
         await db_conn.commit()
@@ -71,7 +75,7 @@ class TestLeaderboardMilestonePoints:
         assert entry["milestone_points"] == 100 + 250 + 500
 
     async def test_mastered_games_contribute_their_own_points(self, db_conn, client):
-        user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+        user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
         # five fully-completed games: clears mastered milestones 1 and 5.
         # 5 x 30 = 150 achievements, which clears the 100 achievement milestone.
         for i in range(5):
@@ -87,13 +91,13 @@ class TestLeaderboardMilestonePoints:
 
     @staticmethod
     async def _one_unlock_one_mastered_game(db_conn, username="parent") -> None:
-        user = await db.create_user(db_conn, username, auth.hash_password("parentpassword1"), is_admin=True)
-        account_id = await db.upsert_account(db_conn, user["id"], "steam", "111", {})
-        game = await db.upsert_platform_game(db_conn, "steam", "g", "Game", None, 1)
-        await db.upsert_user_game(db_conn, account_id, game, 0, 1, 1)
-        a = await db.upsert_achievement(db_conn, game, "a0", "Only One", "", None, 10, None)
+        user = await create_user(db_conn, username, auth.hash_password("parentpassword1"), is_admin=True)
+        account_id = await upsert_account(db_conn, user["id"], "steam", "111", {})
+        game = await upsert_platform_game(db_conn, "steam", "g", "Game", None, 1)
+        await upsert_user_game(db_conn, account_id, game, 0, 1, 1)
+        a = await upsert_achievement(db_conn, game, "a0", "Only One", "", None, 10, None)
         # dated so it falls inside a "this week" window
-        await db.upsert_user_achievement(db_conn, account_id, a, True, datetime.now())
+        await upsert_user_achievement(db_conn, account_id, a, True, datetime.now())
         await db_conn.commit()
 
     async def test_folded_into_achievist_points(self, db_conn, client):
@@ -124,7 +128,7 @@ class TestLeaderboardMilestonePoints:
         assert entry["milestone_points"] == milestones.mastered_milestone_points(1)
 
     async def test_endpoint_and_leaderboard_agree(self, db_conn, client):
-        user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+        user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
         for i in range(5):
             await self._seed(db_conn, user["id"], earned=30, total=30, app_id=str(i))
         await db_conn.commit()
@@ -140,14 +144,14 @@ class TestLeaderboardMilestonePoints:
         """Milestone points are derived from platform-scoped totals, like every
         other leaderboard stat — so filtering to one platform must not credit
         milestones that another platform's unlocks paid for."""
-        user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
-        steam_acct = await db.upsert_account(db_conn, user["id"], "steam", "111", {})
-        steam_game = await db.upsert_platform_game(db_conn, "steam", "s1", "Steam Game", None, 1000)
-        await db.upsert_user_game(db_conn, steam_acct, steam_game, 0, 600, 1000)
+        user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+        steam_acct = await upsert_account(db_conn, user["id"], "steam", "111", {})
+        steam_game = await upsert_platform_game(db_conn, "steam", "s1", "Steam Game", None, 1000)
+        await upsert_user_game(db_conn, steam_acct, steam_game, 0, 600, 1000)
         # a second platform holding far too few unlocks to clear any milestone
-        xbox_acct = await db.upsert_account(db_conn, user["id"], "xbox", "222", {})
-        xbox_game = await db.upsert_platform_game(db_conn, "xbox", "x1", "Xbox Game", None, 1000)
-        await db.upsert_user_game(db_conn, xbox_acct, xbox_game, 0, 10, 1000)
+        xbox_acct = await upsert_account(db_conn, user["id"], "xbox", "222", {})
+        xbox_game = await upsert_platform_game(db_conn, "xbox", "x1", "Xbox Game", None, 1000)
+        await upsert_user_game(db_conn, xbox_acct, xbox_game, 0, 10, 1000)
         await db_conn.commit()
 
         await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})
@@ -159,7 +163,7 @@ class TestLeaderboardMilestonePoints:
         assert only_xbox["milestone_points"] == 0
 
     async def test_reached_milestones_carry_tier_and_points(self, db_conn, client):
-        user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+        user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
         await self._seed(db_conn, user["id"], earned=600, total=1000, app_id="a")
         await db_conn.commit()
 

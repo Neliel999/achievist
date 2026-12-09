@@ -11,8 +11,11 @@ import logging
 import httpx
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-from app import backup, config, db, hltb as hltb_names
-from app.db import _fetch
+from app import backup, config, hltb as hltb_names
+from app.db import _fetch, get_pool
+from app.db.art import set_sgdb_cover
+from app.db.games import set_igdb_aliases, set_igdb_id, update_hltb, upsert_igdb_game
+from app.db.users import delete_expired_sessions
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +27,7 @@ async def _enrich_igdb(retry_failed: bool = False) -> None:
     if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
         return
     from app.igdb import search_cover
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
         if retry_failed:
             rows = await _fetch(
@@ -46,8 +49,8 @@ async def _enrich_igdb(retry_failed: bool = False) -> None:
                 if result:
                     igdb_id, cover_url = result
                     async with pool.connection() as conn:
-                        await db.upsert_igdb_game(conn, igdb_id, row["name"], cover_url)
-                        await db.set_igdb_id(conn, row["id"], igdb_id)
+                        await upsert_igdb_game(conn, igdb_id, row["name"], cover_url)
+                        await set_igdb_id(conn, row["id"], igdb_id)
                     log.info("IGDB cover found for '%s'", row["name"])
                 else:
                     async with pool.connection() as conn:
@@ -66,7 +69,7 @@ async def _enrich_igdb_aliases() -> None:
     if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
         return
     from app.igdb import fetch_aliases
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
         rows = await _fetch(
             conn,
@@ -84,7 +87,7 @@ async def _enrich_igdb_aliases() -> None:
             try:
                 names = await fetch_aliases(row["id"])
                 async with pool.connection() as conn:
-                    await db.set_igdb_aliases(conn, row["id"], names)
+                    await set_igdb_aliases(conn, row["id"], names)
                     await conn.commit()
                 await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
             except Exception:
@@ -99,7 +102,7 @@ async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
     if not config.SGDB_API_KEY:
         return
     from app.sgdb import search_grid
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
         if force:
             # Re-fetch everything, including games that already have a cover —
@@ -130,7 +133,7 @@ async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
             try:
                 url = await search_grid(row["name"])
                 async with pool.connection() as conn:
-                    await db.set_sgdb_cover(conn, row["id"], url or "")
+                    await set_sgdb_cover(conn, row["id"], url or "")
                 if url:
                     log.info("SGDB cover found for '%s'", row["name"])
                 await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
@@ -148,7 +151,7 @@ async def _enrich_hltb() -> None:
         log.warning("howlongtobeatpy not installed; skipping HLTB enrichment")
         return
 
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
         rows = await _fetch(
             conn,
@@ -167,7 +170,7 @@ async def _enrich_hltb() -> None:
                 if not results:
                     log.info("HLTB no results for: %s (searched: %s)", row["name"], query)
                     async with pool.connection() as conn:
-                        await db.update_hltb(conn, row["id"], -1, None, None)
+                        await update_hltb(conn, row["id"], -1, None, None)
                     return
                 best = max(results, key=lambda r: r.similarity)
                 log.info("HLTB best match for '%s': '%s' (sim=%.2f)", row["name"], best.game_name, best.similarity)
@@ -175,7 +178,7 @@ async def _enrich_hltb() -> None:
                 extra = float(best.main_extra) if best.main_extra and best.main_extra > 0 else None
                 complete = float(best.completionist) if best.completionist and best.completionist > 0 else None
                 async with pool.connection() as conn:
-                    await db.update_hltb(conn, row["id"], main or -1, extra, complete)
+                    await update_hltb(conn, row["id"], main or -1, extra, complete)
                 await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
             except Exception:
                 log.exception("HLTB lookup failed for %s", row["name"])
@@ -200,7 +203,7 @@ async def _enrich_exophase_360_icons() -> None:
         log.warning("Exophase: EXOPHASE_ACCESS_TOKEN not set; skipping enrichment")
         return
 
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with httpx.AsyncClient(timeout=30) as client:
         try:
             exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
@@ -278,9 +281,9 @@ async def _purge_expired_sessions() -> None:
     """Daily, and once at boot so an install that has been running for months
     without this doesn't wait a day for its first sweep."""
     try:
-        pool = await db.get_pool()
+        pool = await get_pool()
         async with pool.connection() as conn:
-            removed = await db.delete_expired_sessions(conn)
+            removed = await delete_expired_sessions(conn)
         if removed:
             log.info("Purged %d expired session(s)", removed)
     except Exception as e:

@@ -11,7 +11,24 @@ import logging
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app import config, db, hltb as hltb_names
+from app import config, hltb as hltb_names
+from app.db import get_pool
+from app.db.achievements import (
+    list_game_achievement_ids,
+    set_achievement_icon,
+    upsert_achievement,
+    upsert_user_achievement,
+)
+from app.db.admin import (
+    clear_exophase_icons,
+    clear_hltb,
+    get_xbox_game_id_by_name,
+    list_achievements_of_xbox_game_name,
+    list_xbox_platform_games,
+    reset_failed_igdb_ids,
+)
+from app.db.art import ART_FIELDS, set_game_art, set_sgdb_cover
+from app.db.games import list_xbox_owner_ids
 from app.deps import require_admin, require_user
 from app.jobs import (
     _enrich_exophase_360_icons,
@@ -177,9 +194,9 @@ async def exophase_page_debug(
 @router.post("/api/exophase-refresh", status_code=202)
 async def exophase_refresh(admin: dict = Depends(require_admin)):
     """Clear all Exophase-sourced icons and re-enrich from scratch."""
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        await db.clear_exophase_icons(conn)
+        await clear_exophase_icons(conn)
     asyncio.create_task(_enrich_exophase_360_icons())
     return {"status": "started"}
 
@@ -197,15 +214,15 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
     if not game_name or not icons:
         return {"error": "game_name and icons required"}
 
-    pool = await db.get_pool()
+    pool = await get_pool()
     matched = None
     async with pool.connection() as conn:
-        rows = await db.list_achievements_of_xbox_game_name(conn, game_name)
+        rows = await list_achievements_of_xbox_game_name(conn, game_name)
 
     if not rows:
         # Try slug match, then prefix match (e.g. DB "Guitar Hero III" vs Exophase "Guitar Hero III: Legends of Rock")
         async with pool.connection() as conn:
-            all_games = await db.list_xbox_platform_games(conn)
+            all_games = await list_xbox_platform_games(conn)
         db_slug = _to_slug(game_name)
         matched = next((g for g in all_games if _to_slug(g["name"]) == db_slug), None)
         if not matched:
@@ -213,7 +230,7 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
         if not matched:
             return {"error": f"No xbox game found matching '{game_name}'"}
         async with pool.connection() as conn:
-            rows = await db.list_game_achievement_ids(conn, matched["id"])
+            rows = await list_game_achievement_ids(conn, matched["id"])
 
     updated = 0
     created = 0
@@ -221,7 +238,7 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
 
     # Determine platform_game_id for potential inserts
     async with pool.connection() as conn:
-        pg_row = await db.get_xbox_game_id_by_name(conn, game_name)
+        pg_row = await get_xbox_game_id_by_name(conn, game_name)
         if not pg_row and matched:
             pg_id = matched["id"]
         elif pg_row:
@@ -238,14 +255,14 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
         # forever "locked, no data" no matter what the right account had
         # actually earned. A game can also legitimately be owned by more
         # than one family member, so this creates a row for every real owner.
-        owner_ids = (await db.list_xbox_owner_ids(conn, pg_id)) if pg_id else []
+        owner_ids = (await list_xbox_owner_ids(conn, pg_id)) if pg_id else []
 
     async with pool.connection() as conn:
         existing_slugs = {_to_slug(ach["name"]) for ach in rows}
         for ach in rows:
             icon_url = slug_icons.get(_to_slug(ach["name"]))
             if icon_url:
-                await db.set_achievement_icon(conn, ach["id"], icon_url)
+                await set_achievement_icon(conn, ach["id"], icon_url)
                 updated += 1
 
         # Create achievements that don't exist in DB yet
@@ -254,11 +271,11 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
                 slug = _to_slug(name)
                 if slug not in existing_slugs:
                     synth_id = f"exo-{slug}"
-                    ach_id = await db.upsert_achievement(
+                    ach_id = await upsert_achievement(
                         conn, pg_id, synth_id, name, None, icon_url, None, None
                     )
                     for linked_id in owner_ids:
-                        await db.upsert_user_achievement(conn, linked_id, ach_id, False, None)
+                        await upsert_user_achievement(conn, linked_id, ach_id, False, None)
                     created += 1
 
     return {"game_name": game_name, "achievements_found": len(rows), "icons_updated": updated, "achievements_created": created}
@@ -267,9 +284,9 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
 @router.post("/api/hltb-refresh", status_code=202)
 async def hltb_refresh(admin: dict = Depends(require_admin)):
     """Reset all HLTB data and re-enrich from scratch."""
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        await db.clear_hltb(conn)
+        await clear_hltb(conn)
     asyncio.create_task(_enrich_hltb())
     return {"status": "started"}
 
@@ -278,10 +295,10 @@ async def hltb_refresh(admin: dict = Depends(require_admin)):
 async def igdb_refresh(platform: str | None = None, *, admin: dict = Depends(require_admin)):
     """Re-run IGDB enrichment including previously failed (-1) lookups.
     Pass ?platform=xbox to reset and retry only Xbox games."""
-    pool = await db.get_pool()
+    pool = await get_pool()
     if platform:
         async with pool.connection() as conn:
-            await db.reset_failed_igdb_ids(conn, platform)
+            await reset_failed_igdb_ids(conn, platform)
         log.info("Reset failed IGDB lookups for platform=%s", platform)
     asyncio.create_task(_enrich_igdb(retry_failed=True))
     return {"status": "started"}
@@ -367,9 +384,9 @@ async def sgdb_search(q: str, _user: dict = Depends(require_user)):
 @router.post("/api/sgdb-set")
 async def sgdb_set(platform_game_id: int, url: str, _user: dict = Depends(require_user)):
     """Manually set the SGDB cover URL for a game."""
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        await db.set_sgdb_cover(conn, platform_game_id, url)
+        await set_sgdb_cover(conn, platform_game_id, url)
     return {"status": "ok"}
 
 
@@ -381,13 +398,13 @@ async def art_set(platform_game_id: int, field: str, url: str, _user: dict = Dep
     marker; portrait/icon store NULL so the COALESCE read fallback applies).
     Same pattern as /api/sgdb-set, generalized to all three art fields.
     """
-    if field not in db.ART_FIELDS:
+    if field not in ART_FIELDS:
         raise HTTPException(status_code=400, detail="field must be 'cover', 'portrait' or 'icon'")
     if url and not url.lower().startswith(("http://", "https://")):
         raise HTTPException(status_code=400, detail="url must be empty (reset) or an http(s) URL")
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        game_id = await db.set_game_art(conn, platform_game_id, field, url)
+        game_id = await set_game_art(conn, platform_game_id, field, url)
     if game_id is None:
         raise HTTPException(status_code=404, detail="game not found")
     return {"status": "ok"}

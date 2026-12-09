@@ -8,7 +8,10 @@ a separate follow-up).
 import httpx
 import pytest
 
-from app import auth, db
+from app import auth
+from app.db import _fetchrow, get_pool, migrate_single_user_to_admin
+from app.db.accounts import upsert_account
+from app.db.users import create_user, get_user_by_username
 from app.main import app
 from tests.conftest import requires_db
 
@@ -48,7 +51,7 @@ async def test_setup_creates_admin_and_blocks_second_call(db_conn, client):
 
 async def test_login_wrong_password_rejected(db_conn):
     async with db_conn:
-        await db.create_user(db_conn, "parent", auth.hash_password("correctpassword"), is_admin=True)
+        await create_user(db_conn, "parent", auth.hash_password("correctpassword"), is_admin=True)
         await db_conn.commit()
 
     transport = httpx.ASGITransport(app=app)
@@ -58,7 +61,7 @@ async def test_login_wrong_password_rejected(db_conn):
 
 
 async def test_login_logout_flow(db_conn):
-    await db.create_user(db_conn, "parent", auth.hash_password("correctpassword"), is_admin=True)
+    await create_user(db_conn, "parent", auth.hash_password("correctpassword"), is_admin=True)
     await db_conn.commit()
 
     transport = httpx.ASGITransport(app=app)
@@ -77,7 +80,7 @@ async def test_login_logout_flow(db_conn):
 
 
 async def test_non_admin_cannot_create_users(db_conn):
-    await db.create_user(db_conn, "kid", auth.hash_password("kidpassword1"), is_admin=False)
+    await create_user(db_conn, "kid", auth.hash_password("kidpassword1"), is_admin=False)
     await db_conn.commit()
 
     transport = httpx.ASGITransport(app=app)
@@ -88,7 +91,7 @@ async def test_non_admin_cannot_create_users(db_conn):
 
 
 async def test_admin_can_create_and_delete_child_account(db_conn):
-    admin = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+    admin = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
     await db_conn.commit()
 
     transport = httpx.ASGITransport(app=app)
@@ -110,10 +113,10 @@ async def test_admin_can_create_and_delete_child_account(db_conn):
 
 
 async def test_migrate_single_user_to_admin_attaches_existing_data(db_conn):
-    pool = await db.get_pool()
+    pool = await get_pool()
     # Simulates a pre-multi-user row (no user_id yet) — can't use
-    # db.upsert_account() here since it now always requires a real user_id.
-    row = await db._fetchrow(
+    # upsert_account() here since it now always requires a real user_id.
+    row = await _fetchrow(
         db_conn,
         "INSERT INTO linked_accounts (platform, external_id, display_name) "
         "VALUES ('steam', '111', 'Old Profile Name') RETURNING id",
@@ -121,20 +124,20 @@ async def test_migrate_single_user_to_admin_attaches_existing_data(db_conn):
     account_id = row["id"]
     await db_conn.commit()
 
-    password = await db.migrate_single_user_to_admin(pool)
+    password = await migrate_single_user_to_admin(pool)
     assert password is not None
 
-    admin = await db.get_user_by_username(db_conn, "admin")
+    admin = await get_user_by_username(db_conn, "admin")
     assert admin is not None
     assert admin["is_admin"] is True
 
-    row = await db._fetchrow(db_conn, "SELECT user_id FROM linked_accounts WHERE id = %s", account_id)
+    row = await _fetchrow(db_conn, "SELECT user_id FROM linked_accounts WHERE id = %s", account_id)
     assert row["user_id"] == admin["id"]
 
     # Second call is a no-op — a user already exists.
-    assert await db.migrate_single_user_to_admin(pool) is None
+    assert await migrate_single_user_to_admin(pool) is None
 
 
 async def test_migrate_single_user_to_admin_noop_on_fresh_install(db_conn):
-    pool = await db.get_pool()
-    assert await db.migrate_single_user_to_admin(pool) is None
+    pool = await get_pool()
+    assert await migrate_single_user_to_admin(pool) is None

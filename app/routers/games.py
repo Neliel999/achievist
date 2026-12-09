@@ -7,7 +7,37 @@ route would otherwise swallow them (asserted in tests/test_route_inventory.py).
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app import db, grouping
+from app import grouping
+from app.db import get_pool
+from app.db.achievements import (
+    clear_guide_links,
+    get_platform_game_guide_url,
+    search_achievements,
+    upsert_achievement,
+    upsert_user_achievement,
+)
+from app.db.canonical import (
+    dismiss_group_pairs,
+    get_grouping_suggestion_rows,
+    group_games,
+    list_dismissed_group_pairs,
+    ungroup_games,
+)
+from app.db.games import (
+    get_deck_members,
+    get_deck_progress_rows,
+    get_game_detail,
+    get_game_points_total,
+    get_game_rarity_summary,
+    get_games_page,
+    get_psn_consoles,
+    get_xbox_platform_game,
+    list_game_achievements,
+    list_raw_achievement_names,
+    list_xbox_owner_ids,
+    owned_platform_game_ids,
+    platform_game_exists,
+)
 from app.deps import require_admin, require_user
 from app.guide_links import _maybe_schedule_guide_refresh, _refresh_guide_links
 
@@ -35,10 +65,10 @@ async def _build_decks(conn, user_id: int, rows: list[dict]) -> list[dict]:
     progress: dict[int, dict] = {}
     if gkeys:
         # Every member of the user's group, whatever the active filters are.
-        member_rows = await db.get_deck_members(conn, user_id, gkeys)
+        member_rows = await get_deck_members(conn, user_id, gkeys)
         for m in member_rows:
             members.setdefault(m["gkey"], []).append(m)
-        progress_rows = await db.get_deck_progress_rows(conn, user_id, gkeys)
+        progress_rows = await get_deck_progress_rows(conn, user_id, gkeys)
         progress = grouping.merge_progress([dict(r) for r in progress_rows])
     out = []
     for r in rows:
@@ -67,9 +97,9 @@ async def games(
     page_size: int = Query(20, ge=1, le=200),
     user: dict = Depends(require_user),
 ):
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        total, rows = await db.get_games_page(
+        total, rows = await get_games_page(
             conn, user["id"],
             sort=sort, platform=platform, console=console, search=search,
             completion=completion, page=page, page_size=page_size,
@@ -80,9 +110,9 @@ async def games(
 @router.get("/api/psn/consoles")
 async def psn_consoles(user: dict = Depends(require_user)):
     """Distinct individual PSN console tokens (PS5/PS4/PSVITA/PS3) across the user's games."""
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        rows = await db.get_psn_consoles(conn, user["id"])
+        rows = await get_psn_consoles(conn, user["id"])
     return {"consoles": [r["console"] for r in rows]}
 
 
@@ -98,9 +128,9 @@ async def achievements_search(
     user: dict = Depends(require_user),
 ):
     """Search achievements across the whole library, not just within one game."""
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        total, rows = await db.search_achievements(
+        total, rows = await search_achievements(
             conn, user["id"],
             q=q, rarity=rarity, platform=platform, unlocked=unlocked,
             sort=sort, page=page, page_size=page_size,
@@ -120,11 +150,11 @@ async def group_games_endpoint(ids: list[int] = Query(...), _user: dict = Depend
     ids = sorted(set(ids))
     if len(ids) < 2:
         raise HTTPException(status_code=400, detail="select at least two games")
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        if await db.owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
+        if await owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
             raise HTTPException(status_code=404, detail="game not found")
-        target = await db.group_games(conn, _user["id"], ids)
+        target = await group_games(conn, _user["id"], ids)
         await conn.commit()
     return {"canonical_game_id": target}
 
@@ -133,11 +163,11 @@ async def group_games_endpoint(ids: list[int] = Query(...), _user: dict = Depend
 async def ungroup_games_endpoint(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
     """Detach platform entries from their canonical game."""
     ids = sorted(set(ids))
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        if await db.owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
+        if await owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
             raise HTTPException(status_code=404, detail="game not found")
-        await db.ungroup_games(conn, ids)
+        await ungroup_games(conn, ids)
         await conn.commit()
     return {"ungrouped": len(ids)}
 
@@ -145,10 +175,10 @@ async def ungroup_games_endpoint(ids: list[int] = Query(...), _user: dict = Depe
 @router.get("/api/games/grouping-suggestions")
 async def grouping_suggestions(user: dict = Depends(require_user)):
     """Clusters of the user's platform entries that look like the same game."""
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        rows = await db.get_grouping_suggestion_rows(conn, user["id"])
-        dismissed = await db.list_dismissed_group_pairs(conn, user["id"])
+        rows = await get_grouping_suggestion_rows(conn, user["id"])
+        dismissed = await list_dismissed_group_pairs(conn, user["id"])
     by_id = {r["platform_game_id"]: r for r in rows}
     clusters = grouping.build_suggestions(
         [dict(r) for r in rows],
@@ -161,26 +191,26 @@ async def grouping_suggestions(user: dict = Depends(require_user)):
 async def dismiss_grouping_suggestion(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
     """Remember, for this user, that these entries are not the same game."""
     ids = sorted(set(ids))
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        if await db.owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
+        if await owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
             raise HTTPException(status_code=404, detail="game not found")
         pairs = [(a, b) for i, a in enumerate(ids) for b in ids[i + 1:]]
         if pairs:
-            await db.dismiss_group_pairs(conn, _user["id"], pairs)
+            await dismiss_group_pairs(conn, _user["id"], pairs)
         await conn.commit()
     return {"dismissed": len(pairs)}
 
 
 @router.get("/api/games/{platform_game_id}")
 async def game_detail(platform_game_id: int, user: dict = Depends(require_user)):
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        row = await db.get_game_detail(conn, user["id"], platform_game_id)
+        row = await get_game_detail(conn, user["id"], platform_game_id)
         if not row:
             raise HTTPException(status_code=404, detail="Game not found")
-        rarity_summary = await db.get_game_rarity_summary(conn, platform_game_id, row["linked_account_id"])
-        points_total = await db.get_game_points_total(conn, platform_game_id, row["linked_account_id"])
+        rarity_summary = await get_game_rarity_summary(conn, platform_game_id, row["linked_account_id"])
+        points_total = await get_game_points_total(conn, platform_game_id, row["linked_account_id"])
     if not row:
         raise HTTPException(status_code=404, detail="Game not found")
     result = dict(row)
@@ -194,26 +224,26 @@ async def refresh_guide_links(platform_game_id: int, user: dict = Depends(requir
     """
     Force an immediate re-scrape, bypassing the 30-day cache — for when a
     slug override/fix ships after a game was already marked checked (see
-    db.clear_guide_links), or the site's page has visibly changed. Runs
+    clear_guide_links), or the site's page has visibly changed. Runs
     synchronously (unlike the passive on-view scrape) since this is an
     explicit user action expecting a result.
     """
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        if not await db.platform_game_exists(conn, platform_game_id):
+        if not await platform_game_exists(conn, platform_game_id):
             raise HTTPException(status_code=404, detail="Game not found")
-        await db.clear_guide_links(conn, platform_game_id)
+        await clear_guide_links(conn, platform_game_id)
         await _refresh_guide_links(platform_game_id)
-        guide_url = await db.get_platform_game_guide_url(conn, platform_game_id)
+        guide_url = await get_platform_game_guide_url(conn, platform_game_id)
     return {"guide_url": guide_url}
 
 
 @router.get("/api/games/{platform_game_id}/achievements")
 async def game_achievements(platform_game_id: int, user: dict = Depends(require_user)):
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
         await _maybe_schedule_guide_refresh(conn, platform_game_id)
-        rows = await db.list_game_achievements(conn, user["id"], platform_game_id)
+        rows = await list_game_achievements(conn, user["id"], platform_game_id)
     return [dict(r) for r in rows]
 
 
@@ -235,16 +265,16 @@ async def import_exophase_catalog(
     """
     from app.platforms.exophase import fetch_game_page_awards, _to_slug, _to_int, _to_float
 
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        game = await db.get_xbox_platform_game(conn, platform_game_id)
+        game = await get_xbox_platform_game(conn, platform_game_id)
         if not game:
             raise HTTPException(status_code=404, detail="No xbox game with that id")
 
-        existing = await db.list_raw_achievement_names(conn, platform_game_id)
+        existing = await list_raw_achievement_names(conn, platform_game_id)
         existing_slugs = {_to_slug(a["name"]) for a in existing}
 
-        owner_ids = await db.list_xbox_owner_ids(conn, platform_game_id)
+        owner_ids = await list_xbox_owner_ids(conn, platform_game_id)
         if not owner_ids:
             return {"error": "No xbox account owns this game — nothing to attach imported rows to."}
 
@@ -274,13 +304,13 @@ async def import_exophase_catalog(
             if slug in existing_slugs:
                 continue
             synth_id = f"exo-{slug}"
-            ach_id = await db.upsert_achievement(
+            ach_id = await upsert_achievement(
                 conn, platform_game_id, synth_id, award["name"],
                 award.get("description"), award.get("icon"),
                 _to_int(award.get("points")), _to_float(award.get("rarity_pct")),
             )
             for linked_id in owner_ids:
-                await db.upsert_user_achievement(conn, linked_id, ach_id, False, None)
+                await upsert_user_achievement(conn, linked_id, ach_id, False, None)
             created += 1
 
     return {

@@ -6,7 +6,9 @@ these run without real network access.
 
 import httpx
 
-from app import db
+from app.db import _fetchrow
+from app.db.accounts import upsert_linked_account
+from app.db.users import create_user
 from app.platforms.roblox import RobloxPlatform
 from tests.conftest import requires_db
 
@@ -49,13 +51,13 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda **kw: real_async_client(transport=httpx.MockTransport(_handler))
     )
-    user = await db.create_user(db_conn, "parent", "x")
+    user = await create_user(db_conn, "parent", "x")
 
     await RobloxPlatform().sync({"external_id": "mayberts", "user_id": user["id"]}, db_conn)
     await db_conn.commit()
 
-    linked_id = await db.upsert_linked_account(db_conn, user["id"], "roblox", "mayberts")
-    row = await db._fetchrow(
+    linked_id = await upsert_linked_account(db_conn, user["id"], "roblox", "mayberts")
+    row = await _fetchrow(
         db_conn,
         "SELECT ug.earned_achievements, ug.total_achievements, pg.store_id FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "

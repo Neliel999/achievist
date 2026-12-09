@@ -13,7 +13,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 
-from app import backup, config, db, sync
+from app import backup, config, sync
+from app.db import get_pool
+from app.db.export import get_user_export
 from app.deps import require_admin, require_user
 
 router = APIRouter()
@@ -103,9 +105,9 @@ async def remove_backup(filename: str, admin: dict = Depends(require_admin)):
 
 @router.get("/api/export")
 async def export_my_data(user: dict = Depends(require_user)):
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        data = await db.get_user_export(conn, user["id"])
+        data = await get_user_export(conn, user["id"])
     payload = {
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "username": user["username"],

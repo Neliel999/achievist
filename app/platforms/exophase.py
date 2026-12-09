@@ -471,7 +471,11 @@ async def sync_environment(
     vars when a user hasn't set their own.
     """
     from datetime import datetime
-    from app import config, db
+
+    from app import config
+    from app.db.accounts import delete_other_accounts_for_platform, upsert_linked_account
+    from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+    from app.db.games import upsert_platform_game, upsert_user_game
 
     if not player_id or not access_token:
         raise RuntimeError(
@@ -481,12 +485,12 @@ async def sync_environment(
         )
     delay = config.REQUEST_DELAY_SECONDS
 
-    linked_id = await db.upsert_linked_account(conn, account["user_id"], platform_key, account["external_id"])
+    linked_id = await upsert_linked_account(conn, account["user_id"], platform_key, account["external_id"])
     # Collapse any stray duplicate row left behind by a previous, differently
     # keyed version of this platform (e.g. Ubisoft used to be keyed by the
     # user's real username; this always uses the fixed connect-time id).
-    await db.delete_other_accounts_for_platform(conn, account["user_id"], platform_key, account["external_id"])
-    earned_cache = await db.get_earned_counts(conn, linked_id)
+    await delete_other_accounts_for_platform(conn, account["user_id"], platform_key, account["external_id"])
+    earned_cache = await get_earned_counts(conn, linked_id)
 
     async with httpx.AsyncClient(timeout=30) as client:
         games = await fetch_environment_games(
@@ -509,8 +513,8 @@ async def sync_environment(
         exo_slug = g["exo_slug"]
 
         worker._inc("games_seen")
-        pg_id = await db.upsert_platform_game(conn, platform_key, exo_slug, g["title"], g["cover"], total)
-        await db.upsert_user_game(conn, linked_id, pg_id, 0, g["earned_awards"], total, None)
+        pg_id = await upsert_platform_game(conn, platform_key, exo_slug, g["title"], g["cover"], total)
+        await upsert_user_game(conn, linked_id, pg_id, 0, g["earned_awards"], total, None)
 
         # One-time cleanup for rows stored before _dedupe_awards() existed —
         # runs unconditionally (cheap, no network) even when the cache below
@@ -549,11 +553,11 @@ async def sync_environment(
                     earned_info = cand
             is_unlocked = earned_info is not None or a.get("locked") is False
             icon = (earned_info or {}).get("icon") or a.get("icon")
-            db_ach_id = await db.upsert_achievement(
+            db_ach_id = await upsert_achievement(
                 conn, pg_id, slug, a.get("name") or _humanize(slug), a.get("description"),
                 icon, _to_int(a.get("points")), _to_float(a.get("rarity_pct")),
             )
-            await db.upsert_user_achievement(
+            await upsert_user_achievement(
                 conn, linked_id, db_ach_id, is_unlocked,
                 _parse_ts((earned_info or {}).get("timestamp")),
             )

@@ -12,7 +12,10 @@ and an already-mastered game.
 import httpx
 import pytest
 
-from app import auth, db
+from app import auth
+from app.db.accounts import upsert_account
+from app.db.games import update_hltb, upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -30,16 +33,16 @@ async def _seed_game(
     db_conn, account_id: int, app_id: str, name: str,
     earned: int, total: int, hltb_complete: float | None,
 ) -> int:
-    game = await db.upsert_platform_game(db_conn, "steam", app_id, name, None, total)
-    await db.upsert_user_game(db_conn, account_id, game, 0, earned, total)
+    game = await upsert_platform_game(db_conn, "steam", app_id, name, None, total)
+    await upsert_user_game(db_conn, account_id, game, 0, earned, total)
     if hltb_complete is not None:
-        await db.update_hltb(db_conn, game, 10, None, hltb_complete)
+        await update_hltb(db_conn, game, 10, None, hltb_complete)
     return game
 
 
 async def _login_with_games(db_conn, client) -> None:
-    user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
-    account_id = await db.upsert_account(db_conn, user["id"], "steam", "111", {})
+    user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+    account_id = await upsert_account(db_conn, user["id"], "steam", "111", {})
 
     # 100h completionist, 90% still unearned -> ~90h owed
     await _seed_game(db_conn, account_id, "1", "Long Grind", 10, 100, 100)

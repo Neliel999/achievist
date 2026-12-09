@@ -8,8 +8,16 @@ import the objects below, which are only ever mutated in place, never rebound.
 import asyncio
 import logging
 
-from app import db, jobs
-from app.db import _fetchrow
+from app import jobs
+from app.db import _fetchrow, get_pool
+from app.db.accounts import (
+    finish_sync_run,
+    list_all_accounts,
+    set_account_status,
+    start_sync_run,
+)
+from app.db.achievements import unlocks_since
+from app.db.repair import repair_wrongly_locked_xbox_360_achievements
 from app.platforms import PLATFORMS
 
 log = logging.getLogger(__name__)
@@ -60,34 +68,25 @@ async def _sync_one_account(pool, account: dict) -> None:
         "error": None,
     }
     async with pool.connection() as conn:
-        run_row = await _fetchrow(
-            conn,
-            "INSERT INTO sync_runs (platform, linked_account_id, started_at, status) "
-            "VALUES (%s, %s, now(), 'running') RETURNING id",
-            plat, account.get("id"),
-        )
-        run_id = run_row["id"] if run_row else None
+        run_id = await start_sync_run(conn, plat, account.get("id"))
         try:
             worker = platform_cls()
             worker._progress = _sync_progress["platforms"][plat]
             await worker.sync(account, conn)
             if run_id:
-                await conn.execute(
-                    "UPDATE sync_runs SET finished_at = now(), status = 'ok' WHERE id = %s",
-                    (run_id,),
-                )
+                await finish_sync_run(conn, run_id)
             # Only look for "new" unlocks if this account has synced
             # successfully before — on a brand-new account's first sync,
             # everything just synced in is historical backlog, not new.
             prev_synced_at = account.get("last_synced_at")
             if account.get("id") and prev_synced_at:
                 try:
-                    new_rows = await db.unlocks_since(conn, account["id"], prev_synced_at)
+                    new_rows = await unlocks_since(conn, account["id"], prev_synced_at)
                     _record_unlock_events(new_rows, account["user_id"])
                 except Exception:
                     log.exception("Failed to collect new-unlock events for %s", plat)
             if account.get("id"):
-                await db.set_account_status(conn, account["id"], "connected")
+                await set_account_status(conn, account["id"], "connected")
             _sync_progress["platforms"][plat]["status"] = "done"
             log.info("Sync done: %s", plat)
         except Exception as exc:
@@ -99,12 +98,9 @@ async def _sync_one_account(pool, account: dict) -> None:
             _sync_progress["platforms"][plat]["status"] = "error"
             _sync_progress["platforms"][plat]["error"] = msg
             if account.get("id"):
-                await db.set_account_status(conn, account["id"], "error", msg[:500])
+                await set_account_status(conn, account["id"], "error", msg[:500])
             if run_id:
-                await conn.execute(
-                    "UPDATE sync_runs SET finished_at = now(), status = 'error', detail = %s WHERE id = %s",
-                    (msg, run_id),
-                )
+                await finish_sync_run(conn, run_id, "error", msg)
 
 
 async def run_sync(account_id: int | None = None, user_id: int | None = None) -> None:
@@ -122,9 +118,9 @@ async def run_sync(account_id: int | None = None, user_id: int | None = None) ->
         _sync_progress["started_at"] = datetime.now(timezone.utc).isoformat()
         _sync_progress["platforms"] = {}
 
-        pool = await db.get_pool()
+        pool = await get_pool()
         async with pool.connection() as conn:
-            accounts = await db.list_all_accounts(conn)
+            accounts = await list_all_accounts(conn)
         accounts = [a for a in accounts if a.get("enabled", True)]
         if user_id is not None:
             accounts = [a for a in accounts if a["user_id"] == user_id]
@@ -140,7 +136,7 @@ async def run_sync(account_id: int | None = None, user_id: int | None = None) ->
         # docstring for why "locked, numeric id, no date" alone isn't
         # enough signal on its own.
         async with pool.connection() as conn:
-            restored = await db.repair_wrongly_locked_xbox_360_achievements(conn)
+            restored = await repair_wrongly_locked_xbox_360_achievements(conn)
             await conn.commit()
         if restored:
             log.info("Xbox 360 achievement repair: restored %d wrongly-locked achievement(s)", restored)

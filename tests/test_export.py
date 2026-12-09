@@ -6,7 +6,11 @@ user's own accounts (no credentials), games, and unlocked achievements.
 import httpx
 import pytest
 
-from app import auth, db
+from app import auth
+from app.db.accounts import upsert_account
+from app.db.achievements import upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -21,12 +25,12 @@ async def client():
 
 
 async def test_export_contains_own_data_and_excludes_credentials(db_conn, client):
-    user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
-    account_id = await db.upsert_account(db_conn, user["id"], "steam", "111", {"api_key": "super-secret"})
-    game = await db.upsert_platform_game(db_conn, "steam", "1", "Borderlands", None, 3)
-    await db.upsert_user_game(db_conn, account_id, game, 120, 2, 3)
-    a = await db.upsert_achievement(db_conn, game, "a1", "First Blood", "desc", None, 10, 5.0)
-    await db.upsert_user_achievement(db_conn, account_id, a, True, None)
+    user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+    account_id = await upsert_account(db_conn, user["id"], "steam", "111", {"api_key": "super-secret"})
+    game = await upsert_platform_game(db_conn, "steam", "1", "Borderlands", None, 3)
+    await upsert_user_game(db_conn, account_id, game, 120, 2, 3)
+    a = await upsert_achievement(db_conn, game, "a1", "First Blood", "desc", None, 10, 5.0)
+    await upsert_user_achievement(db_conn, account_id, a, True, None)
     await db_conn.commit()
 
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})
@@ -44,11 +48,11 @@ async def test_export_contains_own_data_and_excludes_credentials(db_conn, client
 
 
 async def test_export_only_includes_own_data(db_conn, client):
-    parent = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
-    kid = await db.create_user(db_conn, "kid", auth.hash_password("kidpassword1"), is_admin=False)
-    kid_account = await db.upsert_account(db_conn, kid["id"], "steam", "222", {})
-    game = await db.upsert_platform_game(db_conn, "steam", "2", "Halo", None, 1)
-    await db.upsert_user_game(db_conn, kid_account, game, 0, 1, 1)
+    parent = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+    kid = await create_user(db_conn, "kid", auth.hash_password("kidpassword1"), is_admin=False)
+    kid_account = await upsert_account(db_conn, kid["id"], "steam", "222", {})
+    game = await upsert_platform_game(db_conn, "steam", "2", "Halo", None, 1)
+    await upsert_user_game(db_conn, kid_account, game, 0, 1, 1)
     await db_conn.commit()
 
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})

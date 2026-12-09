@@ -6,15 +6,15 @@ them without importing the whole application.
 
 from fastapi import Cookie, Depends, HTTPException
 
-from app import db
-
+from app.db import get_pool
+from app.db.users import get_session_user
 
 async def get_current_user(achievist_session: str | None = Cookie(None)) -> dict | None:
     if not achievist_session:
         return None
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        return await db.get_session_user(conn, achievist_session)
+        return await get_session_user(conn, achievist_session)
 
 
 async def require_user(user: dict | None = Depends(get_current_user)) -> dict:

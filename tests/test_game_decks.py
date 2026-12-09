@@ -7,7 +7,8 @@ achievement progress.
 
 import pytest
 
-from app import db
+from app.db.achievements import upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
 from tests.conftest import requires_db
 # `client` is a pytest fixture; importing it makes it available to this module.
 from tests.test_game_groups import _group, _setup, client  # noqa: F401
@@ -69,8 +70,8 @@ async def test_ungrouped_entries_carry_no_deck(db_conn, client):
 
 async def test_decks_sort_by_their_total_playtime(db_conn, client):
     g = await _setup(db_conn, client)
-    long_game = await db.upsert_platform_game(db_conn, "steam", "101", "Long Game", None, 10)
-    await db.upsert_user_game(db_conn, g["steam_acc"], long_game, 12, 0, 10)
+    long_game = await upsert_platform_game(db_conn, "steam", "101", "Long Game", None, 10)
+    await upsert_user_game(db_conn, g["steam_acc"], long_game, 12, 0, 10)
     await db_conn.commit()
     await _group(client, g["steam"], g["gog"])
 
@@ -100,10 +101,10 @@ async def test_deck_completion_filters_look_at_every_member(db_conn, client):
 
 async def test_deck_progress_merges_achievements_by_name(db_conn, client):
     g = await _setup(db_conn, client)
-    dedication_s = await db.upsert_achievement(db_conn, g["steam"], "s1", "Dedication", "", None, None, None)
-    await db.upsert_achievement(db_conn, g["steam"], "s2", "Only X", "", None, None, None)
-    await db.upsert_achievement(db_conn, g["gog"], "g1", "dedication", "", None, None, None)
-    await db.upsert_user_achievement(db_conn, g["steam_acc"], dedication_s, True, None)
+    dedication_s = await upsert_achievement(db_conn, g["steam"], "s1", "Dedication", "", None, None, None)
+    await upsert_achievement(db_conn, g["steam"], "s2", "Only X", "", None, None, None)
+    await upsert_achievement(db_conn, g["gog"], "g1", "dedication", "", None, None, None)
+    await upsert_user_achievement(db_conn, g["steam_acc"], dedication_s, True, None)
     await db_conn.commit()
     await _group(client, g["steam"], g["gog"])
 
