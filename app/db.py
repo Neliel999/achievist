@@ -2280,3 +2280,71 @@ async def get_activity_feed(conn, user_id: int) -> list[dict]:
         """,
         user_id,
     )
+
+
+# ── Admin tools, ops and diagnostics ────────────────────────────────────────
+
+
+async def clear_exophase_icons(conn) -> None:
+    """Drop every Exophase-sourced icon so the enrichment pass refetches them."""
+    await conn.execute(
+        "UPDATE achievements SET icon_url = NULL "
+        "WHERE icon_url LIKE '%exophase%'"
+    )
+
+
+async def list_achievements_of_xbox_game_name(conn, game_name: str) -> list[dict]:
+    """id + name of the achievements of the Xbox games stored under this name."""
+    return await _fetch(
+        conn,
+        """
+        SELECT a.id, a.name FROM achievements a
+        JOIN platform_games pg ON pg.id = a.platform_game_id
+        WHERE pg.platform = 'xbox' AND pg.name = %s
+        """,
+        game_name,
+    )
+
+
+async def list_xbox_platform_games(conn) -> list[dict]:
+    """id + name of every Xbox game, for slug/prefix matching by hand."""
+    return await _fetch(conn, "SELECT id, name FROM platform_games WHERE platform = 'xbox'")
+
+
+async def list_game_achievement_ids(conn, platform_game_id: int) -> list[dict]:
+    """id + name of one game's achievements (by id, not by game name)."""
+    return await _fetch(
+        conn,
+        "SELECT a.id, a.name FROM achievements a WHERE a.platform_game_id = %s",
+        platform_game_id,
+    )
+
+
+async def get_xbox_game_id_by_name(conn, name: str) -> dict | None:
+    """The id of the Xbox game stored under exactly this name, if any."""
+    return await _fetchrow(
+        conn,
+        "SELECT id FROM platform_games WHERE platform = 'xbox' AND name = %s",
+        name,
+    )
+
+
+async def set_achievement_icon(conn, achievement_id: int, icon_url: str) -> None:
+    """Point one achievement at an icon URL."""
+    await conn.execute(
+        "UPDATE achievements SET icon_url = %s WHERE id = %s",
+        (icon_url, achievement_id),
+    )
+
+
+async def clear_hltb(conn) -> None:
+    """Wipe every HLTB playtime so the enrichment pass refills them."""
+    await conn.execute("UPDATE platform_games SET hltb_main=NULL, hltb_extra=NULL, hltb_complete=NULL")
+
+
+async def reset_failed_igdb_ids(conn, platform: str) -> None:
+    """Turn this platform's failed (-1) IGDB lookups back into 'not tried yet'."""
+    await conn.execute(
+        "UPDATE platform_games SET igdb_id = NULL WHERE platform = %s AND igdb_id = -1",
+        (platform,),
+    )
