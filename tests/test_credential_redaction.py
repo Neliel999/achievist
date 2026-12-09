@@ -17,6 +17,7 @@ Everything here is DB-free: a fake account row is enough to exercise the
 redaction helper, and the credential values are stubs.
 """
 
+import copy
 import inspect
 
 import pytest
@@ -42,6 +43,38 @@ PASSTHROUGH_FIELDS = (
 )
 
 OAUTH_PLATFORMS = {key: cls for key, cls in PLATFORMS.items() if cls.AUTH_TYPE == "oauth"}
+
+# Literal expectation, NOT derived from the declarations under test: dropping
+# `secret: true` from a field must fail here even though the masking test below
+# recomputes its oracle from the same declaration.
+EXPECTED_SECRET_KEYS = {
+    "steam": {"api_key"},
+    "retroachievements": {"api_key"},
+    "guildwars2": {"api_key"},
+    "wargaming": {"app_id"},
+    "ea": {"exophase_access_token"},
+    "ubisoft": {"exophase_access_token"},
+    "googleplay": {"exophase_access_token"},
+    "gog": {"access_token", "refresh_token"},
+    "epic": set(),
+    "roblox": set(),
+    "psn": set(),  # NPSSO lives server-side in /data, not in account credentials
+    "xbox": set(),  # token lives server-side in /data, not in account credentials
+}
+
+
+@pytest.mark.parametrize(
+    "platform,platform_cls", list(PLATFORMS.items()), ids=list(PLATFORMS)
+)
+def test_declared_secret_keys_match_expectations(platform, platform_cls):
+    """The declared-secret set is pinned to this literal table."""
+    assert set(EXPECTED_SECRET_KEYS) == set(PLATFORMS), (
+        "EXPECTED_SECRET_KEYS and PLATFORMS are out of sync — update both together"
+    )
+    assert declared_secret_keys(platform_cls) == EXPECTED_SECRET_KEYS[platform], (
+        f"{platform}: declared secret keys changed — if the change is intentional, "
+        "update EXPECTED_SECRET_KEYS in the same commit"
+    )
 
 
 def declared_secret_keys(platform_cls) -> set:
@@ -75,6 +108,7 @@ def test_only_declared_secret_keys_are_masked(platform, platform_cls):
     stored |= {key: "stub-value" for key in getattr(platform_cls, "SECRET_CRED_KEYS", ()) or ()}
     # What a platform whose new field is not declared as secret would store.
     stored["undeclared_extra"] = "stub-value"
+    before = copy.deepcopy(stored)
     row = stub_row(platform, stored)
 
     redacted = _redact_account(row)
@@ -93,7 +127,7 @@ def test_only_declared_secret_keys_are_masked(platform, platform_cls):
             )
     for field in PASSTHROUGH_FIELDS:
         assert redacted[field] == row[field], f"{platform}: redaction dropped/changed '{field}'"
-    assert row["credentials"] == stored, "_redact_account must not mutate the stored row"
+    assert row["credentials"] == before, "_redact_account must not mutate the stored row"
 
 
 @pytest.mark.parametrize(
