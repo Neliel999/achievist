@@ -1,0 +1,153 @@
+"""Account sync: the sync run itself, its in-memory progress, and the
+newly-unlocked-achievement feed the frontend polls and toasts.
+
+Deliberately FastAPI-free — the routes that read this state live in app.main and
+import the objects below, which are only ever mutated in place, never rebound.
+"""
+
+import asyncio
+import logging
+
+from app import db, jobs
+from app.db import _fetchrow
+from app.platforms import PLATFORMS
+
+log = logging.getLogger(__name__)
+
+_sync_lock = asyncio.Lock()
+
+# In-memory sync progress tracker
+_sync_progress: dict = {
+    "running": False,
+    "started_at": None,
+    "platforms": {},  # platform -> {status, games_seen, achievements_synced, error}
+}
+
+# In-memory feed of newly-unlocked achievements, for the frontend to poll and
+# toast. Capped ring buffer — losing old entries on restart is fine, this is
+# just a live notification feed, not a record of truth (that's user_achievements).
+_UNLOCK_EVENTS_MAX = 300
+_unlock_events: list[dict] = []
+
+
+def _record_unlock_events(rows: list[dict], user_id: int) -> None:
+    for r in rows:
+        _unlock_events.append({
+            "user_id": user_id,
+            "unlocked_at": r["unlocked_at"].isoformat(),
+            "game_name": r["game_name"],
+            "platform": r["platform"],
+            "platform_game_id": r["platform_game_id"],
+            "achievement_name": r["achievement_name"],
+            "icon_url": r["icon_url"],
+            "points": r["points"],
+        })
+    if len(_unlock_events) > _UNLOCK_EVENTS_MAX:
+        del _unlock_events[: len(_unlock_events) - _UNLOCK_EVENTS_MAX]
+
+
+async def _sync_one_account(pool, account: dict) -> None:
+    """Sync a single connected account, recording status + sync_run rows."""
+    platform_cls = PLATFORMS.get(account["platform"])
+    if not platform_cls:
+        return
+    plat = account["platform"]
+    log.info("Syncing %s / %s", plat, account["external_id"])
+    _sync_progress["platforms"][plat] = {
+        "status": "running",
+        "games_seen": 0,
+        "achievements_synced": 0,
+        "error": None,
+    }
+    async with pool.connection() as conn:
+        run_row = await _fetchrow(
+            conn,
+            "INSERT INTO sync_runs (platform, linked_account_id, started_at, status) "
+            "VALUES (%s, %s, now(), 'running') RETURNING id",
+            plat, account.get("id"),
+        )
+        run_id = run_row["id"] if run_row else None
+        try:
+            worker = platform_cls()
+            worker._progress = _sync_progress["platforms"][plat]
+            await worker.sync(account, conn)
+            if run_id:
+                await conn.execute(
+                    "UPDATE sync_runs SET finished_at = now(), status = 'ok' WHERE id = %s",
+                    (run_id,),
+                )
+            # Only look for "new" unlocks if this account has synced
+            # successfully before — on a brand-new account's first sync,
+            # everything just synced in is historical backlog, not new.
+            prev_synced_at = account.get("last_synced_at")
+            if account.get("id") and prev_synced_at:
+                try:
+                    new_rows = await db.unlocks_since(conn, account["id"], prev_synced_at)
+                    _record_unlock_events(new_rows, account["user_id"])
+                except Exception:
+                    log.exception("Failed to collect new-unlock events for %s", plat)
+            if account.get("id"):
+                await db.set_account_status(conn, account["id"], "connected")
+            _sync_progress["platforms"][plat]["status"] = "done"
+            log.info("Sync done: %s", plat)
+        except Exception as exc:
+            log.exception("Sync failed: %s", plat)
+            # Some exceptions (httpx timeouts/connect errors, bare asyncio.TimeoutError)
+            # stringify to "" — fall back to the exception's type name so the UI
+            # always shows *something* instead of a silent blank error.
+            msg = str(exc) or type(exc).__name__
+            _sync_progress["platforms"][plat]["status"] = "error"
+            _sync_progress["platforms"][plat]["error"] = msg
+            if account.get("id"):
+                await db.set_account_status(conn, account["id"], "error", msg[:500])
+            if run_id:
+                await conn.execute(
+                    "UPDATE sync_runs SET finished_at = now(), status = 'error', detail = %s WHERE id = %s",
+                    (msg, run_id),
+                )
+
+
+async def run_sync(account_id: int | None = None, user_id: int | None = None) -> None:
+    """
+    Syncs every enabled account by default (the scheduled background job).
+    Pass user_id to scope a run to one logged-in user's own accounts (the
+    manual "Sync" button), or account_id for a single account.
+    """
+    if _sync_lock.locked():
+        log.info("Sync already running, skipping")
+        return
+    async with _sync_lock:
+        from datetime import datetime, timezone
+        _sync_progress["running"] = True
+        _sync_progress["started_at"] = datetime.now(timezone.utc).isoformat()
+        _sync_progress["platforms"] = {}
+
+        pool = await db.get_pool()
+        async with pool.connection() as conn:
+            accounts = await db.list_all_accounts(conn)
+        accounts = [a for a in accounts if a.get("enabled", True)]
+        if user_id is not None:
+            accounts = [a for a in accounts if a["user_id"] == user_id]
+        if account_id is not None:
+            accounts = [a for a in accounts if a["id"] == account_id]
+
+        for account in accounts:
+            await _sync_one_account(pool, account)
+
+        # Runs here (after a sync has had the chance to populate
+        # platform_games.is_360) rather than at boot, since it can only act
+        # safely on titles confirmed as legacy 360 — see the function's
+        # docstring for why "locked, numeric id, no date" alone isn't
+        # enough signal on its own.
+        async with pool.connection() as conn:
+            restored = await db.repair_wrongly_locked_xbox_360_achievements(conn)
+            await conn.commit()
+        if restored:
+            log.info("Xbox 360 achievement repair: restored %d wrongly-locked achievement(s)", restored)
+
+        _sync_progress["running"] = False
+        asyncio.create_task(jobs._enrich_hltb())
+        asyncio.create_task(jobs._enrich_igdb())
+        asyncio.create_task(jobs._enrich_igdb_aliases())
+        asyncio.create_task(jobs._enrich_sgdb())
+        asyncio.create_task(jobs._enrich_exophase_360_icons())

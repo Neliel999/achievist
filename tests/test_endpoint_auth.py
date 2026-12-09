@@ -14,7 +14,8 @@ import pytest
 from fastapi.routing import APIRoute
 
 from app import auth, db
-from app.main import app, require_admin, require_user
+from app.deps import require_admin, require_user
+from app.main import app
 from tests.conftest import requires_db
 
 # The only routes that may be reached without a session, and why. Anything
