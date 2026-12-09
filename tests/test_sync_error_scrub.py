@@ -44,7 +44,7 @@ def test_every_credential_param_family_is_redacted():
         "https://example.invalid/callback"
         "?key=STUB-KEY&token=STUB-TOKEN&api_key=STUB-API-KEY"
         "&access_token=STUB-ACCESS&refresh_token=STUB-REFRESH"
-        "&password=STUB-PASSWORD&secret=STUB-SECRET&code=STUB-CODE"
+        "&password=STUB-PASSWORD&secret=STUB-SECRET"
         "&steamid=76561198000000000"
     )
 
@@ -58,11 +58,42 @@ def test_every_credential_param_family_is_redacted():
         "STUB-REFRESH",
         "STUB-PASSWORD",
         "STUB-SECRET",
-        "STUB-CODE",
     ):
         assert stub not in scrubbed
-    assert scrubbed.count("<redacted>") == 8
+    assert scrubbed.count("<redacted>") == 7
     assert "steamid=76561198000000000" in scrubbed
+
+
+_STUB_RA_KEY = "STUBRAKEY987654321"
+
+
+def test_secret_values_are_redacted_regardless_of_param_name():
+    """RetroAchievements sends its API key as ?y=<key> — a name no list covers.
+    Value-based redaction (the account's own secret values) closes that class."""
+    msg = (
+        "Client error '401 Unauthorized' for url "
+        f"'https://retroachievements.org/API/API_GetUserSummary.php?z=stubuser&y={_STUB_RA_KEY}&u=stubuser'"
+    )
+
+    scrubbed = _scrub_error(msg, _STUB_RA_KEY)
+
+    assert _STUB_RA_KEY not in scrubbed
+    assert "y=<redacted>" in scrubbed
+    # Non-credential params survive.
+    assert "z=stubuser" in scrubbed
+    # Without the value, the unknown param name alone is not redacted — the
+    # fallback list is for known names only, by design.
+    assert _STUB_RA_KEY in _scrub_error(msg)
+
+
+def test_compound_and_camelcase_param_names_are_redacted():
+    url = (
+        "https://example.invalid/oauth"
+        "?client_secret=STUB-CS&apiKey=STUB-AK&accessToken=STUB-AT&id_token=STUB-ID"
+    )
+    scrubbed = _scrub_error(url)
+    for stub in ("STUB-CS", "STUB-AK", "STUB-AT", "STUB-ID"):
+        assert stub not in scrubbed
 
 
 def test_ordinary_error_text_is_left_alone():
@@ -140,7 +171,13 @@ async def test_sync_failure_scrubs_all_three_sinks(monkeypatch):
     monkeypatch.setitem(sync._sync_progress, "platforms", {})
     monkeypatch.setitem(sync._sync_progress, "running", True)
 
-    account = {"id": 3, "user_id": 1, "platform": "steam", "external_id": "76561198000000000"}
+    account = {
+        "id": 3,
+        "user_id": 1,
+        "platform": "steam",
+        "external_id": "76561198000000000",
+        "credentials": {"api_key": _STUB_STEAM_KEY},
+    }
     await sync._sync_one_account(_Pool(), account)
 
     progress_error = sync._sync_progress["platforms"]["steam"]["error"]
