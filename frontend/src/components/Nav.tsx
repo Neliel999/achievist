@@ -1,4 +1,10 @@
-import { Gamepad2, Settings2, BarChart3, Activity, Wrench, Trophy, Crown, House } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Gamepad2, Settings2, BarChart3, Activity, Wrench, Trophy, Crown, House, SlidersHorizontal } from "lucide-react";
+
+/** Route for a tab key — tabs are real routes now, so nav items are links. */
+export function tabPath(key: Tab): string {
+  return key === "home" ? "/" : `/${key}`;
+}
 
 export type Tab =
   | "home"
@@ -8,6 +14,7 @@ export type Tab =
   | "accounts"
   | "statistics"
   | "leaderboard"
+  | "preferences"
   | "maintenance";
 
 const TABS: { key: Tab; label: string; icon: React.ReactNode; adminOnly?: boolean }[] = [
@@ -18,6 +25,7 @@ const TABS: { key: Tab; label: string; icon: React.ReactNode; adminOnly?: boolea
   { key: "accounts", label: "Accounts", icon: <Settings2 size={16} /> },
   { key: "statistics", label: "Statistics", icon: <BarChart3 size={16} /> },
   { key: "leaderboard", label: "Leaderboard", icon: <Crown size={16} /> },
+  { key: "preferences", label: "Preferences", icon: <SlidersHorizontal size={16} /> },
   { key: "maintenance", label: "Maintenance", icon: <Wrench size={16} />, adminOnly: true },
 ];
 
@@ -27,12 +35,10 @@ export function visibleTabs(isAdmin: boolean): Tab[] {
 
 export function Nav({
   tab,
-  onChange,
   accountErrors = 0,
   isAdmin = false,
 }: {
   tab: Tab;
-  onChange: (t: Tab) => void;
   accountErrors?: number;
   isAdmin?: boolean;
 }) {
@@ -45,9 +51,9 @@ export function Nav({
           they did not, and the whole page scrolled sideways at 1024px. */}
       <nav className="flex flex-nowrap gap-1 overflow-x-auto px-3 sm:flex-wrap sm:overflow-visible sm:px-0">
         {tabs.map((t) => (
-          <button
+          <Link
             key={t.key}
-            onClick={() => onChange(t.key)}
+            to={tabPath(t.key)}
             aria-current={tab === t.key ? "page" : undefined}
             className={`relative inline-flex flex-shrink-0 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium backdrop-blur-sm transition ${
               tab === t.key
@@ -65,7 +71,7 @@ export function Nav({
                 {accountErrors}
               </span>
             )}
-          </button>
+          </Link>
         ))}
       </nav>
       {/* hint that the tab bar scrolls, on narrow screens only */}

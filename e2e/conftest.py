@@ -43,6 +43,10 @@ PASSWORD = "smokepassword1"
 # revision than the installed Playwright expects.
 CHROMIUM_PATH = os.getenv("E2E_CHROMIUM_PATH")
 
+# Which engine the smoke tests drive: chromium (default) or firefox.
+# Firefox is the maintainer's daily browser, so CI runs both.
+E2E_BROWSER = os.getenv("E2E_BROWSER", "chromium").lower()
+
 # Seeding runs in its own interpreter rather than in-process: pytest.ini sets
 # asyncio_mode=auto, so there is already a loop running here and the app's db
 # helpers are async. A subprocess gets a clean one and lets us reuse those
@@ -165,8 +169,11 @@ async def page(base_url):
     from playwright.async_api import async_playwright
 
     async with async_playwright() as p:
-        kwargs = {"executable_path": CHROMIUM_PATH} if CHROMIUM_PATH else {}
-        browser = await p.chromium.launch(**kwargs)
+        if E2E_BROWSER == "firefox":
+            browser = await p.firefox.launch()
+        else:
+            kwargs = {"executable_path": CHROMIUM_PATH} if CHROMIUM_PATH else {}
+            browser = await p.chromium.launch(**kwargs)
         try:
             context = await browser.new_context(viewport={"width": 1280, "height": 900})
             await context.request.post(

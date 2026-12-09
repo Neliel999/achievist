@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { FileJson, X } from "lucide-react";
 import { api } from "../api";
 import { useModal } from "../lib/useModal";
-import { imgUrl } from "../lib/imgUrl";
+import { imgUrl, imgUrlFallback } from "../lib/imgUrl";
 import type { Profile } from "../types";
-import { useToast } from "./Toast";
+import { useToast } from "../lib/toast";
+import { Surface } from "./ui";
 
 export function ProfileEditModal({
   profile,
@@ -42,7 +44,9 @@ export function ProfileEditModal({
     }
   }
 
-  return (
+  // Portaled to <body>: <main> carries a transform during page transitions,
+  // which would otherwise trap this fixed overlay inside <main>'s box.
+  return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
       onClick={(e) => {
@@ -50,10 +54,8 @@ export function ProfileEditModal({
         onClose();
       }}
     >
-      <div
-        {...dialogProps}
-        className="flex max-h-[90vh] w-full max-w-sm flex-col overflow-y-auto rounded-card border border-line bg-ink-850 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+      <Surface 
+        {...dialogProps} className="flex max-h-[90vh] w-full max-w-sm flex-col overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line p-4">
           <h2 id={titleId} className="text-base font-semibold text-slate-100">Edit Profile</h2>
@@ -91,7 +93,15 @@ export function ProfileEditModal({
                 src={imgUrl(avatarUrl.trim())}
                 alt=""
                 className="mt-2 h-14 w-14 rounded-full object-cover ring-1 ring-black/40"
-                onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                onError={(e) => {
+                  // proxy failed — try the direct URL first; hide only when
+                  // no fallback is left (src unchanged)
+                  const before = e.currentTarget.getAttribute("src") ?? "";
+                  imgUrlFallback(e);
+                  if ((e.currentTarget.getAttribute("src") ?? "") === before) {
+                    e.currentTarget.style.visibility = "hidden";
+                  }
+                }}
                 onLoad={(e) => (e.currentTarget.style.visibility = "visible")}
               />
             )}
@@ -111,7 +121,15 @@ export function ProfileEditModal({
                 src={imgUrl(backgroundUrl.trim())}
                 alt=""
                 className="mt-2 h-16 w-full rounded-lg object-cover ring-1 ring-black/40"
-                onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                onError={(e) => {
+                  // proxy failed — try the direct URL first; hide only when
+                  // no fallback is left (src unchanged)
+                  const before = e.currentTarget.getAttribute("src") ?? "";
+                  imgUrlFallback(e);
+                  if ((e.currentTarget.getAttribute("src") ?? "") === before) {
+                    e.currentTarget.style.visibility = "hidden";
+                  }
+                }}
                 onLoad={(e) => (e.currentTarget.style.visibility = "visible")}
               />
             )}
@@ -160,7 +178,8 @@ export function ProfileEditModal({
             </p>
           </div>
         </div>
-      </div>
-    </div>
+      </Surface>
+    </div>,
+    document.body,
   );
 }
