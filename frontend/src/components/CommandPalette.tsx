@@ -4,8 +4,9 @@ import { Gamepad2, Search, Trophy, X } from "lucide-react";
 import { api } from "../api";
 import { platformLabel } from "../lib/platforms";
 import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
-import { imgUrl } from "../lib/imgUrl";
+import { imgUrl, imgUrlFallback } from "../lib/imgUrl";
 import type { AchievementSearchResult, Game } from "../types";
+import { Surface } from "./ui";
 
 /**
  * One search box over both games and achievements.
@@ -189,12 +190,10 @@ export function CommandPalette() {
           className="fixed inset-0 z-[70] flex items-start justify-center bg-black/70 p-4 pt-[10vh]"
           onClick={() => setOpen(false)}
         >
-          <div
+          <Surface 
             role="dialog"
             aria-modal="true"
-            aria-label="Search games and achievements"
-            className="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-card border border-line bg-ink-850 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            aria-label="Search games and achievements" className="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-2 border-b border-line px-3">
               <Search size={16} className="shrink-0 text-faint" />
@@ -241,7 +240,7 @@ export function CommandPalette() {
                         }`}
                       >
                         {r.icon ? (
-                          <img src={r.icon} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
+                          <img src={r.icon} onError={imgUrlFallback} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
                         ) : (
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-ink-800 text-faint">
                             {r.kind === "game" ? <Gamepad2 size={14} /> : <Trophy size={14} />}
@@ -280,7 +279,7 @@ export function CommandPalette() {
                 <Kbd>Esc</Kbd> to close
               </span>
             </div>
-          </div>
+          </Surface>
         </div>
       )}
     </>

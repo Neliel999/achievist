@@ -116,10 +116,12 @@ IMG_PROXY_CACHE_DIR = os.getenv("IMG_PROXY_CACHE_DIR", "/data/img_cache")
 IMG_PROXY_TTL_SECONDS = int(os.getenv("IMG_PROXY_TTL_SECONDS", str(30 * 24 * 3600)))
 IMG_PROXY_MAX_MB = int(os.getenv("IMG_PROXY_MAX_MB", "512"))
 IMG_PROXY_TIMEOUT_SECONDS = float(os.getenv("IMG_PROXY_TIMEOUT_SECONDS", "15"))
-# Largest single upstream response to buffer (streamed, then cached). Real
-# covers/icons are well under 2 MiB; the cap exists so a misbehaving upstream
-# cannot OOM the process.
-IMG_PROXY_MAX_IMAGE_MB = int(os.getenv("IMG_PROXY_MAX_IMAGE_MB", "8"))
+# Largest single upstream response to buffer (streamed, then cached). SGDB
+# 4K PNG heroes reach 15-30 MiB (e.g. the Granblue Fantasy: Relink hero), so
+# the default sits at 32 MiB; the cap exists so a misbehaving upstream cannot
+# OOM the process. Memory stays bounded: imgproxy reserves this much per
+# in-flight fetch and IMG_PROXY_MAX_INFLIGHT_MB gates concurrency.
+IMG_PROXY_MAX_IMAGE_MB = int(os.getenv("IMG_PROXY_MAX_IMAGE_MB", "32"))
 # Aggregate in-flight upstream bytes across all concurrent /api/img requests,
 # and the max number of concurrent upstream fetches. Requests beyond the cap
 # wait briefly, then get a 503.

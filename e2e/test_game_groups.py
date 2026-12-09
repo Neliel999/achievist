@@ -51,11 +51,17 @@ async def test_grouped_entries_form_a_deck_that_expands_in_place(page, base_url)
         await page.go_back(wait_until="networkidle")
         await front.wait_for(timeout=5000)
 
-        # clicking the expanded deck again collapses it
+        # clicking the expanded deck again collapses it; the fan members run
+        # their exit animation before unmounting, so wait for that, not a
+        # fixed sleep
         await front.click()
         await front.wait_for(timeout=5000)
         assert "deck" not in parse_qs(urlparse(page.url).query)
-        await page.wait_for_timeout(300)
+        await page.wait_for_function(
+            "() => !Array.from(document.querySelectorAll('h3'))"
+            ".some(h => h.textContent === 'A Game In Progress')",
+            timeout=5000,
+        )
         assert await page.get_by_role("heading", name="A Game In Progress").count() == 0
     finally:
         query = "&".join(f"ids={i}" for i in ids)

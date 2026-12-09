@@ -18,6 +18,12 @@ export function useModal(onClose: () => void) {
   const titleId = useId();
   // Whatever had focus before the dialog opened, so it can be handed back.
   const opener = useRef<HTMLElement | null>(null);
+  // Callers pass inline arrows; keep the latest in a ref so the effect below
+  // doesn't re-run (and re-capture focus) on every render.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     opener.current = document.activeElement as HTMLElement | null;
@@ -43,7 +49,7 @@ export function useModal(onClose: () => void) {
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== "Tab") return;
@@ -73,7 +79,7 @@ export function useModal(onClose: () => void) {
       document.removeEventListener("keydown", onKey);
       opener.current?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   return {
     titleId,

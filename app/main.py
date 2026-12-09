@@ -2422,7 +2422,9 @@ async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
             headers={"Retry-After": str(retry_after), "Cache-Control": "no-store"},
         )
     if not imgproxy.host_allowed(url):
-        raise HTTPException(status_code=400, detail="host not allowed")
+        # Errors must never be cached by the browser or an intermediary: only
+        # successful proxied bodies carry the immutable cache header.
+        raise HTTPException(status_code=400, detail="host not allowed", headers={"Cache-Control": "no-store"})
     try:
         result = await imgproxy.fetch_image(url)
     except imgproxy.Throttled:
@@ -2434,7 +2436,9 @@ async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
             headers={"Retry-After": "5", "Cache-Control": "no-store"},
         )
     if result is None:
-        raise HTTPException(status_code=502, detail="upstream fetch failed")
+        # Nothing was cached on this path (e.g. upstream over the size cap),
+        # so stale-if-error has nothing to serve — fail loudly but uncached.
+        raise HTTPException(status_code=502, detail="upstream fetch failed", headers={"Cache-Control": "no-store"})
     body, content_type = result
     return Response(
         content=body,

@@ -1,6 +1,40 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+/*
+ * Theme tokens (Tailwind 4 CSS-first: these generate the same utilities the
+ * old tailwind.config.js declared — bg-ink-850, text-accent, shadow-glow,
+ * rounded-card, font-sans…). Keeping them as CSS custom properties also makes
+ * them runtime-themeable later (accent presets in Preferences).
+ */
+@theme {
+  /* Clean modern dark palette (Trophies Hunter-inspired) */
+  --color-ink-950: #0a0d14;
+  --color-ink-900: #0e121b;
+  --color-ink-850: #121826;
+  --color-ink-800: #161d2e;
+  --color-ink-700: #1e2740;
+  --color-ink-600: #2a3654;
+  --color-line: #232c42;
+  --color-accent: #5b8cff;
+  --color-accent-soft: #3a5bd0;
+  /* Second stop of the accent gradient (buttons, progress fill, wordmark) */
+  --color-accent-violet: #8b5cf6;
+  --color-good: #3ecf8e;
+  --color-warn: #f0b429;
+  --color-muted: #7c8aa5;
+  --color-faint: #4d5a75;
+
+  --font-sans: Inter, system-ui, "Segoe UI", sans-serif;
+
+  --radius-card: 12px;
+
+  /* One soft accent halo, used on hover lifts and on the primary button.
+     Derived from --color-accent via relative color syntax, so an accent
+     preset only has to override --color-accent. */
+  --shadow-glow:
+    0 0 0 1px rgb(from var(--color-accent) r g b / 0.14),
+    0 12px 32px -12px rgb(from var(--color-accent) r g b / 0.45);
+}
 
 @layer base {
   html {
@@ -45,7 +79,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid #5b8cff; /* accent.DEFAULT */
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -65,7 +99,7 @@ textarea:focus-visible,
   top: 0.75rem;
   padding: 0.5rem 0.875rem;
   border-radius: 0.5rem;
-  background: #5b8cff;
+  background: var(--color-accent);
   color: #fff;
   font-size: 0.875rem;
   font-weight: 600;
