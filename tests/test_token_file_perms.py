@@ -1,7 +1,7 @@
 """
-The Xbox and PSN refresh tokens are long-lived credentials persisted to the
+The Xbox, PSN and Ubisoft tokens are long-lived credentials persisted to the
 ``/data`` volume. Written under the default umask they come out 0644 — world
-readable — so both platforms must land them at 0600 and tighten a file left
+readable — so all three modules must land them at 0600 and tighten a file left
 behind by an older build. These tests run without a database or network: the
 token path is monkeypatched to a tmp_path file and the token is a stub.
 """
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from app import psn_auth, xbox_auth
+from app import psn_auth, ubisoft_auth, xbox_auth
 
 # Stub only — never a real platform credential.
 STUB_TOKEN = "stub-refresh-token-not-a-real-credential"
@@ -71,3 +71,47 @@ def test_load_missing_file_still_returns_none(module, load, tmp_path, monkeypatc
     monkeypatch.setattr(module, "_TOKEN_FILE", tmp_path / "absent.txt")
 
     assert load() is None
+
+
+def test_ubisoft_save_writes_both_token_files_0600(tmp_path, monkeypatch):
+    """The Ubisoft rememberMe ticket AND the session ticket are credentials."""
+    token_file = tmp_path / "ubisoft_remember_me.txt"
+    session_file = tmp_path / "ubisoft_session.txt"
+    monkeypatch.setattr(ubisoft_auth, "_TOKEN_FILE", token_file)
+    monkeypatch.setattr(ubisoft_auth, "_SESSION_FILE", session_file)
+
+    ubisoft_auth._save_session("stub-session-ticket", STUB_TOKEN)
+
+    assert token_file.read_text() == STUB_TOKEN
+    assert session_file.read_text() == "stub-session-ticket"
+    assert _mode(token_file) == 0o600
+    assert _mode(session_file) == 0o600
+
+
+def test_ubisoft_load_tightens_existing_loose_file(tmp_path, monkeypatch):
+    token_file = tmp_path / "ubisoft_remember_me.txt"
+    token_file.write_text(STUB_TOKEN)
+    token_file.chmod(0o644)
+    monkeypatch.setattr(ubisoft_auth, "_TOKEN_FILE", token_file)
+    monkeypatch.setattr(ubisoft_auth, "_SESSION_FILE", tmp_path / "absent_session.txt")
+
+    assert ubisoft_auth._load_remember_me() == STUB_TOKEN
+
+    assert _mode(token_file) == 0o600
+
+
+@pytest.mark.parametrize("module", MODULES)
+def test_chmod_failure_is_non_fatal(module, tmp_path, monkeypatch):
+    """A read-only-ish /data mount must not break sign-in: the token is still
+    written and the failure is only logged."""
+    token_file = tmp_path / "refresh_token.txt"
+    monkeypatch.setattr(module, "_TOKEN_FILE", token_file)
+
+    def boom(path, mode):
+        raise OSError("read-only filesystem")
+
+    monkeypatch.setattr(os, "chmod", boom)
+
+    module._save_refresh_token(STUB_TOKEN)  # must not raise
+
+    assert token_file.read_text() == STUB_TOKEN
