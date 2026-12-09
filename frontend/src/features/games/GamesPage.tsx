@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
+import { LayoutGroup, motion } from "motion/react";
 import { Search, List, LayoutGrid, Gamepad2, ListChecks, Lightbulb } from "lucide-react";
 import { api } from "../../api";
 import { useDebounce } from "../../hooks/useDebounce";
+import { usePageTransition } from "../../lib/motion";
 import { useToast } from "../../lib/toast";
 import { GroupingSuggestionsModal } from "./GroupingSuggestionsModal";
 import type { Game, GroupingSuggestion, Summary } from "../../types";
@@ -70,18 +72,24 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   // The deck whose per-platform cards are fanned out, from ?deck=<canonical id>.
   const deckParam = searchParams.get("deck");
   const expandedDeck = deckParam ? Number(deckParam) : null;
-  // The expanded deck's wrapper element: a press anywhere outside it collapses
-  // the deck (clears ?deck=), not just a press on the front card.
-  const expandedDeckRef = useRef<HTMLDivElement | null>(null);
+  // A press anywhere outside the expanded deck's wrapper (marked with
+  // data-deck-expanded) collapses the deck (clears ?deck=), not just a press
+  // on the front card. Data attribute instead of a ref so it works on the
+  // motion.div wrapper regardless of ref forwarding.
   useEffect(() => {
     if (expandedDeck === null) return;
     const onPointerDown = (e: PointerEvent) => {
-      const el = expandedDeckRef.current;
-      if (el && !el.contains(e.target as Node)) updateParam("deck", "");
+      const t = e.target as Element | null;
+      if (t && t.closest("[data-deck-expanded]")) return;
+      updateParam("deck", "");
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [expandedDeck]);
+
+  // FLIP transition for card reordering (sort changes) and the sort pill;
+  // zeroed under reduced motion via usePageTransition.
+  const flipTransition = usePageTransition();
   // Grouping mode: cards are selected instead of opened, then grouped or
   // ungrouped in one go. A deck's front card stands for all of its members.
   const [selecting, setSelecting] = useState(false);
@@ -299,11 +307,20 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
             <button
               key={s.key}
               onClick={() => updateParam("sort", s.key)}
-              className={`flex-shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                sort === s.key ? "bg-ink-700 text-slate-100" : "text-muted hover:text-slate-200"
+              className={`relative flex-shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                sort === s.key ? "text-slate-100" : "text-muted hover:text-slate-200"
               }`}
             >
-              {s.label}
+              {/* active-sort pill morphs between options via a shared layoutId
+                  (exactly one holder: only the active sort renders it) */}
+              {sort === s.key && (
+                <motion.span
+                  layoutId="sort-pill"
+                  className="absolute inset-0 rounded-md bg-ink-700"
+                  transition={flipTransition}
+                />
+              )}
+              <span className="relative">{s.label}</span>
             </button>
           ))}
         </div>
@@ -454,6 +471,7 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
           )}
         </div>
       ) : view === "grid" ? (
+        <LayoutGroup>
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {games.map((g) => {
             const isExpanded = g.deck !== null && g.canonical_game_id === expandedDeck;
@@ -482,30 +500,40 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
             const key = g.deck ? `deck-${g.canonical_game_id}` : String(g.platform_game_id);
             // While a deck is expanded only that game is shown; the others keep
             // their grid slots so the expanded deck stays exactly where it was.
+            // motion wrappers with layout: sort changes FLIP-reorder the cards
             return expandedDeck !== null && !isExpanded ? (
-              <div key={key} className="invisible">
+              <motion.div key={key} layout transition={flipTransition} className="invisible">
                 {card}
-              </div>
+              </motion.div>
             ) : (
-              <div key={key} ref={isExpanded ? expandedDeckRef : undefined}>
+              <motion.div
+                key={key}
+                layout
+                transition={flipTransition}
+                data-deck-expanded={isExpanded ? "true" : undefined}
+              >
                 {card}
-              </div>
+              </motion.div>
             );
           })}
         </div>
+        </LayoutGroup>
       ) : (
+        <LayoutGroup>
         <div className="flex flex-col gap-1.5">
           {games.map((g) => (
-            <GameRow
-              key={g.platform_game_id}
-              game={g}
-              showRemaining={sort === "fastest"}
-              selected={selecting ? isSelected(g) : undefined}
-              to={selecting ? undefined : `/games/${g.platform_game_id}`}
-              onClick={selecting ? () => toggleSelected(g) : saveScroll}
-            />
+            <motion.div key={g.platform_game_id} layout transition={flipTransition}>
+              <GameRow
+                game={g}
+                showRemaining={sort === "fastest"}
+                selected={selecting ? isSelected(g) : undefined}
+                to={selecting ? undefined : `/games/${g.platform_game_id}`}
+                onClick={selecting ? () => toggleSelected(g) : saveScroll}
+              />
+            </motion.div>
           ))}
         </div>
+        </LayoutGroup>
       )}
 
       {!initialLoading && games.length === 0 && !loading && (

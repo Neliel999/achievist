@@ -12,6 +12,16 @@ export const DUR = { fast: 0.15, base: 0.2, slow: 0.3 } as const;
 
 export const EASE_OUT: [number, number, number, number] = [0.33, 1, 0.68, 1];
 
+/**
+ * Snappy spring for card-like entrances/exits (deck fan members): settles in
+ * roughly 350 ms. Call sites pair it with a stagger delay and must override
+ * it with { duration: 0 } under useMotionReduced().
+ */
+export const SPRING_CARD = { type: "spring", stiffness: 300, damping: 25 } as const;
+
+/** Per-item stagger (seconds) for fan-outs; overlaps each spring's settle. */
+export const STAGGER = 0.04;
+
 /** Page pane: slides up 8px while fading in, exits upward. Used on <main>. */
 export const PAGE_ENTER: Variants = {
   initial: { opacity: 0, y: 8 },

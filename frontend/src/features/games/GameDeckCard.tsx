@@ -3,7 +3,7 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import type { Game, GameDeck } from "../../types";
 import { GameCard } from "./GameCard.tsx";
 import { Surface } from "../../components/ui";
-import { DUR, EASE_OUT, useMotionReduced, usePageTransition } from "../../lib/motion";
+import { SPRING_CARD, STAGGER, useMotionReduced, usePageTransition } from "../../lib/motion";
 
 type DeckGame = Game & { deck: GameDeck };
 
@@ -20,6 +20,22 @@ const PLACEMENT_CLS: Record<Placement, string> = {
   "bottom-right": "right-0 top-full mt-2",
   "bottom-left": "left-0 top-full mt-2",
 };
+
+// Unit vector pointing from a fan slot back toward the front card, per
+// placement — members start at the card (offset along this vector) and spring
+// out to their slot, so the fan reads as dealt from the deck. On collapse the
+// same offset is the exit target, so cards fly back into the stack.
+const PLACEMENT_DIR: Record<Placement, [number, number]> = {
+  right: [-1, 0],
+  left: [1, 0],
+  down: [0, -1],
+  up: [0, 1],
+  "bottom-right": [-0.7, -0.7],
+  "bottom-left": [0.7, -0.7],
+};
+
+// How far (px) a fan member travels from the front card's position.
+const FAN_TRAVEL = 28;
 
 /**
  * Where the fanned-out member cards go, given the deck's position on screen:
@@ -158,18 +174,22 @@ export function GameDeckCard({
               exit={{ opacity: 0 }}
               transition={fanTransition}
             >
-              {deck.members.map((m, i) => (
+              {deck.members.map((m, i) => {
+                // entrance starts at the front card, exit ends there — the
+                // collapse mirrors the entrance
+                const [dx, dy] = PLACEMENT_DIR[placement];
+                return (
                 <motion.div
                   key={m.platform_game_id}
                   layout
-                  initial={{ opacity: 0, y: 8, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 8, scale: 0.97 }}
-                  transition={{
-                    duration: reduced ? 0 : DUR.fast,
-                    delay: reduced ? 0 : i * 0.03,
-                    ease: EASE_OUT,
-                  }}
+                  initial={{ opacity: 0, x: dx * FAN_TRAVEL, y: dy * FAN_TRAVEL, scale: 0.85 }}
+                  animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, x: dx * FAN_TRAVEL, y: dy * FAN_TRAVEL, scale: 0.85 }}
+                  transition={
+                    reduced
+                      ? { duration: 0, delay: 0 }
+                      : { ...SPRING_CARD, delay: i * STAGGER }
+                  }
                 >
                   <GameCard
                     // An entry without its own cover inherits the deck's.
@@ -179,7 +199,8 @@ export function GameDeckCard({
                     artLayoutId={`deck-art-${m.platform_game_id}`}
                   />
                 </motion.div>
-              ))}
+                );
+              })}
             </motion.div>
           )}
         </AnimatePresence>

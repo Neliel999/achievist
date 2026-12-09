@@ -110,6 +110,17 @@ describe("GamesPage decks", () => {
     expect(screen.getByLabelText(`${platformLabel("steam")!} 50%`)).toBeInTheDocument();
   });
 
+  it("changing the sort puts it in the URL and refetches with the new sort", async () => {
+    setup();
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
+
+    fireEvent.click(screen.getByRole("button", { name: "Completion" }));
+    await waitFor(() => expect(currentSearch).toContain("sort=completion"));
+    await waitFor(() =>
+      expect(vi.mocked(api.games).mock.calls.some((c) => (c[0] as { sort?: string })?.sort === "completion")).toBe(true),
+    );
+  });
+
   it("collapses the expanded deck on a press outside the deck card, but not inside it", async () => {
     setup();
     await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
