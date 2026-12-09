@@ -315,7 +315,7 @@ async def test_detail_unknown_slug(db_conn, client):
 async def test_entry_types_multi_tag_and_filter(db_conn, client):
     """A game can be main AND remake; ?entry_type= filters the game rows."""
     user_id = await _login(db_conn, client)
-    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    acct = await upsert_account(db_conn, user_id, "steam", "111", {})
     remake = await _seed_game(db_conn, acct, "ff7r", "Final Fantasy VII Remake", earned=5, total=10)
     og = await _seed_game(db_conn, acct, "ff7", "Final Fantasy VII", earned=10, total=10)
     await db_conn.commit()
@@ -346,7 +346,7 @@ async def test_entry_types_multi_tag_and_filter(db_conn, client):
 
 async def test_bulk_add_skips_existing(db_conn, client):
     user_id = await _login(db_conn, client)
-    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    acct = await upsert_account(db_conn, user_id, "steam", "111", {})
     g1 = await _seed_game(db_conn, acct, "a", "A")
     g2 = await _seed_game(db_conn, acct, "b", "B")
     g3 = await _seed_game(db_conn, acct, "c", "C")
@@ -373,9 +373,9 @@ async def test_bulk_add_skips_existing(db_conn, client):
 
 async def test_patch_membership_retags_and_cascades_to_same_igdb(db_conn, client):
     user_id = await _login(db_conn, client)
-    steam = await db.upsert_account(db_conn, user_id, "steam", "111", {})
-    psn = await db.upsert_account(db_conn, user_id, "psn", "222", {})
-    await db.upsert_igdb_game(db_conn, 500, "God of War", None)
+    steam = await upsert_account(db_conn, user_id, "steam", "111", {})
+    psn = await upsert_account(db_conn, user_id, "psn", "222", {})
+    await upsert_igdb_game(db_conn, 500, "God of War", None)
     g_steam = await _seed_game(db_conn, steam, "gow-steam", "God of War", platform="steam", igdb_id=500)
     g_psn = await _seed_game(db_conn, psn, "gow-psn", "God of War", platform="psn", igdb_id=500)
     await db_conn.commit()
@@ -409,7 +409,7 @@ async def _seed_deck_game(db_conn, account_id: int, app_id: str, name: str, *,
                           earned: int = 0, total: int = 10, platform: str = "steam",
                           psn_console: str | None = None, sgdb_cover_url: str | None = None) -> int:
     """A platform game plus user progress; deck linking happens via the API."""
-    game = await db.upsert_platform_game(
+    game = await upsert_platform_game(
         db_conn, platform, app_id, name, None, total, psn_console=psn_console,
     )
     if sgdb_cover_url is not None:
@@ -417,7 +417,7 @@ async def _seed_deck_game(db_conn, account_id: int, app_id: str, name: str, *,
             "UPDATE platform_games SET sgdb_cover_url = %s WHERE id = %s",
             (sgdb_cover_url, game),
         )
-    await db.upsert_user_game(db_conn, account_id, game, 0, earned, total, _NOW - timedelta(days=1))
+    await upsert_user_game(db_conn, account_id, game, 0, earned, total, _NOW - timedelta(days=1))
     return game
 
 
@@ -431,8 +431,8 @@ async def test_deck_grouped_rows_count_once_and_carry_console_tags(db_conn, clie
     """Rows linked by canonical_game_id (a library deck) merge into one series
     entry, exactly like the same-IGDB merge, and expose per-member console tags."""
     user_id = await _login(db_conn, client)
-    steam = await db.upsert_account(db_conn, user_id, "steam", "111", {})
-    psn = await db.upsert_account(db_conn, user_id, "psn", "222", {})
+    steam = await upsert_account(db_conn, user_id, "steam", "111", {})
+    psn = await upsert_account(db_conn, user_id, "psn", "222", {})
     # same deck, NO shared igdb_id — only the deck links them
     g_steam = await _seed_deck_game(db_conn, steam, "h-steam", "Hades", earned=3, total=10)
     g_psn = await _seed_deck_game(
@@ -493,8 +493,8 @@ async def test_deck_grouped_rows_count_once_and_carry_console_tags(db_conn, clie
 async def test_game_detail_series_links_through_deck(db_conn, client):
     """A membership on one deck row links every row of that deck's game page."""
     user_id = await _login(db_conn, client)
-    steam = await db.upsert_account(db_conn, user_id, "steam", "111", {})
-    psn = await db.upsert_account(db_conn, user_id, "psn", "222", {})
+    steam = await upsert_account(db_conn, user_id, "steam", "111", {})
+    psn = await upsert_account(db_conn, user_id, "psn", "222", {})
     g_steam = await _seed_deck_game(db_conn, steam, "h-steam", "Hades")
     g_psn = await _seed_deck_game(db_conn, psn, "h-psn", "Hades", platform="psn", psn_console="PS5")
     await db_conn.commit()

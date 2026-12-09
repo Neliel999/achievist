@@ -3,11 +3,11 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Layers, Pencil, Plus, Search } from "lucide-react";
 import { api } from "../../api";
 import type { Game, SeriesDetail, SeriesGame } from "../../types";
-import { ENTRY_TYPE_LABELS, SeriesGameRow } from "../../components/SeriesGameRow";
-import { SeriesEditModal } from "../../components/SeriesEditModal";
+import { ENTRY_TYPE_LABELS, SeriesGameRow } from "./SeriesGameRow";
+import { SeriesEditModal } from "./SeriesEditModal";
 import { GameRowSkeleton } from "../../components/Skeleton";
 import { useAuth } from "../../lib/auth";
-import { useToast } from "../../components/Toast";
+import { useToast } from "../../lib/toast";
 import { fmtNum } from "../../lib/format";
 
 const ENTRY_TYPES = Object.keys(ENTRY_TYPE_LABELS);
