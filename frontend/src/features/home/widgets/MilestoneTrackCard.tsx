@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown, History, Trophy } from "lucide-react";
-import { ProgressRing } from "../../components/ui";
-import { fmtDate, fmtRelative } from "../../lib/format";
-import { milestoneTier } from "../../lib/milestoneTier";
-import type { MilestoneTrack } from "../../types";
+import { ProgressRing } from "../../../components/ui";
+import { fmtDate, fmtRelative } from "../../../lib/format";
+import { milestoneTier } from "../../../lib/milestoneTier";
+import type { MilestoneTrack } from "../../../types";
 
 // A milestone crossed within this many days still reads as "just happened",
 // and gets the celebratory treatment rather than being filed away as history.
@@ -187,7 +187,7 @@ export function MilestoneTrackCard({
         </div>
       )}
 
-      {/* The whole card opens the Achievements tab, but as a separate
+      {/* The whole card opens the Achievements page, but as a separate
           absolutely-positioned button rather than a click handler (or
           role="button") on the card itself: a button role would flatten the
           milestone numbers into one opaque accessible name, and a nested
@@ -196,7 +196,7 @@ export function MilestoneTrackCard({
           itself with z-20 so it keeps its own clicks. */}
       <button
         type="button"
-        onClick={() => navigate("/?tab=achievements")}
+        onClick={() => navigate("/achievements")}
         aria-label={`Open ${label.toLowerCase()} in Achievements`}
         title="Open in Achievements"
         className="absolute inset-0 rounded-card outline-none transition hover:ring-1 hover:ring-accent/25 focus-visible:ring-2 focus-visible:ring-accent/70"

@@ -1,8 +1,8 @@
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ProgressBar } from "../../components/ui";
-import { fmtPlaytime } from "../../lib/format";
-import { platformLabel } from "../../lib/platforms";
-import type { PlatformChart } from "../../types";
+import { ProgressBar } from "../../../components/ui";
+import { fmtPlaytime } from "../../../lib/format";
+import { platformLabel } from "../../../lib/platforms";
+import type { PlatformChart } from "../../../types";
 import type { WidgetContext } from "./types";
 
 /** One color per platform, wrapping around if there are more than this. */
@@ -25,7 +25,7 @@ export function PlatformBreakdownWidget({
   navigate,
 }: WidgetContext & { chart?: PlatformChart }) {
   const showPlaytime = byPlatform.some((p) => (p.total_playtime_minutes ?? 0) > 0);
-  const gamesPage = (platform: string) => navigate(`/?tab=games&platform=${encodeURIComponent(platform)}`);
+  const gamesPage = (platform: string) => navigate(`/games?platform=${encodeURIComponent(platform)}`);
 
   if (chart !== "list") {
     const data = byPlatform.map((p) => ({

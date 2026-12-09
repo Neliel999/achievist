@@ -1,5 +1,5 @@
-import { platformLabel } from "../../lib/platforms";
-import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
+import { platformLabel } from "../../../lib/platforms";
+import { RARITY_TIER_CLASS, rarityTier } from "../../../lib/rarity";
 import type { WidgetContext } from "./types";
 
 /**
@@ -38,7 +38,7 @@ export function ChaseListWidget({ chaseList, navigate }: WidgetContext) {
           no room for it, and it is the way out of the "only what I'm playing"
           filter, so it sits under the list instead. */}
       <button
-        onClick={() => navigate("/?tab=achievements&unlocked=false&sort=rarity")}
+        onClick={() => navigate("/achievements?unlocked=false&sort=rarity")}
         className="mt-3 text-xs text-muted transition hover:text-slate-200"
       >
         See rarest locked in your whole library →
