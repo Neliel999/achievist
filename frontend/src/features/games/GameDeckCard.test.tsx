@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { GameCard } from "./GameCard.tsx";
@@ -159,5 +159,26 @@ describe("GameDeckCard", () => {
     expect(covers.every((img) => img.getAttribute("src") === "https://cdn/steam.png")).toBe(true);
     // the front card is dimmed while expanded
     expect(screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0].closest("div.opacity-40")).not.toBeNull();
+  });
+
+  it("keeps fan members mounted through an exit animation on collapse instead of snapping away", async () => {
+    const { container, rerender } = renderDeck(true);
+    expect(container.querySelector('a[href="/games/1"]')).not.toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <GameDeckCard
+          game={{ ...gog, deck }}
+          expanded={false}
+          onExpand={vi.fn()}
+          onCollapse={vi.fn()}
+          onOpen={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    // AnimatePresence exit in flight: the member card is still in the DOM…
+    expect(container.querySelector('a[href="/games/1"]')).not.toBeNull();
+    // …and unmounts once the exit completes.
+    await waitFor(() => expect(container.querySelector('a[href="/games/1"]')).toBeNull(), { timeout: 3000 });
   });
 });

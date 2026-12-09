@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import type { Game, GameDeck } from "../../types";
 import { GameCard } from "./GameCard.tsx";
 import { Surface } from "../../components/ui";
-import { usePageTransition } from "../../lib/motion";
+import { DUR, EASE_OUT, useMotionReduced, usePageTransition } from "../../lib/motion";
 
 type DeckGame = Game & { deck: GameDeck };
 
@@ -87,6 +87,7 @@ export function GameDeckCard({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<Placement>("down");
   const fanTransition = usePageTransition();
+  const reduced = useMotionReduced();
   useLayoutEffect(() => {
     if (!expanded || !wrapperRef.current) return;
     const measure = () => {
@@ -105,61 +106,82 @@ export function GameDeckCard({
       selected={selected}
       showRemaining={showRemaining}
       onClick={selecting ? onToggleSelect : expanded ? onCollapse : onExpand}
+      // A layoutId must have exactly one mounted holder at any time: while
+      // expanded the front member's fan card holds "deck-art-<id>" (the art
+      // morphs from the front card into the fan slot), so the front card's
+      // own art drops its layoutId then. Deck ids are namespaced "deck-art-"
+      // so they never collide with the grid/list → detail "game-art-" ids.
+      artLayoutId={expanded ? null : `deck-art-${front.platform_game_id}`}
     />
   );
   const layers = expanded ? 0 : Math.min(deck.members.length - 1, 3);
 
   return (
-    <motion.div
-      ref={wrapperRef}
-      layout
-      className="relative"
-      style={
-        layers
-          ? { marginRight: layers * STACK_STEP, marginBottom: layers * STACK_STEP }
-          : undefined
-      }
-    >
-      {Array.from({ length: layers }, (_, i) => (
-        <Surface
-          key={i}
-          variant="raised"
-          aria-hidden
-          className="absolute inset-0"
-          style={{ transform: `translate(${(i + 1) * STACK_STEP}px, ${(i + 1) * STACK_STEP}px)` }}
-        />
-      ))}
-      {/* dimmed while expanded: the member cards are the focus then */}
-      <div
-        className={`relative transition-opacity duration-200 ${expanded && !selecting ? "opacity-40 saturate-50" : ""}`}
+    <LayoutGroup id={`deck-${game.canonical_game_id}`}>
+      <motion.div
+        ref={wrapperRef}
+        layout
+        className="relative"
+        style={
+          layers
+            ? { marginRight: layers * STACK_STEP, marginBottom: layers * STACK_STEP }
+            : undefined
+        }
       >
-        {frontCard}
-      </div>
-      {expanded && (
-        <motion.div
-          layout
-          className={`absolute z-30 w-full space-y-1.5 ${PLACEMENT_CLS[placement]}`}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={fanTransition}
+        {Array.from({ length: layers }, (_, i) => (
+          <Surface
+            key={i}
+            variant="raised"
+            aria-hidden
+            className="absolute inset-0"
+            style={{ transform: `translate(${(i + 1) * STACK_STEP}px, ${(i + 1) * STACK_STEP}px)` }}
+          />
+        ))}
+        {/* dimmed while expanded: the member cards are the focus then */}
+        <div
+          className={`relative transition-opacity duration-200 ${expanded && !selecting ? "opacity-40 saturate-50" : ""}`}
         >
-          {deck.members.map((m, i) => (
+          {frontCard}
+        </div>
+        {/* AnimatePresence keeps fan members mounted through their exit
+            animation on collapse, instead of snapping them out of existence */}
+        <AnimatePresence>
+          {expanded && (
             <motion.div
-              key={m.platform_game_id}
-              initial={{ opacity: 0, y: 8, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.16, delay: i * 0.03, ease: "easeOut" }}
+              key="fan"
+              layout
+              className={`absolute z-30 w-full space-y-1.5 ${PLACEMENT_CLS[placement]}`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={fanTransition}
             >
-              <GameCard
-                // An entry without its own cover inherits the deck's.
-                game={{ ...m, sgdb_cover_url: m.sgdb_cover_url ?? deck.cover_url }}
-                to={`/games/${m.platform_game_id}`}
-                onClick={onOpen}
-              />
+              {deck.members.map((m, i) => (
+                <motion.div
+                  key={m.platform_game_id}
+                  layout
+                  initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.97 }}
+                  transition={{
+                    duration: reduced ? 0 : DUR.fast,
+                    delay: reduced ? 0 : i * 0.03,
+                    ease: EASE_OUT,
+                  }}
+                >
+                  <GameCard
+                    // An entry without its own cover inherits the deck's.
+                    game={{ ...m, sgdb_cover_url: m.sgdb_cover_url ?? deck.cover_url }}
+                    to={`/games/${m.platform_game_id}`}
+                    onClick={onOpen}
+                    artLayoutId={`deck-art-${m.platform_game_id}`}
+                  />
+                </motion.div>
+              ))}
             </motion.div>
-          ))}
-        </motion.div>
-      )}
-    </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+    </LayoutGroup>
   );
 }

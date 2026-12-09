@@ -99,7 +99,8 @@ describe("GamesPage decks", () => {
 
     fireEvent.click(frontCard());
     await waitFor(() => expect(currentSearch).toBe(""));
-    expect(screen.queryByRole("heading", { level: 3, name: "Hades" })).not.toBeInTheDocument();
+    // fan members animate out (AnimatePresence exit) before unmounting
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 3, name: "Hades" })).not.toBeInTheDocument());
     expect(screen.getByRole("heading", { level: 3, name: "Long Game" }).closest("div.invisible")).toBeNull();
   });
 
