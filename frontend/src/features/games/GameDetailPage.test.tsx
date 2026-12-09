@@ -113,10 +113,29 @@ describe("game detail stat hero", () => {
     // The sidebar's StatBox trio is gone: one Completion tile, not two boxes.
     expect(screen.getAllByText("Completion")).toHaveLength(1);
     expect(screen.getByText("17/42")).toBeInTheDocument();
-    // "12h 30m" is in the header meta and in the hero tile.
-    expect(screen.getAllByText("12h 30m")).toHaveLength(2);
+    // "12h 30m" lives only in the hero tile — the header meta row is gone.
+    expect(screen.getAllByText("12h 30m")).toHaveLength(1);
     // The multi-part time-to-beat box is still in the sidebar next to the tile.
     expect(screen.getAllByText("Time to beat")).toHaveLength(2);
+  });
+
+  it("carries points and last-played into the hero instead of the header meta row", async () => {
+    setup();
+
+    expect(await screen.findByText("Playtime")).toBeInTheDocument();
+    expect(screen.getByText(/^points$/i)).toBeInTheDocument();
+    expect(screen.getByText("1,234")).toBeInTheDocument();
+    expect(screen.getByText(/^last played$/i)).toBeInTheDocument();
+    // the old header meta row no longer renders the raw "earned / total"
+    expect(screen.queryByText("17 / 42")).not.toBeInTheDocument();
+  });
+
+  it("renders Store and Change Art as ghost buttons in the header", async () => {
+    setup();
+
+    await screen.findByText("Playtime");
+    expect(screen.getByRole("link", { name: /store/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /change art/i })).toBeInTheDocument();
   });
 
   it("draws the completion ring with a gradient stroke and the % in the centre", async () => {
@@ -127,8 +146,9 @@ describe("game detail stat hero", () => {
     const gradient = document.querySelector("linearGradient");
     expect(gradient).not.toBeNull();
     expect(document.querySelector('circle[stroke^="url(#"]')).not.toBeNull();
-    // header progress bar + ring centre
-    expect(screen.getAllByText("40%")).toHaveLength(2);
+    // the % appears once — in the ring; the duplicate bar under the hero is gone
+    expect(screen.getAllByText("40%")).toHaveLength(1);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
   it("sits above the achievement list", async () => {
