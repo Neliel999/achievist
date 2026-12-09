@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from app import backup, config, db, grouping, hltb as hltb_names, imgproxy, jobs, milestones as milestones_def
 from app.db import _fetch, _fetchrow
 from app.deps import require_admin, require_user
-from app.guide_links import _refresh_guide_links
+from app.guide_links import _maybe_schedule_guide_refresh, _refresh_guide_links
 from app.jobs import (
     _EXOPHASE_TITLE_ALIASES,
     _enrich_exophase_360_icons,
