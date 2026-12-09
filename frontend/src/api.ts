@@ -12,6 +12,7 @@ import type {
   GameDetail,
   GamesResponse,
   GroupingSuggestionsResponse,
+  HomeLayout,
   LeaderboardResponse,
   PlatformSchema,
   Profile,
@@ -127,6 +128,14 @@ export const api = {
       notifyProfileUpdated(saved);
       return saved;
     }),
+  // PATCH, not PUT: the dashboard edits only the layout, and a PUT would
+  // carry display_name/background_url/share_stats along with it — the
+  // customize panel has no idea what those currently are.
+  updateHomeLayout: (layout: HomeLayout) =>
+    send<Profile>("/api/profile", "PATCH", { home_layout: layout }).then((saved) => {
+      notifyProfileUpdated(saved);
+      return saved;
+    }),
 
   leaderboard: (params?: { platform?: string; window?: string }) => {
     const q = new URLSearchParams();
@@ -221,6 +230,10 @@ export const api = {
     get<RecentUnlocksResponse>(`/api/unlocks/recent?since=${encodeURIComponent(since)}`),
   familyActivity: (since: string) =>
     get<FamilyActivityResponse>(`/api/activity/family?since=${encodeURIComponent(since)}`),
+  // DB-backed recent-unlock feed for the Home widget: `days` is the look-back
+  // window (server clamps 1..90, default 7), `limit` caps rows (1..50).
+  familyRecent: (days: number, limit: number) =>
+    get<FamilyActivityResponse>(`/api/activity/family/recent?days=${days}&limit=${limit}`),
 
   milestones: () => get<MilestonesResponse>("/api/milestones"),
   chaseList: () => get<ChaseListItem[]>("/api/chase-list"),

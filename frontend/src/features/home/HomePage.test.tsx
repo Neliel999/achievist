@@ -9,7 +9,21 @@ vi.mock("../../api", () => ({
     milestones: vi.fn(),
     games: vi.fn(),
     chaseList: vi.fn(),
+    // Home is a widget grid now: it also reads the saved layout, the
+    // household unlock feed and the per-platform summary. Those get their own
+    // coverage in HomePage.widgets.test.tsx; here they only need to resolve so
+    // the panels under test render.
+    profile: vi.fn(),
+    updateHomeLayout: vi.fn(),
+    familyRecent: vi.fn(),
+    summary: vi.fn(),
   },
+}));
+
+// The layout hook calls useToast to report a failed save; these tests render
+// HomePage without the app's ToastProvider (same stub ProfileEditModal uses).
+vi.mock("../../lib/toast", () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), achievement: vi.fn() }),
 }));
 
 // imported after the mock so HomePage picks up the stub
@@ -29,6 +43,31 @@ const milestones = (over: Partial<MilestonesResponse> = {}): MilestonesResponse 
   ...over,
 });
 
+/**
+ * Everything HomePage's mount effect touches, primed to "connected, nothing
+ * interesting yet". Individual tests override the panel they care about.
+ */
+function primeApi() {
+  // home_layout: null is "never customized" — the default dashboard
+  vi.mocked(api.profile).mockResolvedValue({
+    display_name: null,
+    avatar_url: null,
+    background_url: null,
+    share_stats: false,
+    home_layout: null,
+  } as never);
+  vi.mocked(api.familyRecent).mockResolvedValue({ events: [], you_share: false } as never);
+  vi.mocked(api.summary).mockResolvedValue({
+    total_games: 0,
+    total_earned: 0,
+    total_possible: 0,
+    overall_pct: 0,
+    perfect_games: 0,
+    by_platform: [],
+  } as never);
+  vi.mocked(api.updateHomeLayout).mockResolvedValue({ home_layout: null } as never);
+}
+
 function setup({
   accounts = [{ id: 1 }],
   milestonesData = milestones(),
@@ -40,6 +79,7 @@ function setup({
   games?: { games: unknown[] };
   chase?: ChaseListItem[];
 } = {}) {
+  primeApi();
   vi.mocked(api.accounts).mockResolvedValue(accounts as never);
   vi.mocked(api.milestones).mockResolvedValue(milestonesData as never);
   vi.mocked(api.games).mockResolvedValue(games as never);
@@ -193,6 +233,7 @@ describe("empty states", () => {
 
   it("keeps rendering the rest when one panel's request fails", async () => {
     // each panel is fetched separately, so one failure shouldn't blank the page
+    primeApi();
     vi.mocked(api.accounts).mockResolvedValue([{ id: 1 }] as never);
     vi.mocked(api.milestones).mockRejectedValue(new Error("boom"));
     vi.mocked(api.games).mockResolvedValue({ games: [] } as never);

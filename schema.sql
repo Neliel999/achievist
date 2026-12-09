@@ -10,10 +10,14 @@ CREATE TABLE IF NOT EXISTS users (
     background_url  TEXT,                            -- personal background image, shown across the whole app
     is_admin        BOOLEAN NOT NULL DEFAULT FALSE,
     share_stats     BOOLEAN NOT NULL DEFAULT FALSE,  -- opt-in: show this user on the family leaderboard
+    home_layout     JSONB,                           -- Home dashboard widgets: {"order": [...], "hidden": [...]}
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS share_stats BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS background_url TEXT;
+-- NULL means "never customized": the API serves the default layout for it, so
+-- existing installs need no backfill.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS home_layout JSONB;
 
 CREATE TABLE IF NOT EXISTS sessions (
     token       TEXT PRIMARY KEY,

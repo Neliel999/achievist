@@ -14,6 +14,62 @@ export interface Profile {
   avatar_url: string | null;
   background_url: string | null;
   share_stats: boolean;
+  /**
+   * Home dashboard layout. Optional because the only other producers of a
+   * Profile are tests and the SummaryBar fallback, neither of which cares
+   * about it — and because the server has always sent it only since the
+   * dashboard became customizable. Absent (undefined or null) means "never
+   * customized": render the default.
+   */
+  home_layout?: HomeLayout | null;
+}
+
+/**
+ * Which widgets sit on Home, in what order.
+ *
+ * `order` is every widget the user has — including hidden ones, so hiding
+ * and re-showing puts a widget back where it was instead of at the bottom.
+ * `hidden` names the subset that renders nothing. Ids are plain strings on
+ * the wire; the ids the app knows live in widgets/registry.tsx and anything
+ * else is dropped when the layout is read.
+ */
+export type PlatformChart = "list" | "pie" | "donut" | "bar";
+
+/**
+ * Widget-local settings, validated per widget id by the server
+ * (app/main.py WIDGET_INT_SETTINGS / WIDGET_ENUM_SETTINGS — same contract).
+ */
+export interface WidgetSettings {
+  /** last-played: how many recent games the carousel holds (1..20). */
+  count?: number;
+  /** last-played: seconds between carousel auto-advances (0..60, 0 = off). */
+  autoplaySec?: number;
+  /** recent-unlocks: look-back window in days (1..90, default 7). */
+  days?: number;
+  /** platform-breakdown: which chart to draw. */
+  chart?: PlatformChart;
+}
+
+/** Per-widget prefs stored in the layout: grid position + spans + settings. */
+export interface WidgetPrefs {
+  /** Column on the dashboard grid (0..5); schema v2 — packed from `order` when absent. */
+  x?: number;
+  /** Row on the dashboard grid (0..63); schema v2 — packed from `order` when absent. */
+  y?: number;
+  /** Columns spanned on the 6-col dashboard grid (1..6). */
+  w?: number;
+  /** Rows spanned (1..8); the body scrolls when content is taller. */
+  h?: number;
+  settings?: WidgetSettings;
+}
+
+export interface HomeLayout {
+  order: string[];
+  hidden: string[];
+  /** Layout schema version (LAYOUT_SCHEMA_VERSION); stamped on every save. */
+  version?: number;
+  /** Optional; absent means "all defaults" (layouts saved before prefs existed). */
+  widgets?: Record<string, WidgetPrefs>;
 }
 
 export interface LeaderboardEntry {
