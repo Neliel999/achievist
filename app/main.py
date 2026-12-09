@@ -6,14 +6,15 @@ from contextlib import asynccontextmanager
 
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, backup, config, db, grouping, hltb as hltb_names, imgproxy, jobs, milestones as milestones_def, ratelimit
+from app import backup, config, db, grouping, hltb as hltb_names, imgproxy, jobs, milestones as milestones_def
 from app.db import _fetch, _fetchrow
-from app.deps import get_current_user, require_admin, require_user
+from app.deps import require_admin, require_user
+from app.guide_links import _refresh_guide_links
 from app.jobs import (
     _EXOPHASE_TITLE_ALIASES,
     _enrich_exophase_360_icons,
@@ -23,7 +24,7 @@ from app.jobs import (
     _enrich_sgdb,
 )
 from app.platforms import PLATFORMS
-from app.platforms import trueachievements
+from app.routers import auth as auth_routes, leaderboard as leaderboard_routes, summary as summary_routes, users as users_routes
 from app.sync import _sync_lock, _sync_progress, _unlock_events, run_sync
 
 logging.basicConfig(level=logging.INFO)
@@ -93,297 +94,12 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Achievist", lifespan=lifespan)
 
 
-# ── Auth ──────────────────────────────────────────────────────────────────
-# Phase 1 of multi-user support: users/sessions exist and login works, but
-# most endpoints below this point don't filter by the logged-in user yet
-# (that's a separate, larger follow-up). The auth dependencies
-# (get_current_user/require_user/require_admin) live in app/deps.py.
-
-
-@app.get("/api/auth/status")
-async def auth_status(user: dict | None = Depends(get_current_user)):
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        needs_setup = (await db.count_users(conn)) == 0
-    return {"logged_in": user is not None, "user": user, "needs_setup": needs_setup}
-
-
-@app.post("/api/auth/setup")
-async def auth_setup(payload: dict, request: Request, response: Response):
-    """Create the first (admin) account. Only allowed while no users exist."""
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        if (await db.count_users(conn)) > 0:
-            raise HTTPException(status_code=400, detail="Setup already completed")
-        username = (payload.get("username") or "").strip()
-        password = payload.get("password") or ""
-        if not username or len(password) < 8:
-            raise HTTPException(status_code=400, detail="Username required; password must be 8+ characters")
-        user = await db.create_user(conn, username, auth.hash_password(password), is_admin=True)
-        await _start_session(conn, request, response, user["id"])
-        return {"id": user["id"], "username": user["username"], "is_admin": True}
-
-
-@app.post("/api/auth/login")
-async def auth_login(payload: dict, request: Request, response: Response):
-    username = (payload.get("username") or "").strip()
-    password = payload.get("password") or ""
-
-    ukey = ratelimit.user_key(username)
-    ikey = ratelimit.ip_key(request.client.host if request.client else "unknown")
-
-    # Checked before the password is verified, so a locked-out attacker cannot
-    # keep the server busy hashing.
-    wait = max(ratelimit.limiter.retry_after(ukey), ratelimit.limiter.retry_after(ikey))
-    if wait:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many failed attempts. Try again shortly.",
-            headers={"Retry-After": str(wait)},
-        )
-
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        user = await db.get_user_by_username(conn, username)
-        # Verify against a dummy hash when the user does not exist, so an
-        # unknown username takes the same ~PBKDF2 time as a wrong password.
-        # Returning early instead would time-leak which accounts are real.
-        stored = user["password_hash"] if user else auth.DUMMY_HASH
-        ok = auth.verify_password(password, stored)
-        if not user or not ok:
-            ratelimit.limiter.record_failure(
-                ukey,
-                max_attempts=ratelimit.USER_MAX_ATTEMPTS,
-                window=ratelimit.USER_WINDOW_SECONDS,
-                lockout=ratelimit.USER_LOCKOUT_SECONDS,
-            )
-            ratelimit.limiter.record_failure(
-                ikey,
-                max_attempts=ratelimit.IP_MAX_ATTEMPTS,
-                window=ratelimit.IP_WINDOW_SECONDS,
-                lockout=ratelimit.IP_LOCKOUT_SECONDS,
-            )
-            raise HTTPException(status_code=401, detail="Invalid username or password")
-
-        ratelimit.limiter.reset(ukey)
-        ratelimit.limiter.reset(ikey)
-        await _start_session(conn, request, response, user["id"])
-        return {
-            "id": user["id"], "username": user["username"],
-            "display_name": user["display_name"], "avatar_url": user["avatar_url"],
-            "is_admin": user["is_admin"],
-        }
-
-
-@app.post("/api/auth/logout")
-async def auth_logout(
-    request: Request, response: Response, achievist_session: str | None = Cookie(None),
-):
-    if achievist_session:
-        pool = await db.get_pool()
-        async with pool.connection() as conn:
-            await db.delete_session(conn, achievist_session)
-    # Same flags as when it was set: a mismatch can leave the cookie in place
-    # in some browsers, so the session token would linger client-side even
-    # though the server row is gone.
-    response.delete_cookie(
-        auth.SESSION_COOKIE, httponly=True, samesite="lax", secure=auth.cookie_secure(request),
-    )
-    return {"status": "ok"}
-
-
-async def _start_session(conn, request: Request, response: Response, user_id: int) -> None:
-    token = auth.new_session_token()
-    expires_at = datetime.now(timezone.utc) + timedelta(days=auth.SESSION_TTL_DAYS)
-    await db.create_session(conn, token, user_id, expires_at)
-    response.set_cookie(
-        auth.SESSION_COOKIE, token,
-        max_age=auth.SESSION_TTL_DAYS * 24 * 3600,
-        httponly=True, samesite="lax",
-        # Over https this stops the browser ever sending the session over
-        # plain http, including on a downgraded link an attacker forces.
-        secure=auth.cookie_secure(request),
-    )
-
-
-@app.get("/api/users")
-async def list_users(admin: dict = Depends(require_admin)):
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        return await db.list_users(conn)
-
-
-@app.post("/api/users")
-async def create_user_account(payload: dict, admin: dict = Depends(require_admin)):
-    """Admin-only: create an account for a family member (e.g. a child)."""
-    username = (payload.get("username") or "").strip()
-    password = payload.get("password") or ""
-    if not username or len(password) < 8:
-        raise HTTPException(status_code=400, detail="Username required; password must be 8+ characters")
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        if await db.get_user_by_username(conn, username):
-            raise HTTPException(status_code=400, detail="That username is already taken")
-        user = await db.create_user(
-            conn, username, auth.hash_password(password),
-            display_name=payload.get("display_name"), is_admin=bool(payload.get("is_admin")),
-        )
-        return user
-
-
-@app.delete("/api/users/{user_id}")
-async def delete_user_account(user_id: int, admin: dict = Depends(require_admin)):
-    if user_id == admin["id"]:
-        raise HTTPException(status_code=400, detail="Can't delete your own account while logged in as it")
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        await db.delete_user(conn, user_id)
-    return {"status": "ok"}
-
-
-@app.get("/api/profile")
-async def get_profile(user: dict = Depends(require_user)):
-    return {
-        "display_name": user["display_name"],
-        "avatar_url": user["avatar_url"],
-        "background_url": user["background_url"],
-        "share_stats": user["share_stats"],
-    }
-
-
-@app.put("/api/profile")
-async def update_profile(payload: dict, user: dict = Depends(require_user)):
-    display_name = (payload.get("display_name") or "").strip() or None
-    avatar_url = (payload.get("avatar_url") or "").strip() or None
-    background_url = (payload.get("background_url") or "").strip() or None
-    share_stats = bool(payload.get("share_stats"))
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        await db.update_user_profile(conn, user["id"], display_name, avatar_url, share_stats, background_url)
-    return {
-        "display_name": display_name,
-        "avatar_url": avatar_url,
-        "background_url": background_url,
-        "share_stats": share_stats,
-    }
-
-
-@app.get("/api/leaderboard")
-async def leaderboard(
-    platform: str | None = None,
-    window: str | None = None,
-    user: dict = Depends(require_user),
-):
-    """
-    `window`: "week" or "month" scopes achievist_points/achievements_unlocked
-    to unlocks in that trailing period; anything else (including omitted)
-    means all-time. games_played/games_completed are always all-time (see
-    db.get_leaderboard's docstring).
-    """
-    since = None
-    if window == "week":
-        since = datetime.now(timezone.utc) - timedelta(days=7)
-    elif window == "month":
-        since = datetime.now(timezone.utc) - timedelta(days=30)
-
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        rows = await db.get_leaderboard(conn, user["id"], platform=platform, since=since)
-    return {"entries": rows, "you_share": user["share_stats"]}
-
-
-@app.get("/api/leaderboard/games")
-async def leaderboard_games(platform: str | None = None, user: dict = Depends(require_user)):
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        rows = await db.get_shared_games(conn, user["id"], platform=platform)
-    return {"games": rows, "you_share": user["share_stats"]}
-
-
-@app.get("/api/leaderboard/games/{platform_game_id}/compare")
-async def compare_game_achievements(platform_game_id: int, user: dict = Depends(require_user)):
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        await _maybe_schedule_guide_refresh(conn, platform_game_id)
-        result = await db.get_game_comparison(conn, user["id"], platform_game_id)
-    if not result:
-        raise HTTPException(status_code=404, detail="Game not found in your library")
-    return result
-
-
-@app.get("/api/summary")
-async def summary(user: dict = Depends(require_user)):
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        row = await _fetchrow(
-            conn,
-            """
-            SELECT
-                COUNT(DISTINCT ug.platform_game_id)     AS total_games,
-                SUM(ug.earned_achievements)              AS total_earned,
-                SUM(ug.total_achievements)               AS total_possible,
-                CASE WHEN SUM(ug.total_achievements) > 0
-                     THEN ROUND(SUM(ug.earned_achievements)::numeric
-                          / SUM(ug.total_achievements) * 100, 1)
-                     ELSE 0 END                          AS overall_pct,
-                -- >= rather than = so rows written before completion_pct was
-                -- clamped (see db.upsert_user_game) still count; they only
-                -- self-heal on the game's next sync.
-                COUNT(*) FILTER (WHERE ug.completion_pct >= 100) AS perfect_games
-            FROM user_games ug
-            JOIN linked_accounts la ON la.id = ug.linked_account_id
-            WHERE la.user_id = %s
-            """,
-            user["id"],
-        )
-        by_platform = await _fetch(
-            conn,
-            """
-            SELECT
-                pg.platform,
-                COUNT(*)                                 AS games,
-                SUM(ug.earned_achievements)              AS earned,
-                SUM(ug.total_achievements)               AS possible,
-                CASE WHEN SUM(ug.total_achievements) > 0
-                     THEN ROUND(SUM(ug.earned_achievements)::numeric
-                          / SUM(ug.total_achievements) * 100, 1)
-                     ELSE 0 END                          AS pct,
-                SUM(ug.playtime_minutes)                 AS total_playtime_minutes
-            FROM user_games ug
-            JOIN platform_games pg ON pg.id = ug.platform_game_id
-            JOIN linked_accounts la ON la.id = ug.linked_account_id
-            WHERE la.user_id = %s
-            GROUP BY pg.platform
-            """,
-            user["id"],
-        )
-        last_synced = await _fetch(
-            conn,
-            """
-            SELECT sr.platform, MAX(sr.finished_at) AS last_sync
-            FROM sync_runs sr
-            JOIN linked_accounts la ON la.id = sr.linked_account_id
-            WHERE sr.status = 'ok' AND la.user_id = %s
-            GROUP BY sr.platform
-            """,
-            user["id"],
-        )
-    last_synced_map = {r["platform"]: r["last_sync"] for r in last_synced}
-    platform_list = [
-        {**dict(r), "last_sync": last_synced_map.get(r["platform"])}
-        for r in by_platform
-    ]
-    max_playtime = max((p["total_playtime_minutes"] or 0 for p in platform_list), default=0)
-    for p in platform_list:
-        p["most_played"] = (p["total_playtime_minutes"] or 0) == max_playtime and max_playtime > 0
-    return {
-        "total_games": row["total_games"] or 0,
-        "total_earned": int(row["total_earned"] or 0),
-        "total_possible": int(row["total_possible"] or 0),
-        "overall_pct": float(row["overall_pct"] or 0),
-        "perfect_games": int(row["perfect_games"] or 0),
-        "by_platform": platform_list,
-    }
+# Route groups split out of this module (app/routers/). Registration order
+# is part of the API contract — tests/test_route_inventory.py freezes it.
+app.include_router(auth_routes.router)
+app.include_router(users_routes.router)
+app.include_router(leaderboard_routes.router)
+app.include_router(summary_routes.router)
 
 
 # Estimated hours still needed to reach 100% on a game: its How Long To Beat
@@ -1511,84 +1227,6 @@ async def statistics_platform(platform: str, user: dict = Depends(require_user))
             user["id"], platform,
         )
     return [dict(r) for r in rows]
-
-
-async def _refresh_guide_links_via_search(conn, platform_game_id: int, game: dict) -> None:
-    """
-    Look up exact achievement URLs via the Google Custom Search API instead
-    of scraping TA/TSA directly — their site blocks server-side scraping
-    (see app/platforms/trueachievements.py), but Google already has their
-    pages indexed. Bounded to GUIDE_SEARCH_MAX_PER_REFRESH lookups per call
-    to stay well under the free tier's daily quota; a game with more
-    missing achievements than that just fills in gradually over multiple
-    views, since matches are cached permanently (achievement URLs don't
-    change) and this only ever looks up achievements still missing one.
-    """
-    achievements = await db.list_unmatched_achievement_names(
-        conn, platform_game_id, trueachievements.GUIDE_SEARCH_MAX_PER_REFRESH,
-    )
-    mapping = {}
-    for a in achievements:
-        url = await trueachievements.search_achievement_url(game["platform"], game["name"], a["name"])
-        if url:
-            mapping[a["id"]] = url
-    if mapping:
-        await db.set_achievement_guide_urls(conn, mapping)
-
-
-async def _refresh_guide_links(platform_game_id: int) -> None:
-    """
-    Finds TrueSteamAchievements/TrueAchievements per-achievement links for
-    this game and caches the result on the achievements themselves. Runs
-    detached (asyncio.create_task, same pattern as the enrichment jobs
-    in app/jobs.py) rather than blocking the request that triggered it — an external
-    lookup is slow and best-effort by nature, so requests always serve
-    whatever guide_url is already cached (possibly none, on a game's very
-    first load) instead of waiting on it.
-    """
-    pool = await db.get_pool()
-    async with pool.connection() as conn:
-        game = await _fetchrow(conn, "SELECT platform, name FROM platform_games WHERE id = %s", platform_game_id)
-        if not game:
-            return
-
-        if trueachievements.search_api_configured():
-            await _refresh_guide_links_via_search(conn, platform_game_id, game)
-            return  # no 30-day gate for this path — see _maybe_schedule_guide_refresh
-
-        # Fallback: the direct-scrape approach. TA/TSA's bot protection
-        # blocks this in practice (see app/platforms/trueachievements.py's
-        # docstring), so this mostly just confirms there's nothing to find —
-        # kept as a cheap opportunistic attempt in case that ever changes,
-        # and so an unconfigured deployment doesn't silently do nothing.
-        links = await trueachievements.fetch_achievement_links(game["platform"], game["name"])
-        if links:
-            # A non-empty result means the guessed/overridden slug actually
-            # resolved to a real achievements page — safe to cache as the
-            # game-level fallback link too, unlike an unconfirmed guess.
-            await db.set_platform_game_guide_url(
-                conn, platform_game_id, trueachievements.game_url(game["platform"], game["name"]),
-            )
-            achievements = await db.list_achievement_names(conn, platform_game_id)
-            mapping = {
-                a["id"]: links[trueachievements.normalize_name(a["name"])]
-                for a in achievements
-                if trueachievements.normalize_name(a["name"]) in links
-            }
-            if mapping:
-                await db.set_achievement_guide_urls(conn, mapping)
-        await db.mark_guide_links_fetched(conn, platform_game_id)
-
-
-async def _maybe_schedule_guide_refresh(conn, platform_game_id: int) -> None:
-    if trueachievements.search_api_configured():
-        # No 30-day gate here — only ever looks up achievements still
-        # missing a link (bounded per call), so repeat views just
-        # naturally taper off to zero work once everything's matched.
-        if await db.has_unmatched_achievements(conn, platform_game_id):
-            asyncio.create_task(_refresh_guide_links(platform_game_id))
-    elif await db.guide_links_need_refresh(conn, platform_game_id):
-        asyncio.create_task(_refresh_guide_links(platform_game_id))
 
 
 @app.post("/api/games/{platform_game_id}/refresh-guide-links")
