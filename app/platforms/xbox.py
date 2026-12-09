@@ -4,7 +4,10 @@ from datetime import datetime
 
 import httpx
 
-from app import config, db
+from app import config
+from app.db.accounts import upsert_linked_account
+from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
 from app.xbox_auth import XboxTokens
 from app.platforms.base import Platform
 
@@ -106,8 +109,8 @@ class XboxPlatform(Platform):
 
         # Always key data by XUID so the same person added via sign-in and/or a
         # gamertag collapses into one account instead of duplicating the library.
-        linked_id = await db.upsert_linked_account(conn, account["user_id"], "xbox", xuid)
-        earned_cache = await db.get_earned_counts(conn, linked_id)
+        linked_id = await upsert_linked_account(conn, account["user_id"], "xbox", xuid)
+        earned_cache = await get_earned_counts(conn, linked_id)
 
         async with httpx.AsyncClient(timeout=30) as client:
             # Fetch all titles the player has played with achievement decoration
@@ -182,11 +185,11 @@ class XboxPlatform(Platform):
                     except ValueError:
                         pass
 
-                pg_id = await db.upsert_platform_game(
+                pg_id = await upsert_platform_game(
                     conn, "xbox", title_id, name, icon_url, total,
                     store_id=store_id, xbox_pfn=pfn, is_360=is_360,
                 )
-                await db.upsert_user_game(
+                await upsert_user_game(
                     conn, linked_id, pg_id, playtime_minutes, earned, total, last_played_at
                 )
 
@@ -280,11 +283,11 @@ class XboxPlatform(Platform):
 
                 if total == 0 and achievements:
                     total = len(achievements)
-                    await db.upsert_platform_game(
+                    await upsert_platform_game(
                         conn, "xbox", title_id, name, icon_url, total,
                         store_id=store_id, xbox_pfn=pfn, is_360=is_360,
                     )
-                    await db.upsert_user_game(conn, linked_id, pg_id, 0, earned, total, last_played_at)
+                    await upsert_user_game(conn, linked_id, pg_id, 0, earned, total, last_played_at)
 
                 for ach in achievements:
                     self._inc("achievements_synced")
@@ -337,9 +340,9 @@ class XboxPlatform(Platform):
                             time_str = (ach.get("progression") or {}).get("timeUnlocked")
                             unlocked_at = _parse_unlock_time(time_str)
 
-                    db_ach_id = await db.upsert_achievement(
+                    db_ach_id = await upsert_achievement(
                         conn, pg_id, ach_id, ach_name, description, icon, points, rarity_pct
                     )
-                    await db.upsert_user_achievement(
+                    await upsert_user_achievement(
                         conn, linked_id, db_ach_id, unlocked, unlocked_at
                     )

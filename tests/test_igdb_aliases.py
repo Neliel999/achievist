@@ -1,13 +1,15 @@
 """
 Tests for the IGDB alternative-names cache that feeds grouping suggestions:
 app/igdb.fetch_aliases (HTTP, stubbed with httpx.MockTransport) and
-app/db.set_igdb_aliases.
+app/set_igdb_aliases.
 """
 
 import httpx
 import pytest
 
-from app import config, db, igdb
+from app import config, igdb
+from app.db import _fetch, _fetchrow
+from app.db.games import set_igdb_aliases, upsert_igdb_game
 from tests.conftest import requires_db
 
 _real_async_client = httpx.AsyncClient
@@ -67,13 +69,13 @@ async def test_fetch_aliases_is_empty_without_credentials(monkeypatch):
 
 @requires_db
 async def test_set_igdb_aliases_replaces_the_cached_names_and_stamps_the_game(db_conn):
-    await db.upsert_igdb_game(db_conn, 42, "Hades", None)
+    await upsert_igdb_game(db_conn, 42, "Hades", None)
 
-    await db.set_igdb_aliases(db_conn, 42, ["Hades II", "B"])
-    await db.set_igdb_aliases(db_conn, 42, ["B", "C"])
+    await set_igdb_aliases(db_conn, 42, ["Hades II", "B"])
+    await set_igdb_aliases(db_conn, 42, ["B", "C"])
     await db_conn.commit()
 
-    names = await db._fetch(db_conn, "SELECT name FROM igdb_game_aliases WHERE igdb_id = %s ORDER BY name", 42)
+    names = await _fetch(db_conn, "SELECT name FROM igdb_game_aliases WHERE igdb_id = %s ORDER BY name", 42)
     assert [r["name"] for r in names] == ["B", "C"]
-    row = await db._fetchrow(db_conn, "SELECT aliases_fetched_at AS f FROM igdb_games WHERE id = %s", 42)
+    row = await _fetchrow(db_conn, "SELECT aliases_fetched_at AS f FROM igdb_games WHERE id = %s", 42)
     assert row["f"] is not None

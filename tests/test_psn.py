@@ -10,7 +10,11 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from app import db
+from app.db import _fetch, _fetchrow
+from app.db.accounts import upsert_linked_account
+from app.db.achievements import upsert_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.platforms import psn
 from app.platforms.psn import PSNPlatform
 from tests.conftest import requires_db
@@ -113,14 +117,14 @@ def psn_api(monkeypatch):
 
 
 async def _sync(conn) -> int:
-    user = await db.create_user(conn, "parent", "x")
+    user = await create_user(conn, "parent", "x")
     await PSNPlatform().sync({"external_id": "someone", "user_id": user["id"]}, conn)
     await conn.commit()
-    return await db.upsert_linked_account(conn, user["id"], "psn", "someone")
+    return await upsert_linked_account(conn, user["id"], "psn", "someone")
 
 
 async def _user_game(conn, linked_id: int) -> dict:
-    return await db._fetchrow(
+    return await _fetchrow(
         conn,
         "SELECT ug.playtime_minutes, ug.last_played_at, ug.earned_achievements FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "
@@ -130,7 +134,7 @@ async def _user_game(conn, linked_id: int) -> dict:
 
 
 async def _trophies(conn) -> list[dict]:
-    return await db._fetch(
+    return await _fetch(
         conn,
         "SELECT a.name, a.description, a.icon_url FROM achievements a "
         "JOIN platform_games pg ON pg.id = a.platform_game_id "
@@ -158,7 +162,7 @@ async def test_sync_stores_trophy_details_and_play_time(psn_api, db_conn):
         ("First Steps", "Finish the tutorial", "https://icon/0.png"),
         ("Seasoned", "Beat the game on Hard", "https://icon/1.png"),
     ]
-    unlocks = await db._fetch(
+    unlocks = await _fetch(
         db_conn,
         "SELECT ua.unlocked, ua.unlocked_at FROM user_achievements ua "
         "JOIN achievements a ON a.id = ua.achievement_id "
@@ -173,7 +177,7 @@ async def test_sync_stores_trophy_details_and_play_time(psn_api, db_conn):
     # Both regional releases count; the collection and the unrecognised title don't.
     assert game["playtime_minutes"] == (12 * 60 + 30) + 65
     assert game["last_played_at"] == datetime(2026, 10, 25, 21, 15, 30, 120000, tzinfo=timezone.utc)
-    console = await db._fetchrow(
+    console = await _fetchrow(
         db_conn,
         "SELECT pg.psn_console FROM platform_games pg WHERE pg.platform_app_id = %s",
         GAME,
@@ -185,12 +189,12 @@ async def test_sync_stores_trophy_details_and_play_time(psn_api, db_conn):
 async def test_sync_repairs_trophies_stored_without_details(psn_api, db_conn):
     """Placeholder-named trophies get fixed even when nothing new was earned since."""
     psn_api(_handler())
-    user = await db.create_user(db_conn, "parent", "x")
-    linked_id = await db.upsert_linked_account(db_conn, user["id"], "psn", "someone")
-    pg_id = await db.upsert_platform_game(db_conn, "psn", GAME, "Cool Game", None, 2)
-    await db.upsert_user_game(db_conn, linked_id, pg_id, 0, 1, 2)
+    user = await create_user(db_conn, "parent", "x")
+    linked_id = await upsert_linked_account(db_conn, user["id"], "psn", "someone")
+    pg_id = await upsert_platform_game(db_conn, "psn", GAME, "Cool Game", None, 2)
+    await upsert_user_game(db_conn, linked_id, pg_id, 0, 1, 2)
     for trophy_id in ("0", "1"):
-        await db.upsert_achievement(db_conn, pg_id, trophy_id, f"Trophy {trophy_id}", None, None, 15, None)
+        await upsert_achievement(db_conn, pg_id, trophy_id, f"Trophy {trophy_id}", None, None, 15, None)
 
     await PSNPlatform().sync({"external_id": "someone", "user_id": user["id"]}, db_conn)
 

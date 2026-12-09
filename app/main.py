@@ -15,6 +15,9 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
 from app import config, db, jobs
+from app.db.accounts import account_exists, upsert_account
+from app.db.repair import cleanup_legacy_xbox_achievement_data
+from app.db.users import get_first_admin_id
 from app.jobs import (
     _enrich_hltb,
     _enrich_igdb,
@@ -67,21 +70,21 @@ async def lifespan(app: FastAPI):
     env_seeds = config.env_seed_accounts()
     if env_seeds:
         async with pool.connection() as conn:
-            admin_id = await db.get_first_admin_id(conn)
+            admin_id = await get_first_admin_id(conn)
         if admin_id:
             for seed in env_seeds:
                 async with pool.connection() as conn:
-                    if not await db.account_exists(conn, admin_id, seed["platform"]):
-                        await db.upsert_account(
+                    if not await account_exists(conn, admin_id, seed["platform"]):
+                        await upsert_account(
                             conn, admin_id, seed["platform"], seed["external_id"],
                             seed["credentials"], seed.get("display_name"),
                         )
                         log.info("Seeded %s account from environment", seed["platform"])
 
     # One-time (but idempotent) repair for legacy Xbox 360 achievement data
-    # corruption — see db.cleanup_legacy_xbox_achievement_data for details.
+    # corruption — see cleanup_legacy_xbox_achievement_data for details.
     async with pool.connection() as conn:
-        cleanup_counts = await db.cleanup_legacy_xbox_achievement_data(conn)
+        cleanup_counts = await cleanup_legacy_xbox_achievement_data(conn)
         await conn.commit()
     if any(cleanup_counts.values()):
         log.info("Xbox 360 achievement data cleanup: %s", cleanup_counts)

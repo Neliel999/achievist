@@ -5,7 +5,14 @@ from datetime import datetime
 
 import httpx
 
-from app import config, db
+from app import config
+from app.db.accounts import upsert_linked_account
+from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+from app.db.games import (
+    get_psn_games_missing_trophy_details,
+    upsert_platform_game,
+    upsert_user_game,
+)
 from app.platforms.base import Platform
 from app.psn_auth import get_access_token, auth_headers
 
@@ -201,11 +208,11 @@ class PSNPlatform(Platform):
         access_token = await get_access_token()
         headers = auth_headers(access_token)
 
-        linked_id = await db.upsert_linked_account(conn, account["user_id"], "psn", online_id)
-        earned_cache = await db.get_earned_counts(conn, linked_id)
+        linked_id = await upsert_linked_account(conn, account["user_id"], "psn", online_id)
+        earned_cache = await get_earned_counts(conn, linked_id)
         # Games stored before trophy details were fetched are re-fetched even
         # when nothing new was earned, or they'd keep their placeholder names.
-        missing_details = await db.get_psn_games_missing_trophy_details(conn)
+        missing_details = await get_psn_games_missing_trophy_details(conn)
 
         async with httpx.AsyncClient(timeout=30) as client:
             account_id = await _resolve_account_id(client, headers, online_id)
@@ -253,11 +260,11 @@ class PSNPlatform(Platform):
 
                 self._inc("games_seen")
                 minutes, last_played_at = playtime.get(np_comm_id, (0, None))
-                pg_id = await db.upsert_platform_game(
+                pg_id = await upsert_platform_game(
                     conn, "psn", np_comm_id, name, icon, total,
                     psn_console=_normalize_console(platform_str),
                 )
-                await db.upsert_user_game(conn, linked_id, pg_id, minutes, earned_total, total, last_played_at)
+                await upsert_user_game(conn, linked_id, pg_id, minutes, earned_total, total, last_played_at)
 
                 cached = earned_cache.get(np_comm_id)
                 if (cached and cached["earned"] == earned_total and cached["stored"] >= total > 0
@@ -299,7 +306,7 @@ class PSNPlatform(Platform):
                     detail = details.get(trophy_id) or {}
                     trophy_type = t.get("trophyType") or "bronze"
                     rarity = t.get("trophyEarnedRate")
-                    db_ach_id = await db.upsert_achievement(
+                    db_ach_id = await upsert_achievement(
                         conn,
                         pg_id,
                         str(trophy_id),
@@ -311,4 +318,4 @@ class PSNPlatform(Platform):
                     )
                     unlocked = bool(t.get("earned"))
                     unlocked_at = _parse_datetime(t.get("earnedDateTime")) if unlocked else None
-                    await db.upsert_user_achievement(conn, linked_id, db_ach_id, unlocked, unlocked_at)
+                    await upsert_user_achievement(conn, linked_id, db_ach_id, unlocked, unlocked_at)

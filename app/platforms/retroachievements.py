@@ -3,7 +3,10 @@ from datetime import datetime, timezone
 
 import httpx
 
-from app import config, db
+from app import config
+from app.db.accounts import upsert_linked_account
+from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
 from app.platforms.base import Platform
 
 _BASE = "https://retroachievements.org/API"
@@ -28,8 +31,8 @@ class RetroAchievementsPlatform(Platform):
         delay = config.REQUEST_DELAY_SECONDS
         auth = {"z": ra_user, "y": key}
 
-        linked_id = await db.upsert_linked_account(conn, account["user_id"], "retroachievements", username)
-        earned_cache = await db.get_earned_counts(conn, linked_id)
+        linked_id = await upsert_linked_account(conn, account["user_id"], "retroachievements", username)
+        earned_cache = await get_earned_counts(conn, linked_id)
 
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.get(
@@ -49,10 +52,10 @@ class RetroAchievementsPlatform(Platform):
                 earned = int(game.get("NumAwardedToUser", 0))
                 total = int(game.get("MaxPossible", 0))
 
-                pg_id = await db.upsert_platform_game(
+                pg_id = await upsert_platform_game(
                     conn, "retroachievements", ra_id, name, icon_url, total
                 )
-                await db.upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
+                await upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
 
                 # Skip detail fetch if earned count hasn't changed
                 cached = earned_cache.get(ra_id)
@@ -81,7 +84,7 @@ class RetroAchievementsPlatform(Platform):
                         except ValueError:
                             pass
 
-                    db_ach_id = await db.upsert_achievement(
+                    db_ach_id = await upsert_achievement(
                         conn,
                         pg_id,
                         ach_id_str,
@@ -91,7 +94,7 @@ class RetroAchievementsPlatform(Platform):
                         int(ach.get("Points", 0)),
                         float(ach.get("TrueRatio", 0)) or None,
                     )
-                    await db.upsert_user_achievement(
+                    await upsert_user_achievement(
                         conn,
                         linked_id,
                         db_ach_id,

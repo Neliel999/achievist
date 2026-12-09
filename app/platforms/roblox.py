@@ -4,7 +4,10 @@ from datetime import datetime
 
 import httpx
 
-from app import config, db
+from app import config
+from app.db.accounts import upsert_linked_account
+from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
 from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
@@ -43,8 +46,8 @@ class RobloxPlatform(Platform):
                 raise RuntimeError(f"Roblox username not found: {username}")
             user_id = matches[0]["id"]
 
-            linked_id = await db.upsert_linked_account(conn, account["user_id"], "roblox", username)
-            earned_cache = await db.get_earned_counts(conn, linked_id)
+            linked_id = await upsert_linked_account(conn, account["user_id"], "roblox", username)
+            earned_cache = await get_earned_counts(conn, linked_id)
 
             earned_badges = await self._fetch_all(
                 client, f"{_BADGES}/users/{user_id}/badges", {"limit": 100, "sortOrder": "Desc"}, delay,
@@ -80,8 +83,8 @@ class RobloxPlatform(Platform):
                 total = len(badge_pool)
 
                 place_id = str(game["place_id"]) if game.get("place_id") else None
-                pg_id = await db.upsert_platform_game(conn, "roblox", uni_key, game["name"], None, total, place_id)
-                await db.upsert_user_game(conn, linked_id, pg_id, 0, earned_count, total, None)
+                pg_id = await upsert_platform_game(conn, "roblox", uni_key, game["name"], None, total, place_id)
+                await upsert_user_game(conn, linked_id, pg_id, 0, earned_count, total, None)
 
                 cached = earned_cache.get(uni_key)
                 if cached and cached["earned"] == earned_count and cached["stored"] >= total > 0:
@@ -100,11 +103,11 @@ class RobloxPlatform(Platform):
                             unlocked_at = datetime.fromisoformat(ts.replace("Z", "+00:00"))
                         except ValueError:
                             pass
-                    db_ach_id = await db.upsert_achievement(
+                    db_ach_id = await upsert_achievement(
                         conn, pg_id, str(bid), b.get("name") or f"Badge {bid}",
                         b.get("description"), icon_by_id.get(bid), None, None,
                     )
-                    await db.upsert_user_achievement(conn, linked_id, db_ach_id, is_unlocked, unlocked_at)
+                    await upsert_user_achievement(conn, linked_id, db_ach_id, is_unlocked, unlocked_at)
 
     @staticmethod
     async def _fetch_all(client: httpx.AsyncClient, url: str, params: dict, delay: float) -> list[dict]:

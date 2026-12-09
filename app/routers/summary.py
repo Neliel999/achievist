@@ -2,7 +2,8 @@
 
 from fastapi import APIRouter, Depends
 
-from app import db
+from app.db import get_pool
+from app.db.summary import get_summary_by_platform, get_summary_last_syncs, get_summary_totals
 from app.deps import require_user
 
 router = APIRouter()
@@ -10,11 +11,11 @@ router = APIRouter()
 
 @router.get("/api/summary")
 async def summary(user: dict = Depends(require_user)):
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        row = await db.get_summary_totals(conn, user["id"])
-        by_platform = await db.get_summary_by_platform(conn, user["id"])
-        last_synced = await db.get_summary_last_syncs(conn, user["id"])
+        row = await get_summary_totals(conn, user["id"])
+        by_platform = await get_summary_by_platform(conn, user["id"])
+        last_synced = await get_summary_last_syncs(conn, user["id"])
     last_synced_map = {r["platform"]: r["last_sync"] for r in last_synced}
     platform_list = [
         {**dict(r), "last_sync": last_synced_map.get(r["platform"])}

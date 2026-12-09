@@ -13,7 +13,8 @@ import httpx
 import pytest
 from fastapi.routing import APIRoute
 
-from app import auth, db
+from app import auth
+from app.db.users import create_user
 from app.deps import require_admin, require_user
 from app.main import app
 from tests.conftest import requires_db
@@ -86,7 +87,7 @@ async def test_cover_refresh_rejects_anonymous_and_non_admin(db_conn, client):
     resp = await client.post("/api/sgdb-refresh?force=true")
     assert resp.status_code == 401
 
-    await db.create_user(db_conn, "kid", auth.hash_password("kidpassword1"), is_admin=False)
+    await create_user(db_conn, "kid", auth.hash_password("kidpassword1"), is_admin=False)
     await db_conn.commit()
     await client.post("/api/auth/login", json={"username": "kid", "password": "kidpassword1"})
 
@@ -98,7 +99,7 @@ async def test_cover_refresh_rejects_anonymous_and_non_admin(db_conn, client):
 async def test_export_stays_open_to_every_signed_in_user(db_conn, client):
     """It moved out of the admin-only Maintenance page and into the profile
     modal; it must not have picked up an admin gate on the way."""
-    await db.create_user(db_conn, "kid", auth.hash_password("kidpassword1"), is_admin=False)
+    await create_user(db_conn, "kid", auth.hash_password("kidpassword1"), is_admin=False)
     await db_conn.commit()
     await client.post("/api/auth/login", json={"username": "kid", "password": "kidpassword1"})
 

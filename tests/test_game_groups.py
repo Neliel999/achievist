@@ -6,7 +6,11 @@ Tests for canonical-game grouping: POST /api/games/group and
 import httpx
 import pytest
 
-from app import auth, db
+from app import auth
+from app.db import _fetchrow
+from app.db.accounts import upsert_account
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -22,13 +26,13 @@ async def client():
 
 async def _setup(db_conn, client) -> dict:
     """A logged-in user owning one Steam and one GOG copy of "Hades"."""
-    user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
-    steam_acc = await db.upsert_account(db_conn, user["id"], "steam", "111", {})
-    gog_acc = await db.upsert_account(db_conn, user["id"], "gog", "222", {})
-    steam = await db.upsert_platform_game(db_conn, "steam", "100", "Hades", None, 10)
-    gog = await db.upsert_platform_game(db_conn, "gog", "200", "Hades Deluxe Edition", None, 10)
-    await db.upsert_user_game(db_conn, steam_acc, steam, 10, 5, 10)  # 50 %
-    await db.upsert_user_game(db_conn, gog_acc, gog, 5, 8, 10)  # 80 %
+    user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+    steam_acc = await upsert_account(db_conn, user["id"], "steam", "111", {})
+    gog_acc = await upsert_account(db_conn, user["id"], "gog", "222", {})
+    steam = await upsert_platform_game(db_conn, "steam", "100", "Hades", None, 10)
+    gog = await upsert_platform_game(db_conn, "gog", "200", "Hades Deluxe Edition", None, 10)
+    await upsert_user_game(db_conn, steam_acc, steam, 10, 5, 10)  # 50 %
+    await upsert_user_game(db_conn, gog_acc, gog, 5, 8, 10)  # 80 %
     await db_conn.commit()
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})
     return {"steam": steam, "gog": gog, "steam_acc": steam_acc, "gog_acc": gog_acc, "user": user}
@@ -39,7 +43,7 @@ async def _group(client, *ids) -> httpx.Response:
 
 
 async def _canonical_id(db_conn, platform_game_id: int):
-    row = await db._fetchrow(
+    row = await _fetchrow(
         db_conn, "SELECT canonical_game_id AS c FROM platform_games WHERE id = %s", platform_game_id
     )
     return row["c"]
@@ -54,7 +58,7 @@ async def test_group_links_both_entries_to_one_canonical_game(db_conn, client):
     assert await _canonical_id(db_conn, g["steam"]) == target
     assert await _canonical_id(db_conn, g["gog"]) == target
     # the canonical game is named after the best-progressed entry
-    row = await db._fetchrow(db_conn, "SELECT name FROM games WHERE id = %s", target)
+    row = await _fetchrow(db_conn, "SELECT name FROM games WHERE id = %s", target)
     assert row["name"] == "Hades Deluxe Edition"
 
 
@@ -67,7 +71,7 @@ async def test_group_ignores_duplicate_ids_and_needs_two_games(db_conn, client):
 
 async def test_group_rejects_a_game_outside_the_callers_library(db_conn, client):
     g = await _setup(db_conn, client)
-    foreign = await db.upsert_platform_game(db_conn, "psn", "300", "Someone Elses Game", None, 5)
+    foreign = await upsert_platform_game(db_conn, "psn", "300", "Someone Elses Game", None, 5)
     await db_conn.commit()
 
     r = await _group(client, g["steam"], foreign)
@@ -77,8 +81,8 @@ async def test_group_rejects_a_game_outside_the_callers_library(db_conn, client)
 
 async def test_group_merges_into_an_existing_group(db_conn, client):
     g = await _setup(db_conn, client)
-    other = await db.upsert_platform_game(db_conn, "psn", "300", "Hades", None, 10)
-    await db.upsert_user_game(db_conn, g["steam_acc"], other, 0, 0, 10)
+    other = await upsert_platform_game(db_conn, "psn", "300", "Hades", None, 10)
+    await upsert_user_game(db_conn, g["steam_acc"], other, 0, 0, 10)
     await db_conn.commit()
 
     first = (await _group(client, g["steam"], g["gog"])).json()["canonical_game_id"]
@@ -88,15 +92,15 @@ async def test_group_merges_into_an_existing_group(db_conn, client):
     assert r.json()["canonical_game_id"] == first
     assert await _canonical_id(db_conn, other) == first
     # exactly one canonical game exists afterwards
-    assert (await db._fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 1
+    assert (await _fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 1
 
 
 async def test_merging_two_groups_keeps_one_and_deletes_the_emptied_one(db_conn, client):
     g = await _setup(db_conn, client)
-    a = await db.upsert_platform_game(db_conn, "psn", "300", "Hades", None, 10)
-    b = await db.upsert_platform_game(db_conn, "xbox", "400", "Hades", None, 10)
-    await db.upsert_user_game(db_conn, g["steam_acc"], a, 0, 0, 10)
-    await db.upsert_user_game(db_conn, g["steam_acc"], b, 0, 0, 10)
+    a = await upsert_platform_game(db_conn, "psn", "300", "Hades", None, 10)
+    b = await upsert_platform_game(db_conn, "xbox", "400", "Hades", None, 10)
+    await upsert_user_game(db_conn, g["steam_acc"], a, 0, 0, 10)
+    await upsert_user_game(db_conn, g["steam_acc"], b, 0, 0, 10)
     await db_conn.commit()
     await _group(client, g["steam"], g["gog"])
     await _group(client, a, b)
@@ -107,7 +111,7 @@ async def test_merging_two_groups_keeps_one_and_deletes_the_emptied_one(db_conn,
     kept = r.json()["canonical_game_id"]
     for pg in (g["steam"], g["gog"], a, b):
         assert await _canonical_id(db_conn, pg) == kept
-    assert (await db._fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 1
+    assert (await _fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 1
 
 
 async def test_ungroup_detaches_and_dissolves_a_one_member_group(db_conn, client):
@@ -120,12 +124,12 @@ async def test_ungroup_detaches_and_dissolves_a_one_member_group(db_conn, client
     assert await _canonical_id(db_conn, g["gog"]) is None
     # one entry on its own is no longer a group
     assert await _canonical_id(db_conn, g["steam"]) is None
-    assert (await db._fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 0
+    assert (await _fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 0
 
 
 async def test_ungroup_rejects_a_game_outside_the_callers_library(db_conn, client):
     g = await _setup(db_conn, client)
-    foreign = await db.upsert_platform_game(db_conn, "psn", "300", "Someone Elses Game", None, 5)
+    foreign = await upsert_platform_game(db_conn, "psn", "300", "Someone Elses Game", None, 5)
     await db_conn.commit()
 
     r = await client.post("/api/games/ungroup", params={"ids": foreign})

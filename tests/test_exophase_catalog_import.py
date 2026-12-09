@@ -9,7 +9,12 @@ by hand (unlike the older /api/exophase-import-icons).
 """
 import httpx
 
-from app import auth, db
+from app import auth
+from app.db import _fetch, _fetchrow
+from app.db.accounts import upsert_linked_account
+from app.db.achievements import upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from app.platforms import exophase
 from tests.conftest import requires_db
@@ -18,10 +23,10 @@ pytestmark = requires_db
 
 
 async def _setup_game(db_conn, title_id="900", name="Some 360 Game"):
-    admin = await db.create_user(db_conn, "admin_" + title_id, auth.hash_password("password1234"), is_admin=True)
-    linked_id = await db.upsert_linked_account(db_conn, admin["id"], "xbox", "xuid" + title_id)
-    pg_id = await db.upsert_platform_game(db_conn, "xbox", title_id, name, None, 50)
-    await db.upsert_user_game(db_conn, linked_id, pg_id, 0, 1, 50)
+    admin = await create_user(db_conn, "admin_" + title_id, auth.hash_password("password1234"), is_admin=True)
+    linked_id = await upsert_linked_account(db_conn, admin["id"], "xbox", "xuid" + title_id)
+    pg_id = await upsert_platform_game(db_conn, "xbox", title_id, name, None, 50)
+    await upsert_user_game(db_conn, linked_id, pg_id, 0, 1, 50)
     return admin, linked_id, pg_id
 
 
@@ -32,8 +37,8 @@ async def _client():
 
 async def test_imports_full_catalog_and_skips_already_synced(monkeypatch, db_conn):
     admin, linked_id, pg_id = await _setup_game(db_conn, title_id="901", name="Guitar Hero Hits")
-    ach_id = await db.upsert_achievement(db_conn, pg_id, "1", "Golden Fingers", None, None, 10, None)
-    await db.upsert_user_achievement(db_conn, linked_id, ach_id, True, None)
+    ach_id = await upsert_achievement(db_conn, pg_id, "1", "Golden Fingers", None, None, 10, None)
+    await upsert_user_achievement(db_conn, linked_id, ach_id, True, None)
     await db_conn.commit()
 
     async def fake_awards(exo_slug, page_type="achievements"):
@@ -56,7 +61,7 @@ async def test_imports_full_catalog_and_skips_already_synced(monkeypatch, db_con
     assert body["exo_slug"] == "guitar-hero-hits-xbox-360"
     assert body["achievements_created"] == 1  # "Golden Fingers" already existed, skipped
 
-    rows = await db._fetch(
+    rows = await _fetch(
         db_conn,
         "SELECT a.platform_ach_id, a.icon_url, ua.unlocked, ua.linked_account_id "
         "FROM achievements a JOIN user_achievements ua ON ua.achievement_id = a.id "
@@ -114,10 +119,10 @@ async def test_reports_an_error_when_no_slug_matches(monkeypatch, db_conn):
 async def test_no_owner_reports_an_error_instead_of_attaching_to_an_arbitrary_account(monkeypatch, db_conn):
     """Regression guard for the exact bug fixed in #291: never fall back to
     an arbitrary xbox account when nobody actually owns the game."""
-    admin = await db.create_user(db_conn, "admin_904", auth.hash_password("password1234"), is_admin=True)
+    admin = await create_user(db_conn, "admin_904", auth.hash_password("password1234"), is_admin=True)
     # A different xbox account exists but never played this game.
-    await db.upsert_linked_account(db_conn, admin["id"], "xbox", "unrelated_904")
-    pg_id = await db.upsert_platform_game(db_conn, "xbox", "904", "Orphan Game", None, 10)
+    await upsert_linked_account(db_conn, admin["id"], "xbox", "unrelated_904")
+    pg_id = await upsert_platform_game(db_conn, "xbox", "904", "Orphan Game", None, 10)
     await db_conn.commit()
 
     async def fake_awards(exo_slug, page_type="achievements"):
@@ -132,7 +137,7 @@ async def test_no_owner_reports_an_error_instead_of_attaching_to_an_arbitrary_ac
     assert resp.status_code == 200
     assert "error" in resp.json()
 
-    count = await db._fetchrow(
+    count = await _fetchrow(
         db_conn, "SELECT count(*) AS n FROM achievements WHERE platform_game_id = %s", pg_id,
     )
     assert count["n"] == 0

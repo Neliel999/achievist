@@ -6,7 +6,20 @@ scraper) and the guide-link caching plumbing in app/db.py.
 import httpx
 import pytest
 
-from app import config, db
+from app import config
+from app.db import _fetch, _fetchrow
+from app.db.achievements import (
+    clear_guide_links,
+    guide_links_need_refresh,
+    has_unmatched_achievements,
+    list_achievement_names,
+    list_unmatched_achievement_names,
+    mark_guide_links_fetched,
+    set_achievement_guide_urls,
+    set_platform_game_guide_url,
+    upsert_achievement,
+)
+from app.db.games import upsert_platform_game
 from app.platforms import trueachievements as ta
 from tests.conftest import requires_db
 
@@ -133,32 +146,32 @@ async def test_search_achievement_url_returns_none_if_no_result_is_a_permalink(m
 
 
 async def test_guide_links_need_refresh_true_until_marked_fetched(db_conn):
-    game = await db.upsert_platform_game(db_conn, "steam", "440", "Team Fortress 2", None, 1)
+    game = await upsert_platform_game(db_conn, "steam", "440", "Team Fortress 2", None, 1)
     await db_conn.commit()
 
-    assert await db.guide_links_need_refresh(db_conn, game) is True
-    await db.mark_guide_links_fetched(db_conn, game)
-    assert await db.guide_links_need_refresh(db_conn, game) is False
+    assert await guide_links_need_refresh(db_conn, game) is True
+    await mark_guide_links_fetched(db_conn, game)
+    assert await guide_links_need_refresh(db_conn, game) is False
 
 
 async def test_guide_links_need_refresh_false_for_unsupported_platform(db_conn):
-    game = await db.upsert_platform_game(db_conn, "psn", "999", "Some Game", None, 1)
+    game = await upsert_platform_game(db_conn, "psn", "999", "Some Game", None, 1)
     await db_conn.commit()
 
-    assert await db.guide_links_need_refresh(db_conn, game) is False
+    assert await guide_links_need_refresh(db_conn, game) is False
 
 
 async def test_set_achievement_guide_urls_updates_the_right_rows(db_conn):
-    game = await db.upsert_platform_game(db_conn, "steam", "440", "Team Fortress 2", None, 1)
-    a1 = await db.upsert_achievement(db_conn, game, "a1", "First Blood", "", None, 10, None)
-    a2 = await db.upsert_achievement(db_conn, game, "a2", "Domination", "", None, 10, None)
+    game = await upsert_platform_game(db_conn, "steam", "440", "Team Fortress 2", None, 1)
+    a1 = await upsert_achievement(db_conn, game, "a1", "First Blood", "", None, 10, None)
+    a2 = await upsert_achievement(db_conn, game, "a2", "Domination", "", None, 10, None)
     await db_conn.commit()
 
-    await db.set_achievement_guide_urls(db_conn, {a1: "https://truesteamachievements.com/a1/first-blood"})
+    await set_achievement_guide_urls(db_conn, {a1: "https://truesteamachievements.com/a1/first-blood"})
     await db_conn.commit()
 
-    names = await db.list_achievement_names(db_conn, game)
-    rows = await db._fetch(db_conn, "SELECT id, guide_url FROM achievements WHERE platform_game_id = %s", game)
+    names = await list_achievement_names(db_conn, game)
+    rows = await _fetch(db_conn, "SELECT id, guide_url FROM achievements WHERE platform_game_id = %s", game)
     by_id = {r["id"]: r["guide_url"] for r in rows}
     assert by_id[a1] == "https://truesteamachievements.com/a1/first-blood"
     assert by_id[a2] is None
@@ -166,50 +179,50 @@ async def test_set_achievement_guide_urls_updates_the_right_rows(db_conn):
 
 
 async def test_clear_guide_links_resets_the_30_day_cache(db_conn):
-    game = await db.upsert_platform_game(db_conn, "steam", "440", "Team Fortress 2", None, 1)
-    a1 = await db.upsert_achievement(db_conn, game, "a1", "First Blood", "", None, 10, None)
-    await db.set_achievement_guide_urls(db_conn, {a1: "https://truesteamachievements.com/a1/first-blood"})
-    await db.set_platform_game_guide_url(db_conn, game, "https://truesteamachievements.com/game/Wrong-Slug/achievements")
-    await db.mark_guide_links_fetched(db_conn, game)
+    game = await upsert_platform_game(db_conn, "steam", "440", "Team Fortress 2", None, 1)
+    a1 = await upsert_achievement(db_conn, game, "a1", "First Blood", "", None, 10, None)
+    await set_achievement_guide_urls(db_conn, {a1: "https://truesteamachievements.com/a1/first-blood"})
+    await set_platform_game_guide_url(db_conn, game, "https://truesteamachievements.com/game/Wrong-Slug/achievements")
+    await mark_guide_links_fetched(db_conn, game)
     await db_conn.commit()
 
-    assert await db.guide_links_need_refresh(db_conn, game) is False
+    assert await guide_links_need_refresh(db_conn, game) is False
 
-    await db.clear_guide_links(db_conn, game)
+    await clear_guide_links(db_conn, game)
     await db_conn.commit()
 
-    assert await db.guide_links_need_refresh(db_conn, game) is True
-    row = await db._fetchrow(db_conn, "SELECT guide_url FROM platform_games WHERE id = %s", game)
+    assert await guide_links_need_refresh(db_conn, game) is True
+    row = await _fetchrow(db_conn, "SELECT guide_url FROM platform_games WHERE id = %s", game)
     assert row["guide_url"] is None
-    ach_row = await db._fetchrow(db_conn, "SELECT guide_url FROM achievements WHERE id = %s", a1)
+    ach_row = await _fetchrow(db_conn, "SELECT guide_url FROM achievements WHERE id = %s", a1)
     assert ach_row["guide_url"] is None
 
 
 async def test_has_unmatched_achievements_and_list_unmatched(db_conn):
-    game = await db.upsert_platform_game(db_conn, "steam", "440", "Team Fortress 2", None, 2)
-    a1 = await db.upsert_achievement(db_conn, game, "a1", "First Blood", "", None, 10, None)
-    a2 = await db.upsert_achievement(db_conn, game, "a2", "Domination", "", None, 10, None)
+    game = await upsert_platform_game(db_conn, "steam", "440", "Team Fortress 2", None, 2)
+    a1 = await upsert_achievement(db_conn, game, "a1", "First Blood", "", None, 10, None)
+    a2 = await upsert_achievement(db_conn, game, "a2", "Domination", "", None, 10, None)
     await db_conn.commit()
 
-    assert await db.has_unmatched_achievements(db_conn, game) is True
-    unmatched = await db.list_unmatched_achievement_names(db_conn, game, limit=10)
+    assert await has_unmatched_achievements(db_conn, game) is True
+    unmatched = await list_unmatched_achievement_names(db_conn, game, limit=10)
     assert {u["id"] for u in unmatched} == {a1, a2}
 
-    await db.set_achievement_guide_urls(db_conn, {
+    await set_achievement_guide_urls(db_conn, {
         a1: "https://truesteamachievements.com/a1/first-blood",
         a2: "https://truesteamachievements.com/a2/domination",
     })
     await db_conn.commit()
 
-    assert await db.has_unmatched_achievements(db_conn, game) is False
-    assert await db.list_unmatched_achievement_names(db_conn, game, limit=10) == []
+    assert await has_unmatched_achievements(db_conn, game) is False
+    assert await list_unmatched_achievement_names(db_conn, game, limit=10) == []
 
 
 async def test_list_unmatched_achievement_names_respects_limit(db_conn):
-    game = await db.upsert_platform_game(db_conn, "steam", "440", "Team Fortress 2", None, 3)
+    game = await upsert_platform_game(db_conn, "steam", "440", "Team Fortress 2", None, 3)
     for i in range(3):
-        await db.upsert_achievement(db_conn, game, f"a{i}", f"Achievement {i}", "", None, 10, None)
+        await upsert_achievement(db_conn, game, f"a{i}", f"Achievement {i}", "", None, 10, None)
     await db_conn.commit()
 
-    unmatched = await db.list_unmatched_achievement_names(db_conn, game, limit=2)
+    unmatched = await list_unmatched_achievement_names(db_conn, game, limit=2)
     assert len(unmatched) == 2

@@ -3,7 +3,10 @@ import logging
 
 import httpx
 
-from app import config, db
+from app import config
+from app.db.accounts import upsert_linked_account
+from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
 from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
@@ -31,8 +34,8 @@ class GuildWars2Platform(Platform):
             raise RuntimeError("Guild Wars 2 not configured — set GW2_API_KEY")
 
         headers = {"Authorization": f"Bearer {api_key}"}
-        linked_id = await db.upsert_linked_account(conn, account["user_id"], "guildwars2", account["external_id"])
-        earned_cache = await db.get_earned_counts(conn, linked_id)
+        linked_id = await upsert_linked_account(conn, account["user_id"], "guildwars2", account["external_id"])
+        earned_cache = await get_earned_counts(conn, linked_id)
 
         async with httpx.AsyncClient(timeout=30) as client:
             # Fetch total achievement count
@@ -52,10 +55,10 @@ class GuildWars2Platform(Platform):
             earned = sum(1 for a in account_achievements if a.get("done"))
             progressed_ids = [a["id"] for a in account_achievements]
 
-            pg_id = await db.upsert_platform_game(
+            pg_id = await upsert_platform_game(
                 conn, "guildwars2", _GAME_ID, _GAME_NAME, _GAME_ICON, total,
             )
-            await db.upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
+            await upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
             self._inc("games_seen")
 
             cached = earned_cache.get(_GAME_ID)
@@ -90,7 +93,7 @@ class GuildWars2Platform(Platform):
                 icon = detail.get("icon") or None
                 done = bool(acc_ach.get("done"))
 
-                ach_id = await db.upsert_achievement(
+                ach_id = await upsert_achievement(
                     conn,
                     pg_id,
                     str(ach_id_gw2),
@@ -100,4 +103,4 @@ class GuildWars2Platform(Platform):
                     None,
                     None,
                 )
-                await db.upsert_user_achievement(conn, linked_id, ach_id, done, None)
+                await upsert_user_achievement(conn, linked_id, ach_id, done, None)

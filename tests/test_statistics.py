@@ -14,7 +14,11 @@ from datetime import date, datetime, timedelta
 import httpx
 import pytest
 
-from app import auth, db
+from app import auth
+from app.db.accounts import upsert_account
+from app.db.achievements import upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -29,7 +33,7 @@ async def client():
 
 
 async def _login(db_conn, client, username="parent") -> int:
-    user = await db.create_user(db_conn, username, auth.hash_password("parentpassword1"), is_admin=True)
+    user = await create_user(db_conn, username, auth.hash_password("parentpassword1"), is_admin=True)
     await db_conn.commit()
     await client.post("/api/auth/login", json={"username": username, "password": "parentpassword1"})
     return user["id"]
@@ -42,10 +46,10 @@ async def _seed_game(
     """A game with only its user_games counters set — enough for the counts,
     completion buckets and per-platform totals, which never look at rows in
     the achievements table."""
-    game = await db.upsert_platform_game(
+    game = await upsert_platform_game(
         db_conn, platform, app_id, name or f"Game {app_id}", None, total,
     )
-    await db.upsert_user_game(db_conn, account_id, game, 0, earned, total)
+    await upsert_user_game(db_conn, account_id, game, 0, earned, total)
     return game
 
 
@@ -56,8 +60,8 @@ async def _seed_unlock(
 ) -> None:
     """One achievement row plus its unlock state — needed by the rarity,
     progression, streak and on-this-day queries, which count real rows."""
-    ach = await db.upsert_achievement(db_conn, game, key, f"Ach {key}", "", None, points, rarity)
-    await db.upsert_user_achievement(db_conn, account_id, ach, unlocked, unlocked_at)
+    ach = await upsert_achievement(db_conn, game, key, f"Ach {key}", "", None, points, rarity)
+    await upsert_user_achievement(db_conn, account_id, ach, unlocked, unlocked_at)
 
 
 def _same_day_previous_year(years_back: int = 1) -> datetime:
@@ -75,7 +79,7 @@ def _same_day_previous_year(years_back: int = 1) -> datetime:
 class TestGeneralCounts:
     async def test_counts_and_percentages(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         await _seed_game(db_conn, acct, "a", earned=30, total=100)
         await _seed_game(db_conn, acct, "b", earned=50, total=100)
         await _seed_game(db_conn, acct, "c", earned=0, total=10)    # untouched
@@ -101,7 +105,7 @@ class TestGeneralCounts:
         """"Finished" is 80% up to but not including 100%, so a game sitting
         exactly on either edge must not be double-counted."""
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         await _seed_game(db_conn, acct, "at80", earned=80, total=100)
         await _seed_game(db_conn, acct, "at79", earned=79, total=100)
         await _seed_game(db_conn, acct, "at100", earned=100, total=100)
@@ -113,7 +117,7 @@ class TestGeneralCounts:
 
     async def test_games_without_achievements_are_left_out(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         await _seed_game(db_conn, acct, "real", earned=5, total=10)
         await _seed_game(db_conn, acct, "none", earned=0, total=0)
         await db_conn.commit()
@@ -125,7 +129,7 @@ class TestGeneralCounts:
 class TestRarityTiers:
     async def test_tier_boundaries_are_inclusive_upper_bounds(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=5, total=5)
         # each value sits exactly on a tier's upper edge, plus one past the last
         for i, rarity in enumerate([1.0, 5.0, 20.0, 50.0, 50.1]):
@@ -138,7 +142,7 @@ class TestRarityTiers:
 
     async def test_unrated_and_locked_achievements_are_excluded(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=1, total=3)
         await _seed_unlock(db_conn, acct, game, "rated", rarity=2.0)
         await _seed_unlock(db_conn, acct, game, "unrated", rarity=None)
@@ -152,7 +156,7 @@ class TestRarityTiers:
 class TestCompletionDistribution:
     async def test_every_bracket_is_reported_in_order_even_when_empty(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         await _seed_game(db_conn, acct, "a", earned=0, total=10)
         await db_conn.commit()
 
@@ -163,7 +167,7 @@ class TestCompletionDistribution:
 
     async def test_bucket_edges(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         # one game landing exactly on each bucket's upper edge
         for app_id, earned in [("z", 0), ("q", 25), ("h", 50), ("t", 75), ("n", 99), ("f", 100)]:
             await _seed_game(db_conn, acct, app_id, earned=earned, total=100)
@@ -176,7 +180,7 @@ class TestCompletionDistribution:
         """The bands are cut on the rounded percentage, so a game can never sit
         under a label that excludes its own number."""
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         # 25.4% and 25.6% straddle the 1-25 / 26-50 label boundary
         await _seed_game(db_conn, acct, "low", earned=127, total=500)
         await _seed_game(db_conn, acct, "high", earned=128, total=500)
@@ -190,7 +194,7 @@ class TestCompletionDistribution:
         """0% must mean nothing earned and 100% must mean actually finished, so
         neither may absorb a value that merely rounds to it."""
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         await _seed_game(db_conn, acct, "barely", earned=2, total=500)    # 0.4% -> rounds to 0
         await _seed_game(db_conn, acct, "almost", earned=498, total=500)  # 99.6% -> rounds to 100
         await db_conn.commit()
@@ -205,8 +209,8 @@ class TestCompletionDistribution:
 class TestPlatformTotals:
     async def test_earned_is_summed_per_platform(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        steam = await db.upsert_account(db_conn, user_id, "steam", "111", {})
-        xbox = await db.upsert_account(db_conn, user_id, "xbox", "222", {})
+        steam = await upsert_account(db_conn, user_id, "steam", "111", {})
+        xbox = await upsert_account(db_conn, user_id, "xbox", "222", {})
         await _seed_game(db_conn, steam, "s1", earned=10, total=20, platform="steam")
         await _seed_game(db_conn, steam, "s2", earned=5, total=20, platform="steam")
         await _seed_game(db_conn, xbox, "x1", earned=7, total=20, platform="xbox")
@@ -219,7 +223,7 @@ class TestPlatformTotals:
 class TestProgression:
     async def test_monthly_counts_carry_a_running_total(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=5, total=5)
         # 2 unlocks in Jan 2024, 3 in Mar 2024
         for i in range(2):
@@ -241,7 +245,7 @@ class TestProgression:
 
     async def test_years_are_listed_newest_first_without_duplicates(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=3, total=3)
         for i, when in enumerate([datetime(2023, 2, 1, 12), datetime(2023, 8, 1, 12), datetime(2025, 1, 1, 12)]):
             await _seed_unlock(db_conn, acct, game, f"y{i}", unlocked_at=when)
@@ -251,7 +255,7 @@ class TestProgression:
 
     async def test_untimestamped_unlocks_stay_out_of_the_timeline(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=2, total=2)
         await _seed_unlock(db_conn, acct, game, "dated", unlocked_at=datetime(2024, 1, 5, 12))
         await _seed_unlock(db_conn, acct, game, "undated", unlocked_at=None)
@@ -264,7 +268,7 @@ class TestProgression:
 class TestRecords:
     async def test_best_day_and_month(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=6, total=6)
         # 1 unlock in Jan, 3 on one Feb day, 2 spread over other Feb days
         await _seed_unlock(db_conn, acct, game, "a0", unlocked_at=datetime(2024, 1, 9, 12))
@@ -285,7 +289,7 @@ class TestRecords:
         """The streak query is gap-and-islands over distinct unlock days: two
         unlocks on one day are still one day, and a missing day ends the run."""
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=8, total=8)
         # 1-3 March (three days, one of them twice), gap, then 10-11 March
         days = [1, 2, 3, 10, 11]
@@ -301,7 +305,7 @@ class TestRecords:
 
     async def test_a_single_active_day_is_a_streak_of_one(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=1, total=1)
         await _seed_unlock(db_conn, acct, game, "only", unlocked_at=datetime(2024, 5, 5, 12))
         await db_conn.commit()
@@ -314,7 +318,7 @@ class TestRecords:
 class TestOnThisDay:
     async def test_reports_earlier_years_with_how_long_ago(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=2, total=2, name="Anniversary")
         last_year = _same_day_previous_year(1)
         two_back = _same_day_previous_year(2)
@@ -335,7 +339,7 @@ class TestOnThisDay:
 
     async def test_todays_own_unlocks_are_not_an_anniversary(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=1, total=1)
         await _seed_unlock(db_conn, acct, game, "today", unlocked_at=datetime.now())
         await db_conn.commit()
@@ -344,7 +348,7 @@ class TestOnThisDay:
 
     async def test_other_dates_are_ignored(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        acct = await upsert_account(db_conn, user_id, "steam", "111", {})
         game = await _seed_game(db_conn, acct, "a", earned=1, total=1)
         # same year offset, but a day away from today's month/day
         await _seed_unlock(db_conn, acct, game, "near", unlocked_at=_same_day_previous_year() + timedelta(days=1))
@@ -356,15 +360,15 @@ class TestOnThisDay:
 class TestScopingAndEmptyState:
     async def test_another_users_data_never_leaks_in(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        other = await db.create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
-        other_acct = await db.upsert_account(db_conn, other["id"], "xbox", "999", {})
+        other = await create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
+        other_acct = await upsert_account(db_conn, other["id"], "xbox", "999", {})
         other_game = await _seed_game(db_conn, other_acct, "theirs", earned=40, total=40, platform="xbox")
         await _seed_unlock(
             db_conn, other_acct, other_game, "theirs0", rarity=0.5, points=99,
             unlocked_at=datetime(2024, 6, 1, 12),
         )
 
-        mine = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        mine = await upsert_account(db_conn, user_id, "steam", "111", {})
         my_game = await _seed_game(db_conn, mine, "mine", earned=1, total=4)
         await _seed_unlock(
             db_conn, mine, my_game, "mine0", rarity=30.0, points=5,
@@ -410,8 +414,8 @@ class TestScopingAndEmptyState:
 class TestPlatformDrilldown:
     async def test_returns_only_that_platforms_games_best_first(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        steam = await db.upsert_account(db_conn, user_id, "steam", "111", {})
-        xbox = await db.upsert_account(db_conn, user_id, "xbox", "222", {})
+        steam = await upsert_account(db_conn, user_id, "steam", "111", {})
+        xbox = await upsert_account(db_conn, user_id, "xbox", "222", {})
         await _seed_game(db_conn, steam, "s1", earned=5, total=20, platform="steam", name="Fewer")
         await _seed_game(db_conn, steam, "s2", earned=15, total=20, platform="steam", name="More")
         await _seed_game(db_conn, xbox, "x1", earned=99, total=100, platform="xbox", name="Elsewhere")
@@ -422,7 +426,7 @@ class TestPlatformDrilldown:
 
     async def test_skips_games_with_no_achievements(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        steam = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        steam = await upsert_account(db_conn, user_id, "steam", "111", {})
         await _seed_game(db_conn, steam, "s1", earned=3, total=5, platform="steam", name="Tracked")
         await _seed_game(db_conn, steam, "s2", earned=0, total=0, platform="steam", name="Untracked")
         await db_conn.commit()
@@ -432,10 +436,10 @@ class TestPlatformDrilldown:
 
     async def test_scoped_to_the_logged_in_user(self, db_conn, client):
         user_id = await _login(db_conn, client)
-        other = await db.create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
-        other_acct = await db.upsert_account(db_conn, other["id"], "steam", "999", {})
+        other = await create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
+        other_acct = await upsert_account(db_conn, other["id"], "steam", "999", {})
         await _seed_game(db_conn, other_acct, "theirs", earned=50, total=50, platform="steam", name="Theirs")
-        mine = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+        mine = await upsert_account(db_conn, user_id, "steam", "111", {})
         await _seed_game(db_conn, mine, "mine", earned=1, total=5, platform="steam", name="Mine")
         await db_conn.commit()
 

@@ -6,8 +6,16 @@ importing the application module (which imports the routers in turn).
 
 import asyncio
 
-from app import db
-from app.db import _fetchrow
+from app.db import _fetchrow, get_pool
+from app.db.achievements import (
+    guide_links_need_refresh,
+    has_unmatched_achievements,
+    list_achievement_names,
+    list_unmatched_achievement_names,
+    mark_guide_links_fetched,
+    set_achievement_guide_urls,
+    set_platform_game_guide_url,
+)
 from app.platforms import trueachievements
 
 
@@ -22,7 +30,7 @@ async def _refresh_guide_links_via_search(conn, platform_game_id: int, game: dic
     views, since matches are cached permanently (achievement URLs don't
     change) and this only ever looks up achievements still missing one.
     """
-    achievements = await db.list_unmatched_achievement_names(
+    achievements = await list_unmatched_achievement_names(
         conn, platform_game_id, trueachievements.GUIDE_SEARCH_MAX_PER_REFRESH,
     )
     mapping = {}
@@ -31,7 +39,7 @@ async def _refresh_guide_links_via_search(conn, platform_game_id: int, game: dic
         if url:
             mapping[a["id"]] = url
     if mapping:
-        await db.set_achievement_guide_urls(conn, mapping)
+        await set_achievement_guide_urls(conn, mapping)
 
 
 async def _refresh_guide_links(platform_game_id: int) -> None:
@@ -44,7 +52,7 @@ async def _refresh_guide_links(platform_game_id: int) -> None:
     whatever guide_url is already cached (possibly none, on a game's very
     first load) instead of waiting on it.
     """
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
         game = await _fetchrow(conn, "SELECT platform, name FROM platform_games WHERE id = %s", platform_game_id)
         if not game:
@@ -64,18 +72,18 @@ async def _refresh_guide_links(platform_game_id: int) -> None:
             # A non-empty result means the guessed/overridden slug actually
             # resolved to a real achievements page — safe to cache as the
             # game-level fallback link too, unlike an unconfirmed guess.
-            await db.set_platform_game_guide_url(
+            await set_platform_game_guide_url(
                 conn, platform_game_id, trueachievements.game_url(game["platform"], game["name"]),
             )
-            achievements = await db.list_achievement_names(conn, platform_game_id)
+            achievements = await list_achievement_names(conn, platform_game_id)
             mapping = {
                 a["id"]: links[trueachievements.normalize_name(a["name"])]
                 for a in achievements
                 if trueachievements.normalize_name(a["name"]) in links
             }
             if mapping:
-                await db.set_achievement_guide_urls(conn, mapping)
-        await db.mark_guide_links_fetched(conn, platform_game_id)
+                await set_achievement_guide_urls(conn, mapping)
+        await mark_guide_links_fetched(conn, platform_game_id)
 
 
 async def _maybe_schedule_guide_refresh(conn, platform_game_id: int) -> None:
@@ -83,7 +91,7 @@ async def _maybe_schedule_guide_refresh(conn, platform_game_id: int) -> None:
         # No 30-day gate here — only ever looks up achievements still
         # missing a link (bounded per call), so repeat views just
         # naturally taper off to zero work once everything's matched.
-        if await db.has_unmatched_achievements(conn, platform_game_id):
+        if await has_unmatched_achievements(conn, platform_game_id):
             asyncio.create_task(_refresh_guide_links(platform_game_id))
-    elif await db.guide_links_need_refresh(conn, platform_game_id):
+    elif await guide_links_need_refresh(conn, platform_game_id):
         asyncio.create_task(_refresh_guide_links(platform_game_id))

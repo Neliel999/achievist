@@ -4,7 +4,8 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app import db
+from app.db import get_pool
+from app.db.accounts import delete_other_accounts_for_platform, upsert_account
 from app.deps import require_user
 
 log = logging.getLogger(__name__)
@@ -91,9 +92,9 @@ async def gog_setup_submit(payload: dict, user: dict = Depends(require_user)):
     creds = gog_auth.creds_from_token_response(tokens)
     user_data = await gog_auth.fetch_user_data(creds["access_token"])
     username = user_data.get("username") or None
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        await db.delete_other_accounts_for_platform(conn, user["id"], "gog", user_id)
-        account_id = await db.upsert_account(conn, user["id"], "gog", user_id, creds, display_name=username)
+        await delete_other_accounts_for_platform(conn, user["id"], "gog", user_id)
+        account_id = await upsert_account(conn, user["id"], "gog", user_id, creds, display_name=username)
         await conn.commit()
     return {"status": "connected", "id": account_id, "external_id": user_id, "username": username}

@@ -6,7 +6,10 @@ endpoint. The matching rules themselves are in test_grouping.py.
 import httpx
 import pytest
 
-from app import auth, db
+from app import auth
+from app.db.accounts import upsert_account
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -22,13 +25,13 @@ async def client():
 
 async def _seed_catherine(db_conn, client) -> dict:
     """A logged-in user owning two listings of Catherine: Full Body."""
-    user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
-    steam_acc = await db.upsert_account(db_conn, user["id"], "steam", "111", {})
-    gog_acc = await db.upsert_account(db_conn, user["id"], "gog", "222", {})
-    steam = await db.upsert_platform_game(db_conn, "steam", "100", "Catherine: Full Body", None, 10)
-    gog = await db.upsert_platform_game(db_conn, "gog", "200", "Catherine Full Body", None, 10)
-    await db.upsert_user_game(db_conn, steam_acc, steam, 10, 5, 10)
-    await db.upsert_user_game(db_conn, gog_acc, gog, 5, 8, 10)
+    user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+    steam_acc = await upsert_account(db_conn, user["id"], "steam", "111", {})
+    gog_acc = await upsert_account(db_conn, user["id"], "gog", "222", {})
+    steam = await upsert_platform_game(db_conn, "steam", "100", "Catherine: Full Body", None, 10)
+    gog = await upsert_platform_game(db_conn, "gog", "200", "Catherine Full Body", None, 10)
+    await upsert_user_game(db_conn, steam_acc, steam, 10, 5, 10)
+    await upsert_user_game(db_conn, gog_acc, gog, 5, 8, 10)
     await db_conn.commit()
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})
     return {"steam": steam, "gog": gog}
@@ -69,7 +72,7 @@ async def test_grouped_entries_are_not_suggested(db_conn, client):
 
 async def test_dismiss_rejects_a_game_outside_the_callers_library(db_conn, client):
     g = await _seed_catherine(db_conn, client)
-    foreign = await db.upsert_platform_game(db_conn, "psn", "300", "Someone Elses Game", None, 5)
+    foreign = await upsert_platform_game(db_conn, "psn", "300", "Someone Elses Game", None, 5)
     await db_conn.commit()
 
     r = await client.post("/api/games/grouping-suggestions/dismiss", params={"ids": foreign})

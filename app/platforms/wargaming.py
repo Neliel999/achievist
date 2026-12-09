@@ -3,7 +3,10 @@ import logging
 
 import httpx
 
-from app import config, db
+from app import config
+from app.db.accounts import upsert_linked_account
+from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+from app.db.games import remove_user_game, upsert_platform_game, upsert_user_game
 from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
@@ -62,8 +65,8 @@ class WargamingPlatform(Platform):
         if not app_id or not nickname:
             raise RuntimeError("Wargaming not configured — set WARGAMING_APP_ID and WARGAMING_NICKNAME")
 
-        linked_id = await db.upsert_linked_account(conn, account["user_id"], "wargaming", nickname)
-        earned_cache = await db.get_earned_counts(conn, linked_id)
+        linked_id = await upsert_linked_account(conn, account["user_id"], "wargaming", nickname)
+        earned_cache = await get_earned_counts(conn, linked_id)
 
         async with httpx.AsyncClient(timeout=30) as client:
             for game_key, game_cfg in _GAMES.items():
@@ -136,7 +139,7 @@ class WargamingPlatform(Platform):
                 account_data = raw_data.get(str(account_id))
                 if account_data is None:
                     log.info("Wargaming %s: account %s has no data (not played or private) — removing from library", game_key, account_id)
-                    await db.remove_user_game(conn, linked_id, "wargaming", game_key)
+                    await remove_user_game(conn, linked_id, "wargaming", game_key)
                     continue
                 ach_data = account_data or {}
                 earned_map: dict[str, int] = {}
@@ -171,10 +174,10 @@ class WargamingPlatform(Platform):
                     total = len(raw_achievements)
 
                 self._inc("games_seen")
-                pg_id = await db.upsert_platform_game(
+                pg_id = await upsert_platform_game(
                     conn, "wargaming", game_key, game_cfg["name"], game_cfg["icon"], total,
                 )
-                await db.upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
+                await upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
 
                 cached = earned_cache.get(game_key)
                 if cached and cached["earned"] == earned and cached["stored"] >= total > 0:
@@ -185,7 +188,7 @@ class WargamingPlatform(Platform):
                 for ach_name, enc in ach_source.items():
                     self._inc("achievements_synced")
                     icon_url = (enc.get("image") or enc.get("image_big") or "").replace("http://", "https://") or None
-                    ach_id = await db.upsert_achievement(
+                    ach_id = await upsert_achievement(
                         conn,
                         pg_id,
                         ach_name,
@@ -196,4 +199,4 @@ class WargamingPlatform(Platform):
                         None,
                     )
                     unlocked = ach_name in earned_map
-                    await db.upsert_user_achievement(conn, linked_id, ach_id, unlocked, None)
+                    await upsert_user_achievement(conn, linked_id, ach_id, unlocked, None)

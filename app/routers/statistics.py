@@ -6,7 +6,31 @@ from datetime import date
 
 from fastapi import APIRouter, Depends
 
-from app import db, milestones as milestones_def
+from app import milestones as milestones_def
+from app.db import get_pool
+from app.db.statistics import (
+    get_activity_feed,
+    get_activity_heatmap,
+    get_activity_playtime_total,
+    get_chase_list,
+    get_milestone_totals,
+    get_statistics_best_day,
+    get_statistics_best_month,
+    get_statistics_completion_dist,
+    get_statistics_daily_max,
+    get_statistics_general,
+    get_statistics_monthly_max,
+    get_statistics_on_this_day,
+    get_statistics_platform_earned,
+    get_statistics_platform_games,
+    get_statistics_points_progression,
+    get_statistics_progression,
+    get_statistics_rarity,
+    get_statistics_streak,
+    list_milestone_mastered,
+    list_milestone_unlocks,
+)
+from app.db.users import list_visible_users
 from app.deps import require_user
 from app.sync import _unlock_events
 
@@ -17,32 +41,32 @@ router = APIRouter()
 
 @router.get("/api/statistics")
 async def statistics(user: dict = Depends(require_user)):
-    pool = await db.get_pool()
+    pool = await get_pool()
     try:
         async with pool.connection() as conn:
-            general = await db.get_statistics_general(conn, user["id"])
+            general = await get_statistics_general(conn, user["id"])
 
-            daily_max = await db.get_statistics_daily_max(conn, user["id"])
+            daily_max = await get_statistics_daily_max(conn, user["id"])
 
-            monthly_max = await db.get_statistics_monthly_max(conn, user["id"])
+            monthly_max = await get_statistics_monthly_max(conn, user["id"])
 
-            rarity_rows = await db.get_statistics_rarity(conn, user["id"])
+            rarity_rows = await get_statistics_rarity(conn, user["id"])
 
-            completion_dist = await db.get_statistics_completion_dist(conn, user["id"])
+            completion_dist = await get_statistics_completion_dist(conn, user["id"])
 
-            platform_rows = await db.get_statistics_platform_earned(conn, user["id"])
+            platform_rows = await get_statistics_platform_earned(conn, user["id"])
 
-            progression = await db.get_statistics_progression(conn, user["id"])
+            progression = await get_statistics_progression(conn, user["id"])
 
-            points_progression = await db.get_statistics_points_progression(conn, user["id"])
+            points_progression = await get_statistics_points_progression(conn, user["id"])
 
-            on_this_day_rows = await db.get_statistics_on_this_day(conn, user["id"])
+            on_this_day_rows = await get_statistics_on_this_day(conn, user["id"])
 
-            best_day_row = await db.get_statistics_best_day(conn, user["id"])
+            best_day_row = await get_statistics_best_day(conn, user["id"])
 
-            best_month_row = await db.get_statistics_best_month(conn, user["id"])
+            best_month_row = await get_statistics_best_month(conn, user["id"])
 
-            streak_row = await db.get_statistics_streak(conn, user["id"])
+            streak_row = await get_statistics_streak(conn, user["id"])
 
         cum, total = [], 0
         for r in progression:
@@ -126,9 +150,9 @@ async def milestones(user: dict = Depends(require_user)):
     reached, just without the detail — better a bare "1000 achievements" than
     silently pretending it never happened.
     """
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        totals = await db.get_milestone_totals(conn, user["id"])
+        totals = await get_milestone_totals(conn, user["id"])
         unlocked_total = int(totals["unlocked"] or 0)
         mastered_total = int(totals["mastered"] or 0)
 
@@ -137,11 +161,11 @@ async def milestones(user: dict = Depends(require_user)):
 
         ach_rows = []
         if ach_reached:
-            ach_rows = await db.list_milestone_unlocks(conn, user["id"], ach_reached)
+            ach_rows = await list_milestone_unlocks(conn, user["id"], ach_reached)
 
         mastered_rows = []
         if mastered_reached:
-            mastered_rows = await db.list_milestone_mastered(conn, user["id"], mastered_reached)
+            mastered_rows = await list_milestone_mastered(conn, user["id"], mastered_reached)
 
     def _next(thresholds: list[int], current: int, tiers: dict[int, str], points) -> dict | None:
         upcoming = next((m for m in thresholds if m > current), None)
@@ -232,9 +256,9 @@ async def chase_list(user: dict = Depends(require_user)):
     kilobytes for a big title, and megabytes across a few of them — to show
     eight rows. Ranking and capping in SQL returns only the rows displayed.
     """
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        rows = await db.get_chase_list(
+        rows = await get_chase_list(
             conn, user["id"], _CHASE_RECENT_GAMES, _CHASE_PER_GAME, _CHASE_TOTAL,
         )
     return [dict(r) for r in rows]
@@ -245,11 +269,11 @@ async def activity(user: dict = Depends(require_user)):
     """Unlock heatmap, streaks, total playtime, and a recent-activity feed."""
     from datetime import date, timedelta
 
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        heatmap_rows = await db.get_activity_heatmap(conn, user["id"])
-        playtime_row = await db.get_activity_playtime_total(conn, user["id"])
-        feed_rows = await db.get_activity_feed(conn, user["id"])
+        heatmap_rows = await get_activity_heatmap(conn, user["id"])
+        playtime_row = await get_activity_playtime_total(conn, user["id"])
+        feed_rows = await get_activity_feed(conn, user["id"])
 
     # Streaks from distinct unlock days.
     days = sorted({r["day"] for r in heatmap_rows})
@@ -292,9 +316,9 @@ async def activity(user: dict = Depends(require_user)):
 @router.get("/api/statistics/platform/{platform}")
 async def statistics_platform(platform: str, user: dict = Depends(require_user)):
     """Top games by completion for a platform, for the drilldown modal."""
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        rows = await db.get_statistics_platform_games(conn, user["id"], platform)
+        rows = await get_statistics_platform_games(conn, user["id"], platform)
     return [dict(r) for r in rows]
 
 
@@ -307,9 +331,9 @@ async def family_activity(since: str = "", user: dict = Depends(require_user)):
     with who unlocked it so the frontend can render "Kiddo just unlocked…"
     alongside your own unlocks.
     """
-    pool = await db.get_pool()
+    pool = await get_pool()
     async with pool.connection() as conn:
-        visible = await db.list_visible_users(conn, user["id"])
+        visible = await list_visible_users(conn, user["id"])
     visible_map = {u["id"]: u for u in visible}
 
     events = [e for e in _unlock_events if e["user_id"] in visible_map]
