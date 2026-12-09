@@ -30,7 +30,7 @@ export function SeriesEditModal({
   const [saving, setSaving] = useState(false);
   const toast = useToast();
   const { titleId, dialogProps } = useModal(onClose);
-  const debounceRef = useRef<number>();
+  const debounceRef = useRef<number | undefined>(undefined);
 
   function runSgdbSearch(q: string) {
     if (!q.trim()) {
