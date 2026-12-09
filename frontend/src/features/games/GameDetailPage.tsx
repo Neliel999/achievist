@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Trophy, Clock, Calendar, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud, Timer } from "lucide-react";
+import { ArrowLeft, Trophy, Clock, Calendar, Coins, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud, Timer } from "lucide-react";
 import { api } from "../../api";
 import type { Achievement, GameDetail } from "../../types";
 import { fmtPlaytime, fmtDate, fmtNum, fmtHours } from "../../lib/format";
@@ -11,7 +11,7 @@ import { RARITY_TIER_CLASS, RARITY_TIER_HEX, rarityTier } from "../../lib/rarity
 import { gameDirectUrl, guideSearchUrl } from "../../lib/guideLink";
 import { GuideLink } from "../../components/GuideLink";
 import { ChangeCoverModal } from "./ChangeCoverModal";
-import { RarityBar, StatTile, Surface, ProgressBar } from "../../components/ui";
+import { BUTTON_SKINS, Button, RarityBar, StatTile, Surface } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
 import { bannerArt } from "../../lib/art";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
@@ -195,36 +195,17 @@ export function GameDetailPage() {
             )}
             <div className="min-w-0 flex-1">
               <h2 className="text-lg font-bold text-slate-100 sm:text-xl">{game?.name ?? "…"}</h2>
-              <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted">
-                <span className="inline-flex items-center gap-1">
-                  <Trophy size={14} className="text-faint" />
-                  {game?.earned_achievements ?? 0} / {game?.total_achievements ?? 0}
-                </span>
-                {game && fmtPlaytime(game.playtime_minutes) && (
-                  <span className="inline-flex items-center gap-1">
-                    <Clock size={14} className="text-faint" />
-                    {fmtPlaytime(game.playtime_minutes)}
-                  </span>
-                )}
-                {game && fmtDate(game.last_played_at) && (
-                  <span className="inline-flex items-center gap-1">
-                    <Calendar size={14} className="text-faint" />
-                    {fmtDate(game.last_played_at)}
-                  </span>
-                )}
-              </div>
+              {/* earned/total, playtime, last-played and points all live in the
+                  stat hero below now — the old meta row duplicated them */}
               <div className="mt-3 flex items-center gap-2">
                 {game && <PlatformBadge platform={game.platform} console={game.psn_console} />}
-                {game && game.total_points > 0 && (
-                  <span className="text-xs text-muted">{fmtNum(game.total_points)} pts</span>
-                )}
                 {storeUrl && (
                   <a
                     href={storeUrl}
                     target="_blank"
                     rel="noopener"
                     title={storeUrlIsSearch ? "Search the store for this game — not a guaranteed exact match" : undefined}
-                    className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+                    className={BUTTON_SKINS.ghost}
                   >
                     {storeUrlIsSearch ? "Search Store" : "Store"} <ExternalLink size={11} />
                   </a>
@@ -235,28 +216,28 @@ export function GameDetailPage() {
                     target="_blank"
                     rel="noopener"
                     title="Find guides for this game"
-                    className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+                    className={BUTTON_SKINS.ghost}
                   >
                     Guides <ExternalLink size={11} />
                   </a>
                 )}
                 {game && (
-                  <button
-                    onClick={() => setChangingCover(true)}
-                    className="ml-auto inline-flex items-center gap-1 rounded-lg border border-line bg-ink-800/80 px-2 py-1 text-xs text-slate-200 transition hover:bg-ink-700"
-                  >
+                  <Button variant="ghost" onClick={() => setChangingCover(true)} className="ml-auto">
                     <ImageUp size={12} /> Change Art
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
           </div>
         </div>
 
-        {/* stat hero — the three numbers this page exists to answer, at a size
-            that can be read straight off the header instead of being hunted
-            for in the sidebar */}
-        <div className="grid grid-cols-1 gap-2 border-b border-line/50 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-3">
+        {/* stat hero — the numbers this page exists to answer, at a size that
+            can be read straight off the header instead of being hunted for in
+            a meta row or the sidebar */}
+        {/* auto-fit: tiles share the row equally for any count (4 tiles -> 4
+            across, no orphan), and the 200px floor wraps the row before the
+            value text can truncate — the ring + icon chip eat ~110px of a tile */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2 border-b border-line/50 px-4 pb-4">
           {game && fmtPlaytime(game.playtime_minutes) && (
             <StatTile
               label="Playtime"
@@ -271,6 +252,7 @@ export function GameDetailPage() {
             icon={<Trophy size={18} />}
             value={game ? `${game.earned_achievements}/${game.total_achievements}` : "—"}
             ringPct={pct}
+            ringSize={44}
           />
           {hltbParts.length > 0 && (
             <StatTile
@@ -280,21 +262,26 @@ export function GameDetailPage() {
               value={hltbParts[0][1]!}
             />
           )}
+          {game && game.total_points > 0 && (
+            <StatTile
+              label="Points"
+              tone="accent"
+              icon={<Coins size={18} />}
+              value={fmtNum(game.total_points)}
+            />
+          )}
+          {game && fmtDate(game.last_played_at) && (
+            <StatTile
+              label="Last played"
+              tone="accent"
+              icon={<Calendar size={18} />}
+              value={fmtDate(game.last_played_at)!}
+            />
+          )}
         </div>
 
-        {/* progress (the achievement list's own bar — kept even though the
-            completion tile now carries a ring, because it sits with the list) */}
-        <div className="border-b border-line/50 px-5 pb-4 pt-4">
-          <div className="flex items-center gap-3">
-            <ProgressBar
-              pct={pct}
-              className="h-2 flex-1"
-              label="Completion"
-              title={`${game?.earned_achievements ?? 0} of ${game?.total_achievements ?? 0} achievements unlocked`}
-            />
-            <span className="text-sm font-semibold tabular-nums text-slate-200">{pct}%</span>
-          </div>
-        </div>
+        {/* no separate progress bar here: the completion tile's ring already
+            shows the same percentage, so a second bar underneath said it twice */}
 
         {/* main content: achievements + sidebar */}
         <div className="grid grid-cols-1 gap-4 p-3 lg:grid-cols-[1fr_260px]">
