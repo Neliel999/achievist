@@ -1,9 +1,10 @@
 """
-Tests for app/hltb.py's name cleanup — strips noise that store listings
-(Xbox in particular) add but HowLongToBeat's own catalog doesn't use, without
-touching edition words that can denote a genuinely distinct HLTB entry.
+Tests for app/hltb.py: the store-listing name cleanup, and the self-contained
+HLTBClient that talks to howlongtobeat.com's private search API directly
+(howlongtobeatpy's endpoint discovery broke when HLTB moved to /api/search/site
+and the legacy /api/s/init route started serving an HTML challenge page).
 
-Plus the enrichment job's failure handling: howlongtobeatpy returns None when
+Plus the enrichment job's failure handling: HLTBClient.search returns None when
 the request itself failed and [] when it genuinely matched nothing. Both used
 to be stamped as "no match" (-1 in hltb_main), which is a permanent verdict —
 the enrichment only re-queries hltb_main IS NULL rows — so a transient outage
@@ -11,14 +12,15 @@ or a site-side API change silently retired every game. Only [] may write -1.
 """
 
 import contextlib
+import json
 import logging
 from types import SimpleNamespace
 
-import howlongtobeatpy
+import httpx
 import pytest
 
 from app import config, jobs
-from app.hltb import clean_name
+from app.hltb import HLTBClient, clean_name
 
 
 @pytest.mark.parametrize("raw,expected", [
@@ -48,8 +50,196 @@ def test_clean_name_leaves_edition_words_that_may_denote_a_distinct_release(raw)
     assert clean_name(raw) == raw
 
 
+# --------------------------------------------------------------------------
+# HLTBClient against a mocked transport
+# --------------------------------------------------------------------------
+
+
+def _install_transport(monkeypatch, handler):
+    """Route every make_client() through httpx.MockTransport(handler)."""
+    real_async_client = httpx.AsyncClient
+
+    def _factory(**kw):
+        kw.pop("timeout", None)
+        return real_async_client(transport=httpx.MockTransport(handler), **kw)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _factory)
+
+
+def _html_challenge(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, text="<!doctype html><html>challenge</html>")
+
+
+def _token(token="tok", **extra) -> httpx.Response:
+    return httpx.Response(200, json={"token": token, **extra})
+
+
+def _search_payload(data) -> httpx.Response:
+    return httpx.Response(200, json={"data": data, "count": len(data), "pageTotal": 1})
+
+
+async def test_search_parses_results_and_converts_seconds_to_hours(monkeypatch):
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/api/search/site/init":
+            return _token()
+        if request.url.path == "/api/search/site":
+            return _search_payload([
+                {"game_id": 1, "game_name": "Some Game", "game_alias": "",
+                 "comp_main": 5 * 3600, "comp_plus": int(6.5 * 3600), "comp_100": 7 * 3600},
+                {"game_id": 2, "game_name": "Some Game: Definitive Edition", "game_alias": "",
+                 "comp_main": 10 * 3600, "comp_plus": None, "comp_100": 0},
+            ])
+        return httpx.Response(404)
+
+    _install_transport(monkeypatch, handler)
+    results = await HLTBClient().search("Some Game")
+
+    assert [r.game_id for r in results] == [1, 2]
+    first, second = results
+    assert first.main_story == 5.0 and first.main_extra == 6.5 and first.completionist == 7.0
+    assert second.main_extra is None and second.completionist is None
+    # Similarity ranks the exact name above the edition suffix.
+    assert first.similarity > second.similarity
+    best = max(results, key=lambda r: r.similarity)
+    assert best.game_name == "Some Game"
+    # The search POST carried the token header and the split search terms.
+    search_req = seen[-1]
+    assert search_req.headers["x-auth-token"] == "tok"
+    body = json.loads(search_req.content)
+    assert body["searchType"] == "games"
+    assert body["searchTerms"] == ["Some", "Game"]
+
+
+async def test_init_skips_non_json_challenge_page_and_falls_back_to_legacy(monkeypatch):
+    paths = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/api/search/site/init":
+            return _html_challenge(request)  # current behavior of the newest route
+        if request.url.path == "/api/bleed/init":
+            return _token("legacy-tok")
+        if request.url.path == "/api/bleed":
+            return _search_payload([{"game_id": 9, "game_name": "Some Game", "comp_main": 3600}])
+        return httpx.Response(404)
+
+    _install_transport(monkeypatch, handler)
+    results = await HLTBClient().search("Some Game")
+
+    assert paths == ["/api/search/site/init", "/api/bleed/init", "/api/bleed"]
+    assert results is not None and results[0].game_id == 9
+
+
+async def test_search_returns_none_when_every_init_endpoint_fails(monkeypatch):
+    posted = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posted.append(request.url.path)
+        return _html_challenge(request)
+
+    _install_transport(monkeypatch, handler)
+    assert await HLTBClient().search("Some Game") is None
+    assert posted == [], "no search POST may be made without a token"
+
+
+async def test_search_returns_none_on_error_status_and_empty_list_on_no_match(monkeypatch):
+    state = {"fail": True}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/init"):
+            return _token()
+        if state["fail"]:
+            return httpx.Response(500)
+        return _search_payload([])
+
+    _install_transport(monkeypatch, handler)
+    client = HLTBClient()
+    assert await client.search("Some Game") is None, "HTTP 500 = request failed, retryable"
+    state["fail"] = False
+    assert await client.search("Some Game") == [], "200 with empty data = genuine no-match"
+
+
+async def test_auth_token_is_fetched_once_and_cached_across_searches(monkeypatch):
+    init_calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/init"):
+            init_calls.append(request.url.path)
+            return _token()
+        return _search_payload([])
+
+    _install_transport(monkeypatch, handler)
+    client = HLTBClient()
+    await client.search("Game One")
+    await client.search("Game Two")
+    assert init_calls == ["/api/search/site/init"], "init is rate-limited; one token per client"
+
+
+async def test_403_refetches_token_once_then_retries(monkeypatch):
+    inits = []
+    searches = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/init"):
+            inits.append(request.url.path)
+            return _token(f"tok-{len(inits)}")
+        searches.append(request)
+        if len(searches) == 1:
+            return httpx.Response(403)
+        return _search_payload([{"game_id": 3, "game_name": "Some Game", "comp_main": 7200}])
+
+    _install_transport(monkeypatch, handler)
+    results = await HLTBClient().search("Some Game")
+
+    assert len(inits) == 2 and len(searches) == 2
+    assert searches[0].headers["x-auth-token"] == "tok-1"
+    assert searches[1].headers["x-auth-token"] == "tok-2"
+    assert results is not None and results[0].main_story == 2.0
+
+
+async def test_persistent_403_gives_up_as_a_failed_request(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/init"):
+            return _token()
+        return httpx.Response(403)
+
+    _install_transport(monkeypatch, handler)
+    assert await HLTBClient().search("Some Game") is None
+
+
+async def test_hp_key_val_pair_is_echoed_in_header_and_payload(monkeypatch):
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/init"):
+            return _token("tok", hpKey="hp", hpVal="secret")
+        seen.append(request)
+        return _search_payload([])
+
+    _install_transport(monkeypatch, handler)
+    assert await HLTBClient().search("Some Game") == []
+    req = seen[0]
+    assert req.headers["x-hp-key"] == "hp"
+    assert req.headers["x-hp-val"] == "secret"
+    assert json.loads(req.content)["hp"] == "secret"
+
+
+async def test_empty_name_is_a_failed_request(monkeypatch):
+    _install_transport(monkeypatch, lambda request: httpx.Response(500))
+    assert await HLTBClient().search("") is None
+
+
+# --------------------------------------------------------------------------
+# Enrichment job failure handling (client faked, DB faked)
+# --------------------------------------------------------------------------
+
+
 def _entry(name, similarity, main=None, extra=None, complete=None):
-    """One howlongtobeatpy search result (only the fields the job reads)."""
+    """One search result (only the fields the job reads)."""
     return SimpleNamespace(
         game_name=name,
         similarity=similarity,
@@ -59,19 +249,16 @@ def _entry(name, similarity, main=None, extra=None, complete=None):
     )
 
 
-def _patch_howlongtobeat(monkeypatch, results):
-    """Replace the library with a canned-response fake; returns the queries it saw."""
+def _patch_client(monkeypatch, results):
+    """Replace HLTBClient with a canned-response fake; returns the queries it saw."""
     searches = []
 
-    class _FakeHowLongToBeat:
-        def __init__(self, similarity_threshold=0.0):
-            self.similarity_threshold = similarity_threshold
-
-        async def async_search(self, name):
+    class _FakeClient:
+        async def search(self, name):
             searches.append(name)
             return results
 
-    monkeypatch.setattr(howlongtobeatpy, "HowLongToBeat", _FakeHowLongToBeat)
+    monkeypatch.setattr("app.hltb.HLTBClient", _FakeClient)
     return searches
 
 
@@ -90,7 +277,7 @@ def _fake_pool():
 
 def _install(monkeypatch, results):
     """Point _enrich_hltb at fakes; returns the queries searched and the writes made."""
-    searches = _patch_howlongtobeat(monkeypatch, results)
+    searches = _patch_client(monkeypatch, results)
     updates = []
     pool = _fake_pool()
 
@@ -111,7 +298,7 @@ def _install(monkeypatch, results):
 
 
 async def test_failed_request_leaves_the_row_null_so_the_next_run_retries(monkeypatch, caplog):
-    # None is how howlongtobeatpy reports "the request failed" (site changed,
+    # None is how the client reports "the request failed" (site changed,
     # blocked, offline). Stamping -1 would retire the game for good.
     searches, updates, pool = _install(monkeypatch, None)
 
@@ -163,15 +350,15 @@ async def test_match_without_a_main_story_stamps_minus_one_and_keeps_the_rest(mo
 async def test_admin_hltb_test_reports_a_failed_request_separately_from_no_match(monkeypatch):
     from app.routers.admin import hltb_test
 
-    _patch_howlongtobeat(monkeypatch, None)
+    _patch_client(monkeypatch, None)
     failed = await hltb_test(name="Some Game (PC)", admin={})
     assert failed == {"error": "request failed", "name": "Some Game (PC)", "searched": "Some Game"}
 
-    _patch_howlongtobeat(monkeypatch, [])
+    _patch_client(monkeypatch, [])
     empty = await hltb_test(name="Some Game (PC)", admin={})
     assert empty == {"error": "no results", "name": "Some Game (PC)", "searched": "Some Game"}
 
-    _patch_howlongtobeat(monkeypatch, [_entry("Some Game", 0.9, main=10, extra=15, complete=20)])
+    _patch_client(monkeypatch, [_entry("Some Game", 0.9, main=10, extra=15, complete=20)])
     hit = await hltb_test(name="Some Game (PC)", admin={})
     assert hit["matched"] == "Some Game"
     assert hit["main_story"] == 10

@@ -10,7 +10,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app import config, hltb as hltb_names
+from app import config, hltb
 from app.db import get_pool
 from app.db.achievements import (
     list_game_achievement_ids,
@@ -44,14 +44,10 @@ router = APIRouter()
 
 @router.get("/api/hltb-test")
 async def hltb_test(name: str = Query(...), admin: dict = Depends(require_admin)):
-    """Test HLTB search for a game name. Use to verify the library works."""
+    """Test HLTB search for a game name. Use to verify the lookup works."""
+    query = hltb.clean_name(name)
     try:
-        from howlongtobeatpy import HowLongToBeat
-    except ImportError:
-        return {"error": "howlongtobeatpy not installed"}
-    query = hltb_names.clean_name(name)
-    try:
-        results = await HowLongToBeat(0.0).async_search(query)
+        results = await hltb.HLTBClient().search(query)
         if results is None:
             # None means the request failed (site moved, blocked, offline);
             # [] is a genuine no-match. Tell them apart — the enrichment job
