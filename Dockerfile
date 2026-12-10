@@ -27,6 +27,11 @@ RUN pip install --no-cache-dir pip==26.3
 COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
+# Headless Chromium for howlongtobeat.com: its /api/* routes sit behind a
+# Fastly client challenge that only a real browser passes (see app/hltb.py,
+# which falls back to it when plain HTTP gets the challenge page).
+RUN playwright install --with-deps chromium
+
 COPY schema.sql .
 COPY app ./app
 # Bring in the built SPA from the frontend stage

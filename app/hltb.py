@@ -7,23 +7,26 @@ Two halves:
   symbols, a platform tag, and an edition suffix that HowLongToBeat's own
   catalog doesn't use — e.g. "Call of Duty®: Vanguard - Standard Edition" or
   "Call of Duty®: Modern Warfare® - Digital Standard Edition (Windows)".
-  Left as-is, the library's fuzzy search either finds nothing or a
-  low-confidence match. Stripping the noise (but not edition words like
-  "Remastered"/"GOTY"/"Deluxe" that can denote a genuinely distinct release
-  HLTB tracks separately) gives the search a much closer shot at the real
-  title.
+  Left as-is, the search either finds nothing or a low-confidence match.
+  Stripping the noise (but not edition words like "Remastered"/"GOTY"/"Deluxe"
+  that can denote a genuinely distinct release HLTB tracks separately) gives
+  the search a much closer shot at the real title.
 
 - HLTBClient: a minimal async client for howlongtobeat.com's private search
-  API. It is self-contained on purpose: howlongtobeatpy's endpoint discovery
-  broke when HLTB moved its search API — the legacy /api/s/init token route
-  now answers with an HTML anti-bot challenge instead of JSON, and scraping
-  the homepage JS chunks no longer finds the POST endpoint — so every lookup
-  raised before any search was made. The endpoint pairs below are the ones
-  the site itself uses, newest first with the legacy routes kept as fallback.
-  The auth token is fetched once per client and cached, because HLTB
-  rate-limits the init endpoint on bursts.
+  API (/api/search/site, token from /api/search/site/init; legacy /api/bleed
+  and /api/s kept as fallback). It is self-contained because howlongtobeatpy
+  no longer works: its endpoint discovery broke when HLTB moved the API, and
+  HLTB now gates /api/* behind a Fastly client challenge (the "/_fs-ch-..."
+  page) that plain HTTP clients cannot pass — every request from curl/httpx
+  gets a 200 text/html challenge instead of JSON, from any path, while a real
+  browser passes once the homepage has loaded. So the client tries plain
+  httpx first (free on networks/IPs that aren't challenged) and falls back to
+  driving the API through a shared headless-Chromium page when it sees the
+  challenge. The auth token is fetched once per client and cached, because
+  HLTB rate-limits the init endpoint on bursts.
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -74,6 +77,8 @@ _USER_AGENT = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
+_REQUEST_TIMEOUT = 60
+
 
 @dataclass
 class HLTBResult:
@@ -116,13 +121,110 @@ def _similarity(a: str | None, b: str | None) -> float:
     return sim
 
 
+class _HttpxTransport:
+    """Plain-HTTP transport. Works whenever the egress IP isn't challenged."""
+
+    async def get(self, path: str, params: dict, headers: dict) -> tuple[int, str]:
+        async with make_client(timeout=_REQUEST_TIMEOUT) as http:
+            resp = await http.get(_BASE_URL + path, params=params, headers=headers)
+            return resp.status_code, resp.text
+
+    async def post(self, path: str, headers: dict, payload: dict) -> tuple[int, str]:
+        async with make_client(timeout=_REQUEST_TIMEOUT) as http:
+            resp = await http.post(_BASE_URL + path, headers=headers, content=json.dumps(payload))
+            return resp.status_code, resp.text
+
+
+class _BrowserTransport:
+    """Fetches through a real Chromium page on howlongtobeat.com.
+
+    The /api/* routes sit behind a Fastly client challenge that rejects
+    non-browser clients (challenge HTML instead of JSON) even with a browser
+    User-Agent; a real browser that has loaded the homepage passes. The fetch
+    runs in the page's own context, so origin, cookies and TLS fingerprint are
+    all genuine.
+    """
+
+    def __init__(self, page) -> None:
+        self._page = page
+
+    async def get(self, path: str, params: dict, headers: dict) -> tuple[int, str]:
+        return await self._fetch("GET", path, params, headers, None)
+
+    async def post(self, path: str, headers: dict, payload: dict) -> tuple[int, str]:
+        return await self._fetch("POST", path, None, headers, payload)
+
+    async def _fetch(self, method: str, path: str, params: dict | None, headers: dict, payload: dict | None) -> tuple[int, str]:
+        script = """
+        async ([method, path, params, headers, payload]) => {
+          let url = path;
+          if (params) {
+            const q = new URLSearchParams(params).toString();
+            url += (url.includes('?') ? '&' : '?') + q;
+          }
+          const r = await fetch(url, {
+            method,
+            credentials: 'include',
+            headers,
+            body: payload ? JSON.stringify(payload) : undefined,
+          });
+          return { status: r.status, body: await r.text() };
+        }
+        """
+        res = await asyncio.wait_for(
+            self._page.evaluate(script, [method, path, params, headers, payload]),
+            _REQUEST_TIMEOUT,
+        )
+        return res["status"], res["body"]
+
+
+_browser_lock = asyncio.Lock()
+_browser_page = None
+
+
+async def _get_browser_transport() -> _BrowserTransport:
+    """One shared headless-Chromium page for the process, started on demand."""
+    global _browser_page
+    async with _browser_lock:
+        if _browser_page is None:
+            from playwright.async_api import async_playwright
+
+            pw = await async_playwright().start()
+            browser = await pw.chromium.launch(headless=True)
+            context = await browser.new_context(user_agent=_USER_AGENT)
+            page = await context.new_page()
+            # Loading the homepage first is what makes the /api/* challenge
+            # pass for this browser session.
+            await page.goto(_BASE_URL + "/", wait_until="domcontentloaded", timeout=_REQUEST_TIMEOUT * 1000)
+            _browser_page = page
+            log.info("HLTB: started headless browser for API access (Fastly challenge)")
+        return _BrowserTransport(_browser_page)
+
+
+def _browser_available() -> bool:
+    try:
+        import playwright.async_api  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+@dataclass
+class _Auth:
+    transport: _HttpxTransport | _BrowserTransport
+    search_path: str
+    token: str
+    hp_key: str | None
+    hp_val: str | None
+
+
 class HLTBClient:
     """Async search client. One instance per enrichment run; caches the auth
     token so N lookups cost one init request, not N."""
 
     def __init__(self) -> None:
-        # (search_path, token, hp_key, hp_val) once fetched
-        self._auth: tuple[str, str, str | None, str | None] | None = None
+        self._auth: _Auth | None = None
+        self._force_browser = False
 
     async def search(self, name: str) -> list[HLTBResult] | None:
         """Search HLTB by game name.
@@ -136,11 +238,36 @@ class HLTBClient:
         for attempt in (0, 1):
             if self._auth is None:
                 self._auth = await self._fetch_auth()
+                if self._auth is None and not self._force_browser and _browser_available():
+                    # Plain HTTP got challenged (or is unreachable): retry the
+                    # whole auth+search flow through the headless browser.
+                    self._force_browser = True
+                    self._auth = await self._fetch_auth()
             if self._auth is None:
                 return None
-            status, data = await self._post_search(name)
-            if status == 200 and data is not None:
-                return self._parse(name, data)
+            auth = self._auth
+            try:
+                status, text = await auth.transport.post(
+                    auth.search_path, self._search_headers(auth), self._search_payload(name, auth)
+                )
+            except Exception as e:
+                log.warning("HLTB search POST %s failed: %s", auth.search_path, e)
+                return None
+            if status == 200:
+                try:
+                    data = json.loads(text)
+                except ValueError:
+                    data = None
+                if data is not None:
+                    return self._parse(name, data)
+                # 200 but HTML = the challenge page came back on the POST.
+                # Switch transport once and retry.
+                self._auth = None
+                if not self._force_browser and _browser_available():
+                    self._force_browser = True
+                    continue
+                log.warning("HLTB search for %r got a non-JSON 200 (challenge page)", name)
+                return None
             if status == 403 and attempt == 0:
                 # Token expired or was rejected: refetch once and retry.
                 self._auth = None
@@ -149,23 +276,25 @@ class HLTBClient:
             return None
         return None
 
-    async def _fetch_auth(self) -> tuple[str, str, str | None, str | None] | None:
+    async def _fetch_auth(self) -> _Auth | None:
+        transport: _HttpxTransport | _BrowserTransport = (
+            await _get_browser_transport() if self._force_browser else _HttpxTransport()
+        )
         for init_path, search_path in _ENDPOINTS:
-            url = f"{_BASE_URL}{init_path}"
+            url_params = {"t": int(time.time() * 1000)}
             try:
-                async with make_client(timeout=30) as http:
-                    resp = await http.get(url, params={"t": int(time.time() * 1000)}, headers=_base_headers())
-            except httpx.HTTPError as e:
-                log.warning("HLTB init %s unreachable: %s", url, e)
+                status, text = await transport.get(init_path, url_params, _base_headers())
+            except Exception as e:
+                log.warning("HLTB init %s unreachable (%s): %s", init_path, type(transport).__name__, e)
                 continue
-            if resp.status_code != 200:
-                log.warning("HLTB init %s returned %s", url, resp.status_code)
+            if status != 200:
+                log.warning("HLTB init %s returned %s", init_path, status)
                 continue
             try:
-                data = resp.json()
+                data = json.loads(text)
             except ValueError:
-                # Not JSON — the route now serves an HTML challenge page.
-                log.warning("HLTB init %s returned non-JSON (challenge page?), trying next endpoint", url)
+                # Not JSON — the route is serving the Fastly challenge page.
+                log.warning("HLTB init %s returned non-JSON (challenge page?), trying next endpoint", init_path)
                 continue
             token = data.get("token")
             if not token:
@@ -174,16 +303,23 @@ class HLTBClient:
             # search must echo back (header + payload field).
             hp_key = next((v for k, v in data.items() if "key" in k.lower()), None)
             hp_val = next((v for k, v in data.items() if "val" in k.lower()), None)
-            return (search_path, str(token), hp_key, hp_val)
+            return _Auth(transport, search_path, str(token), hp_key, hp_val)
         return None
 
-    async def _post_search(self, name: str) -> tuple[int | None, dict | None]:
-        search_path, token, hp_key, hp_val = self._auth
+    @staticmethod
+    def _search_headers(auth: _Auth) -> dict:
         headers = _base_headers() | {
             "Content-Type": "application/json",
             "Origin": _BASE_URL,
-            "x-auth-token": token,
+            "x-auth-token": auth.token,
         }
+        if auth.hp_key is not None:
+            headers["x-hp-key"] = str(auth.hp_key)
+            headers["x-hp-val"] = str(auth.hp_val)
+        return headers
+
+    @staticmethod
+    def _search_payload(name: str, auth: _Auth) -> dict:
         payload = {
             "searchType": "games",
             "searchTerms": name.split(),
@@ -209,26 +345,9 @@ class HLTBClient:
             },
             "useCache": True,
         }
-        if hp_key is not None:
-            headers["x-hp-key"] = str(hp_key)
-            headers["x-hp-val"] = str(hp_val)
-            payload[hp_key] = hp_val
-        try:
-            async with make_client(timeout=60) as http:
-                resp = await http.post(
-                    f"{_BASE_URL}{search_path}",
-                    headers=headers,
-                    content=json.dumps(payload),
-                )
-        except httpx.HTTPError as e:
-            log.warning("HLTB search POST %s unreachable: %s", search_path, e)
-            return None, None
-        if resp.status_code != 200:
-            return resp.status_code, None
-        try:
-            return 200, resp.json()
-        except ValueError:
-            return resp.status_code, None
+        if auth.hp_key is not None:
+            payload[auth.hp_key] = auth.hp_val
+        return payload
 
     @staticmethod
     def _parse(query: str, data: dict) -> list[HLTBResult]:

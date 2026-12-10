@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from app import config, jobs
+from app import config, hltb, jobs
 from app.hltb import HLTBClient, clean_name
 
 
@@ -56,7 +56,8 @@ def test_clean_name_leaves_edition_words_that_may_denote_a_distinct_release(raw)
 
 
 def _install_transport(monkeypatch, handler):
-    """Route every make_client() through httpx.MockTransport(handler)."""
+    """Route every make_client() through httpx.MockTransport(handler), and keep
+    the headless-browser fallback off unless a test opts in."""
     real_async_client = httpx.AsyncClient
 
     def _factory(**kw):
@@ -64,6 +65,7 @@ def _install_transport(monkeypatch, handler):
         return real_async_client(transport=httpx.MockTransport(handler), **kw)
 
     monkeypatch.setattr(httpx, "AsyncClient", _factory)
+    monkeypatch.setattr(hltb, "_browser_available", lambda: False)
 
 
 def _html_challenge(request: httpx.Request) -> httpx.Response:
@@ -231,6 +233,82 @@ async def test_hp_key_val_pair_is_echoed_in_header_and_payload(monkeypatch):
 async def test_empty_name_is_a_failed_request(monkeypatch):
     _install_transport(monkeypatch, lambda request: httpx.Response(500))
     assert await HLTBClient().search("") is None
+
+
+class _FakeBrowserTransport:
+    """Stand-in for the headless-Chromium transport: answers JSON like the
+    real site does once the browser session has passed the Fastly challenge."""
+
+    def __init__(self, data):
+        self.data = data
+        self.gets = []
+        self.posts = []
+
+    async def get(self, path, params, headers):
+        self.gets.append(path)
+        if path == "/api/search/site/init":
+            return 200, json.dumps({"token": "browser-tok"})
+        return 404, ""
+
+    async def post(self, path, headers, payload):
+        self.posts.append((path, headers, payload))
+        return 200, json.dumps({"data": self.data, "count": len(self.data)})
+
+
+def _install_browser(monkeypatch, transport):
+    monkeypatch.setattr(hltb, "_browser_available", lambda: True)
+
+    async def _get():
+        return transport
+
+    monkeypatch.setattr(hltb, "_get_browser_transport", _get)
+
+
+async def test_challenge_on_httpx_falls_back_to_browser_transport(monkeypatch):
+    # Plain HTTP only ever sees the Fastly challenge page (200 text/html);
+    # the client must switch to the headless browser and succeed there.
+    _install_transport(monkeypatch, _html_challenge)
+    fake = _FakeBrowserTransport([{"game_id": 5, "game_name": "Some Game", "comp_main": 3600}])
+    _install_browser(monkeypatch, fake)
+
+    results = await HLTBClient().search("Some Game")
+
+    assert fake.gets == ["/api/search/site/init"]
+    assert len(fake.posts) == 1
+    path, headers, payload = fake.posts[0]
+    assert path == "/api/search/site"
+    assert headers["x-auth-token"] == "browser-tok"
+    assert payload["searchTerms"] == ["Some", "Game"]
+    assert results is not None and results[0].game_id == 5 and results[0].main_story == 1.0
+
+
+async def test_challenge_on_search_post_switches_transport_and_retries(monkeypatch):
+    # httpx gets a token fine, but the search POST comes back as the challenge
+    # page: the client must redo auth+search over the browser transport.
+    state = {"posts": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/init"):
+            return _token("httpx-tok")
+        state["posts"] += 1
+        return _html_challenge(request)
+
+    _install_transport(monkeypatch, handler)
+    fake = _FakeBrowserTransport([{"game_id": 7, "game_name": "Some Game", "comp_100": 7200}])
+    _install_browser(monkeypatch, fake)
+
+    results = await HLTBClient().search("Some Game")
+
+    assert state["posts"] == 1, "httpx POST is tried once before switching"
+    assert fake.posts and fake.posts[0][1]["x-auth-token"] == "browser-tok"
+    assert results is not None and results[0].completionist == 2.0
+
+
+async def test_no_fallback_when_browser_unavailable(monkeypatch, caplog):
+    # Playwright missing (e.g. slim local install): challenge everywhere -> None.
+    _install_transport(monkeypatch, _html_challenge)
+    with caplog.at_level(logging.WARNING, logger="app.hltb"):
+        assert await HLTBClient().search("Some Game") is None
 
 
 # --------------------------------------------------------------------------
