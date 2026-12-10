@@ -9,7 +9,6 @@ never rebound, so a reader that holds one always sees the live state.
 
 import asyncio
 import logging
-import re
 
 from app import jobs
 from app.db import get_pool
@@ -22,6 +21,7 @@ from app.db.accounts import (
 from app.db.achievements import unlocks_since
 from app.db.repair import repair_wrongly_locked_xbox_360_achievements
 from app.platforms import PLATFORMS
+from app.redact import scrub
 
 log = logging.getLogger(__name__)
 
@@ -72,26 +72,9 @@ def _record_unlock_events(rows: list[dict], user_id: int) -> None:
 # ?y=<key>). A failed sync would otherwise write the secret into the progress
 # feed served to every signed-in user, into linked_accounts.last_error, into
 # sync_runs.detail (which travels in database dumps), and into the logs.
-# Redaction is primarily VALUE-based — the account's own secret values — so the
-# parameter name does not matter; the name list below is only a fallback for
-# values we do not know (e.g. another account's key in a shared message).
-# The optional prefix must end in a separator (_ or -), so plain words that
-# merely contain a keyword ("monkey=") are not redacted; camelCase compound
-# names (apiKey, accessToken) are listed explicitly. "code" is deliberately not
-# listed — it is usually not a credential; value-based redaction covers real ones.
-_CREDENTIAL_PARAM_RE = re.compile(
-    r"(?i)([?&;]|^)"
-    r"((?:[a-z0-9]+[_-])?(?:key|token|api_?key|apikey|access_?token|accesstoken|refresh_?token|password|secret|client_?secret|id_?token))"
-    r"=[^&\s\"']+"
-)
-
-
-def _scrub_error(msg: str, *secret_values: str) -> str:
-    """Redact known secret values, then credential-looking query-param values."""
-    for value in secret_values:
-        if isinstance(value, str) and len(value) >= 6:
-            msg = msg.replace(value, "<redacted>")
-    return _CREDENTIAL_PARAM_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}=<redacted>", msg)
+# app/redact.py is the single choke point that redacts it — primarily
+# VALUE-based (the account's own secrets), with credential-looking parameter
+# names as the fallback for values we do not know.
 
 
 async def _sync_one_account(pool, account: dict) -> None:
@@ -139,7 +122,7 @@ async def _sync_one_account(pool, account: dict) -> None:
             # account's own secret values first — parameter naming is not
             # reliable (RetroAchievements sends its key as "y=").
             creds = account.get("credentials") or {}
-            msg = _scrub_error(msg, *[v for v in creds.values() if isinstance(v, str)])
+            msg = scrub(msg, *[v for v in creds.values() if isinstance(v, str)])
             # log.error, not log.exception: the traceback would re-embed the
             # request URL (credential included) in the container logs.
             log.error("Sync failed for %s: %s", plat, msg)

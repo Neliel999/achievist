@@ -6,7 +6,7 @@ request URL. Several platforms put their secret in that URL's query string
 (Steam syncs with ``?key=<api key>``), so the raw message used to land in the
 in-memory progress feed served by ``GET /api/sync/progress`` to any signed-in
 user, in ``linked_accounts.last_error``, and in ``sync_runs.detail`` — which
-also travels in database dumps. ``_scrub_error`` is the single choke point
+also travels in database dumps. ``app.redact.scrub`` is the single choke point
 that redacts those values; these are DB-free tests of it and of the sink
 wiring in ``_sync_one_account``.
 
@@ -16,7 +16,7 @@ Every secret below is a throwaway stub.
 import httpx
 
 from app import sync
-from app.sync import _scrub_error
+from app.redact import scrub
 
 _STUB_STEAM_KEY = "STUBSTEAMKEY0123456789"
 
@@ -28,7 +28,7 @@ def test_steam_api_key_query_param_is_redacted():
         f"?key={_STUB_STEAM_KEY}&steamid=76561198000000000&include_appinfo=1'"
     )
 
-    scrubbed = _scrub_error(msg)
+    scrubbed = scrub(msg)
 
     assert _STUB_STEAM_KEY not in scrubbed
     assert "key=<redacted>" in scrubbed
@@ -48,7 +48,7 @@ def test_every_credential_param_family_is_redacted():
         "&steamid=76561198000000000"
     )
 
-    scrubbed = _scrub_error(url)
+    scrubbed = scrub(url)
 
     for stub in (
         "STUB-KEY",
@@ -75,7 +75,7 @@ def test_secret_values_are_redacted_regardless_of_param_name():
         f"'https://retroachievements.org/API/API_GetUserSummary.php?z=stubuser&y={_STUB_RA_KEY}&u=stubuser'"
     )
 
-    scrubbed = _scrub_error(msg, _STUB_RA_KEY)
+    scrubbed = scrub(msg, _STUB_RA_KEY)
 
     assert _STUB_RA_KEY not in scrubbed
     assert "y=<redacted>" in scrubbed
@@ -83,7 +83,7 @@ def test_secret_values_are_redacted_regardless_of_param_name():
     assert "z=stubuser" in scrubbed
     # Without the value, the unknown param name alone is not redacted — the
     # fallback list is for known names only, by design.
-    assert _STUB_RA_KEY in _scrub_error(msg)
+    assert _STUB_RA_KEY in scrub(msg)
 
 
 def test_compound_and_camelcase_param_names_are_redacted():
@@ -91,7 +91,7 @@ def test_compound_and_camelcase_param_names_are_redacted():
         "https://example.invalid/oauth"
         "?client_secret=STUB-CS&apiKey=STUB-AK&accessToken=STUB-AT&id_token=STUB-ID"
     )
-    scrubbed = _scrub_error(url)
+    scrubbed = scrub(url)
     for stub in ("STUB-CS", "STUB-AK", "STUB-AT", "STUB-ID"):
         assert stub not in scrubbed
 
@@ -107,16 +107,16 @@ def test_ordinary_error_text_is_left_alone():
         "monkey=banana",
         "the code is 42",
     ):
-        assert _scrub_error(msg) == msg
+        assert scrub(msg) == msg
 
 
 def test_type_name_fallback_survives_the_scrubber():
     """Empty-stringifying exceptions fall back to the type name; keep it."""
-    assert _scrub_error("HTTPStatusError") == "HTTPStatusError"
+    assert scrub("HTTPStatusError") == "HTTPStatusError"
 
 
 def test_empty_string_stays_empty():
-    assert _scrub_error("") == ""
+    assert scrub("") == ""
 
 
 async def test_sync_failure_scrubs_all_three_sinks(monkeypatch):

@@ -106,6 +106,30 @@ export interface AchievementSearchQuery {
   page_size?: number;
 }
 
+// Server-side diagnostics (admin only) — see app/routers/diagnostics.py.
+// `version` is the build reporting itself; "dev" in a checkout.
+export interface Diagnostics {
+  version: string;
+  python: string;
+  platform: string;
+  log_buffer_size: number;
+  log_buffer_capacity: number;
+}
+
+export interface DiagnosticsLogLine {
+  time: string;
+  level: string;
+  logger: string;
+  message: string;
+}
+
+export interface DiagnosticsLogs {
+  lines: DiagnosticsLogLine[];
+  count: number;
+  buffer_size: number;
+  buffer_capacity: number;
+}
+
 export const api = {
   authStatus: () => get<AuthStatus>("/api/auth/status"),
   authSetup: (username: string, password: string) =>
@@ -203,6 +227,17 @@ export const api = {
   createBackup: () => send<{ filename: string }>("/api/backups", "POST"),
   deleteBackup: (filename: string) =>
     send<void>(`/api/backups/${encodeURIComponent(filename)}`, "DELETE"),
+
+  // Diagnostics (admin): the server's own view of its recent log. Secret
+  // values are scrubbed server-side before they get here.
+  diagnostics: () => get<Diagnostics>("/api/diagnostics"),
+  diagnosticsLogs: (limit?: number, level?: string) => {
+    const q = new URLSearchParams();
+    if (limit !== undefined) q.set("limit", String(limit));
+    if (level) q.set("level", level);
+    const qs = q.toString();
+    return get<DiagnosticsLogs>(`/api/diagnostics/logs${qs ? `?${qs}` : ""}`);
+  },
 
   // SGDB art search (per-game art overrides below)
   sgdbSearch: (q: string) => get<SgdbSearchResponse>(`/api/sgdb-search?q=${encodeURIComponent(q)}`),

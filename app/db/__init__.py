@@ -56,15 +56,21 @@ async def apply_schema(pool: AsyncConnectionPool) -> None:
         await conn.execute(schema)
 
 
-async def migrate_single_user_to_admin(pool: AsyncConnectionPool) -> str | None:
+async def migrate_single_user_to_admin(
+    pool: AsyncConnectionPool, password: str | None = None
+) -> str | None:
     """
     One-time migration for deployments that predate multi-user support: if
     there's pre-existing linked_accounts/profile data but no users yet,
     create an admin user, attach all existing data to it, and return the
-    freshly generated password (only non-None the run this actually
-    happens) so it can be surfaced to the operator via logs. A fresh install
-    with no prior data returns None — first-run setup handles that case via
-    the /api/setup endpoint instead.
+    password now in effect for that account (only non-None the run this
+    actually happens) so the caller can hand it to the operator. A fresh
+    install with no prior data returns None — first-run setup handles that
+    case via the /api/setup endpoint instead.
+
+    `password` is the operator-supplied one (ADMIN_PASSWORD in app/config.py);
+    without it a random one is generated here. The value is a credential: the
+    caller owns delivering it (a 0600 file, app/main.py) and must never log it.
     """
     from app.auth import hash_password
     import secrets
@@ -83,7 +89,8 @@ async def migrate_single_user_to_admin(pool: AsyncConnectionPool) -> str | None:
             return None
 
         profile_row = await _fetchrow(conn, "SELECT display_name, avatar_url FROM profile WHERE id = 1")
-        password = secrets.token_urlsafe(12)
+        # An empty ADMIN_PASSWORD means "unset", same as the env default.
+        password = password or secrets.token_urlsafe(12)
         user = await _fetchrow(
             conn,
             "INSERT INTO users (username, password_hash, display_name, avatar_url, is_admin) "

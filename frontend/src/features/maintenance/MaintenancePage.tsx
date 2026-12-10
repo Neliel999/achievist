@@ -1,10 +1,27 @@
 import { useEffect, useState } from "react";
-import { DatabaseBackup, Download, Clock, ImageDown, Trash2, UserPlus, Users } from "lucide-react";
+import {
+  Copy,
+  DatabaseBackup,
+  Download,
+  Clock,
+  ImageDown,
+  RefreshCw,
+  ScrollText,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { api } from "../../api";
+import type { Diagnostics, DiagnosticsLogLine } from "../../api";
 import type { BackupInfo, User } from "../../types";
 import { fmtBytes, fmtRelative } from "../../lib/format";
 import { useToast } from "../../lib/toast";
 import { Surface } from "../../components/ui";
+
+/** One buffered log line, as shown and as bundled by "Copy diagnostics". */
+function fmtLogLine(line: DiagnosticsLogLine): string {
+  return `${line.time} ${line.level.padEnd(8)} ${line.logger}: ${line.message}`;
+}
 
 /**
  * Every section here acts on the whole install, not on one person: the cover
@@ -35,6 +52,7 @@ export function MaintenancePage({ isAdmin }: { isAdmin: boolean }) {
       <CoversSection />
       <HltbSection />
       <BackupsSection />
+      <DiagnosticsSection />
     </div>
   );
 }
@@ -326,6 +344,138 @@ function BackupsSection() {
             ))
           )}
         </div>
+      </Surface>
+    </div>
+  );
+}
+
+/**
+ * The server's own tail of its log. Admin-only like everything else here, and
+ * read-only: the endpoint scrubs configured secrets before answering, so this
+ * bundle is safe to paste into a bug report. Kept deliberately plain — the
+ * value is the text, not the chrome.
+ */
+function DiagnosticsSection() {
+  const [info, setInfo] = useState<Diagnostics | null>(null);
+  const [lines, setLines] = useState<DiagnosticsLogLine[] | null>(null);
+  const [level, setLevel] = useState("WARNING");
+  const [loading, setLoading] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const toast = useToast();
+
+  async function refresh(nextLevel: string = level) {
+    setLoading(true);
+    try {
+      const [details, logs] = await Promise.all([
+        api.diagnostics(),
+        api.diagnosticsLogs(200, nextLevel),
+      ]);
+      setInfo(details);
+      setLines(logs.lines);
+    } catch (e) {
+      toast.error(String(e instanceof Error ? e.message : e));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function copyDiagnostics() {
+    setCopying(true);
+    try {
+      const logs = await api.diagnosticsLogs(200);
+      const bundle = [
+        `Achievist diagnostics — ${new Date().toISOString()}`,
+        `app version: ${info?.version ?? "unknown"}`,
+        `server: python ${info?.python ?? "?"} on ${info?.platform ?? "?"}`,
+        // Path only, never the query string: a pasted report must not carry
+        // whatever happened to be in the URL.
+        `page: ${window.location.pathname}`,
+        `browser: ${navigator.userAgent}`,
+        `log buffer: ${logs.buffer_size}/${logs.buffer_capacity} lines kept, ${logs.lines.length} attached`,
+        "",
+        ...logs.lines.map(fmtLogLine),
+      ].join("\n");
+      // navigator.clipboard only exists in a secure context — a homelab
+      // install reached over plain http on the LAN has none.
+      const clipboard = navigator.clipboard;
+      if (!clipboard) {
+        toast.error("The clipboard needs https — select the lines above and copy them by hand.");
+        return;
+      }
+      await clipboard.writeText(bundle);
+      toast.success("Diagnostics copied — paste them into the report");
+    } catch (e) {
+      toast.error("Could not copy: " + String(e instanceof Error ? e.message : e));
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  return (
+    <div>
+      <div className="mb-2 text-base font-semibold text-slate-100">Diagnostics</div>
+      <p className="mb-3 text-sm text-muted">
+        The server's most recent log lines, kept in memory so a failure can be reported without
+        reaching the container log. Secret values are stripped before they leave the server; the
+        copy button bundles them with the version and browser details.
+      </p>
+
+      <Surface className="p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => refresh()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-white transition hover:bg-accent/90 disabled:opacity-50"
+          >
+            <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+            {loading ? "Loading…" : "Refresh"}
+          </button>
+
+          <select
+            value={level}
+            onChange={(e) => {
+              setLevel(e.target.value);
+              refresh(e.target.value);
+            }}
+            aria-label="Minimum log level"
+            className="rounded-lg border border-line bg-ink-900 px-2.5 py-2 text-sm text-slate-200 outline-none focus:border-accent-soft"
+          >
+            {["DEBUG", "INFO", "WARNING", "ERROR"].map((l) => (
+              <option key={l} value={l}>
+                {l}+
+              </option>
+            ))}
+          </select>
+
+          <button
+            onClick={copyDiagnostics}
+            disabled={copying}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-ink-800 px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-ink-700 disabled:opacity-50"
+          >
+            <Copy size={15} />
+            {copying ? "Copying…" : "Copy diagnostics"}
+          </button>
+
+          {info && (
+            <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-faint">
+              <ScrollText size={13} />
+              v{info.version} · python {info.python} · {info.log_buffer_size}/
+              {info.log_buffer_capacity} lines
+            </span>
+          )}
+        </div>
+
+        <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-900/70 p-3 text-[11px] leading-relaxed text-slate-300">
+          {lines === null
+            ? "Loading…"
+            : lines.length === 0
+              ? `Nothing logged at ${level} or above yet.`
+              : lines.map(fmtLogLine).join("\n")}
+        </pre>
       </Surface>
     </div>
   );

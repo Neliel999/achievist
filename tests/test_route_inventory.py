@@ -95,6 +95,8 @@ EXPECTED_ROUTES: list[tuple[str, str, str]] = [
     ('/api/gog-setup', 'POST', 'gog_setup_submit'),
     ('/api/xbox-360-debug', 'GET', 'xbox_360_debug'),
     ('/api/exophase-debug', 'GET', 'exophase_debug'),
+    ('/api/diagnostics', 'GET', 'diagnostics'),
+    ('/api/diagnostics/logs', 'GET', 'diagnostics_logs'),
     ('/api/img', 'GET', 'proxy_image'),
     ('/{full_path:path}', 'GET', 'spa_fallback'),
 ]

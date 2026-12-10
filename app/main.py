@@ -8,13 +8,15 @@ conflict-free; tests/test_route_inventory.py freezes the surface it mounts.
 
 import asyncio
 import logging
+import os
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
-from app import config, db, jobs
+from app import config, db, jobs, logbuf
 from app.db.accounts import account_exists, upsert_account
 from app.db.repair import cleanup_legacy_xbox_achievement_data
 from app.db.users import get_first_admin_id
@@ -29,6 +31,7 @@ from app.routers import (
     admin as admin_routes,
     auth as auth_routes,
     debug as debug_routes,
+    diagnostics as diagnostics_routes,
     games as games_routes,
     img as img_routes,
     leaderboard as leaderboard_routes,
@@ -42,7 +45,74 @@ from app.sync import run_sync
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
+# Keep the tail of the log in memory alongside the normal stderr handler, for
+# GET /api/diagnostics/logs (see app/logbuf.py — bounded, and redacted on read).
+logbuf.install()
 log = logging.getLogger(__name__)
+
+# The generated admin password is handed over the same way the platform tokens
+# are: as a 0600 file in the container's state dir (_TOKEN_FILE in
+# app/xbox_auth.py and app/psn_auth.py, and IMG_PROXY_CACHE_DIR). Never in a
+# log line — journald/docker logs are readable by anyone with host access and
+# get pasted into bug reports verbatim.
+_ADMIN_PASSWORD_FILE = Path("/data/admin_initial_password.txt")
+
+
+def _write_admin_password_file(password: str) -> bool:
+    """Write the generated admin password 0600. False if that failed.
+
+    0600 before the first byte: O_CREAT's mode only applies to a file this
+    call creates, and an existing wider-mode file must not hold the plaintext
+    even momentarily, so the descriptor is fchmod'ed before the write.
+    O_NOFOLLOW refuses a symlink planted at the path (the open fails with
+    ELOOP) rather than following it to somewhere we cannot chmod.
+    """
+    try:
+        _ADMIN_PASSWORD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(
+            _ADMIN_PASSWORD_FILE,
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+            0o600,
+        )
+        try:
+            os.fchmod(fd, 0o600)  # the mode that matters, before any write
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+        except OSError:
+            os.close(fd)
+            raise
+        with handle:
+            handle.write(password + "\n")
+        # Belt and braces: fchmod above is what guarantees the pre-write mode,
+        # this re-asserts it on the path (and would catch a replacement).
+        os.chmod(_ADMIN_PASSWORD_FILE, 0o600)
+        return True
+    except OSError as e:
+        log.error(
+            "Could not write the generated admin password to %s: %s",
+            _ADMIN_PASSWORD_FILE, e,
+        )
+        return False
+
+
+def _announce_admin_migration(*, password_from_env: bool, generated: str | None = None) -> None:
+    """Tell the operator an admin account was created — never with the password."""
+    log.warning("=" * 60)
+    log.warning("Migrated existing data to a new admin account (username: admin).")
+    if password_from_env:
+        log.warning("Password: the value of ADMIN_PASSWORD from the environment.")
+    elif generated and _write_admin_password_file(generated):
+        log.warning(
+            "Password written to %s (permissions 0600) — delete it after "
+            "changing the password.", _ADMIN_PASSWORD_FILE,
+        )
+    else:
+        log.warning(
+            "No password was logged, and it could not be written to %s. Set "
+            "ADMIN_PASSWORD and restart, or reset the admin password in the database.",
+            _ADMIN_PASSWORD_FILE,
+        )
+    log.warning("Log in and change this password from Account Settings.")
+    log.warning("=" * 60)
 
 
 @asynccontextmanager
@@ -51,15 +121,16 @@ async def lifespan(app: FastAPI):
     await db.apply_schema(pool)
 
     # One-time migration: deployments that predate multi-user support get
-    # their existing data attached to a freshly created admin account.
-    generated_password = await db.migrate_single_user_to_admin(pool)
-    if generated_password:
-        log.warning("=" * 60)
-        log.warning("Migrated existing data to a new admin account.")
-        log.warning("  username: admin")
-        log.warning("  password: %s", generated_password)
-        log.warning("Log in and change this password from Account Settings.")
-        log.warning("=" * 60)
+    # their existing data attached to a freshly created admin account. The
+    # password is never logged: it either came from ADMIN_PASSWORD (so the
+    # operator already has it) or is written to a 0600 file.
+    admin_password = config.ADMIN_PASSWORD or None
+    migrated_password = await db.migrate_single_user_to_admin(pool, password=admin_password)
+    if migrated_password:
+        _announce_admin_migration(
+            password_from_env=bool(admin_password),
+            generated=None if admin_password else migrated_password,
+        )
 
     # One-time migration: seed DB-backed accounts from any legacy .env config.
     # Only fills in platforms that don't already have a connected account, so
@@ -121,11 +192,11 @@ app.include_router(ops_routes.router)
 app.include_router(accounts_routes.router)
 app.include_router(setup_routes.router)
 app.include_router(debug_routes.router)
+app.include_router(diagnostics_routes.router)
 app.include_router(img_routes.router)
 
 
 import mimetypes
-import os
 
 # Serve the built React SPA from app/webdist (produced by `vite build`).
 # Falls back to the legacy static dir if the build output isn't present.
