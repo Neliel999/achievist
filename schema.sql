@@ -222,3 +222,39 @@ CREATE TABLE IF NOT EXISTS profile (
     CHECK (id = 1)
 );
 INSERT INTO profile (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Series: editorial groupings of games (e.g. "Persona"), manually curated.
+-- Membership is per platform_games row; read paths merge rows that share a
+-- positive igdb_id so a game owned on several platforms counts once.
+CREATE TABLE IF NOT EXISTS series (
+    id          SERIAL PRIMARY KEY,
+    name        TEXT NOT NULL,
+    slug        TEXT UNIQUE NOT NULL,
+    description TEXT,
+    icon_url    TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Landscape hero art (SteamGridDB hero/grid) shown full-bleed on the series
+-- card; when NULL the list falls back to the first member game's SGDB cover.
+ALTER TABLE series ADD COLUMN IF NOT EXISTS hero_url TEXT;
+
+CREATE TABLE IF NOT EXISTS game_series (
+    series_id   INT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    game_id     INT NOT NULL REFERENCES platform_games(id) ON DELETE CASCADE,
+    order_index INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (series_id, game_id)
+);
+CREATE INDEX IF NOT EXISTS idx_game_series_game ON game_series(game_id);
+-- A membership can carry several tags (e.g. FF7 Remake is both 'main' and
+-- 'remake'), so tags are their own table keyed off the membership.
+CREATE TABLE IF NOT EXISTS game_series_tag (
+    series_id  INT NOT NULL,
+    game_id    INT NOT NULL,
+    entry_type TEXT NOT NULL,   -- main | spin-off | remake | collection (validated in the API)
+    PRIMARY KEY (series_id, game_id, entry_type),
+    FOREIGN KEY (series_id, game_id) REFERENCES game_series(series_id, game_id) ON DELETE CASCADE
+);
+-- The unreleased first cut of this feature stored a single entry_type column
+-- on game_series; drop it for anyone who ran that build, tags now live in
+-- game_series_tag.
+ALTER TABLE game_series DROP COLUMN IF EXISTS entry_type;

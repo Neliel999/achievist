@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Gamepad2, Settings2, BarChart3, Activity, Wrench, Trophy, Crown, House, SlidersHorizontal } from "lucide-react";
+import { Gamepad2, Settings2, BarChart3, Activity, Wrench, Trophy, Crown, House, Layers, SlidersHorizontal } from "lucide-react";
 
 /** Route for a tab key — tabs are real routes now, so nav items are links. */
 export function tabPath(key: Tab): string {
@@ -9,6 +9,7 @@ export function tabPath(key: Tab): string {
 export type Tab =
   | "home"
   | "games"
+  | "series"
   | "achievements"
   | "activity"
   | "accounts"
@@ -20,6 +21,7 @@ export type Tab =
 const TABS: { key: Tab; label: string; icon: React.ReactNode; adminOnly?: boolean }[] = [
   { key: "home", label: "Home", icon: <House size={16} /> },
   { key: "games", label: "Games", icon: <Gamepad2 size={16} /> },
+  { key: "series", label: "Series", icon: <Layers size={16} /> },
   { key: "achievements", label: "Achievements", icon: <Trophy size={16} /> },
   { key: "activity", label: "Activity", icon: <Activity size={16} /> },
   { key: "accounts", label: "Accounts", icon: <Settings2 size={16} /> },

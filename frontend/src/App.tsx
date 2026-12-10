@@ -25,6 +25,8 @@ import { MaintenancePage } from "./features/maintenance/MaintenancePage.tsx";
 import { GameDetailPage } from "./features/games/GameDetailPage.tsx";
 import { GameComparePage } from "./features/leaderboard/GameComparePage.tsx";
 import { PreferencesPage } from "./features/preferences/PreferencesPage";
+import { SeriesPage } from "./features/series/SeriesPage.tsx";
+import { SeriesDetailPage } from "./features/series/SeriesDetailPage.tsx";
 
 // Statistics pulls in recharts (~340 kB); load it only when the tab is opened.
 const StatisticsPage = lazy(() =>
@@ -207,6 +209,8 @@ export default function App() {
               <Route path="/" element={<HomePage />} />
               <Route path="/games" element={<GamesPage summary={summary} />} />
               <Route path="/games/:id" element={<GameDetailPage />} />
+              <Route path="/series" element={<SeriesPage />} />
+              <Route path="/series/:slug" element={<SeriesDetailPage />} />
               <Route path="/achievements" element={<AchievementsPage />} />
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/accounts" element={<AccountsPage />} />

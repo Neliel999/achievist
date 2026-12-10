@@ -18,6 +18,8 @@ import type {
   SharedGamesResponse,
   RecentUnlocksResponse,
   SgdbSearchResponse,
+  SeriesDetail,
+  SeriesSummary,
   Summary,
   SyncProgress,
   User,
@@ -232,4 +234,41 @@ export const api = {
     });
     return get<AchievementSearchResponse>(`/api/achievements/search?${params.toString()}`);
   },
+
+  seriesList: () => get<SeriesSummary[]>("/api/series"),
+  seriesDetail: (slug: string, entryType?: string) =>
+    get<SeriesDetail>(`/api/series/${encodeURIComponent(slug)}${entryType ? `?entry_type=${entryType}` : ""}`),
+  createSeries: (body: {
+    name: string;
+    slug?: string;
+    description?: string | null;
+    icon_url?: string | null;
+    hero_url?: string | null;
+  }) => send<SeriesSummary>("/api/series", "POST", body),
+  updateSeries: (
+    id: number,
+    body: Partial<{
+      name: string;
+      slug: string;
+      description: string | null;
+      icon_url: string | null;
+      hero_url: string | null;
+    }>,
+  ) => send<SeriesSummary>(`/api/series/${id}`, "PATCH", body),
+  addSeriesGame: (id: number, body: { game_id: number; order_index?: number; entry_types?: string[] }) =>
+    send<{ series_id: number; game_id: number; order_index: number; entry_types: string[] }>(
+      `/api/series/${id}/games`,
+      "POST",
+      body,
+    ),
+  addSeriesGamesBulk: (id: number, body: { game_ids: number[]; entry_types?: string[] }) =>
+    send<{ added: number[]; skipped: number[] }>(`/api/series/${id}/games/bulk`, "POST", body),
+  updateSeriesGame: (id: number, gameId: number, body: { entry_types?: string[]; order_index?: number }) =>
+    send<{ series_id: number; game_id: number; order_index: number; entry_types: string[] }>(
+      `/api/series/${id}/games/${gameId}`,
+      "PATCH",
+      body,
+    ),
+  removeSeriesGame: (id: number, gameId: number) =>
+    send<void>(`/api/series/${id}/games/${gameId}`, "DELETE"),
 };

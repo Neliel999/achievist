@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Trophy, Clock, Calendar, Coins, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud, Timer } from "lucide-react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Trophy, Clock, Calendar, Coins, ExternalLink, Layers, Lock, ImageUp, Search, RefreshCw, DownloadCloud, Timer } from "lucide-react";
 import { api } from "../../api";
 import type { Achievement, GameDetail } from "../../types";
 import { fmtPlaytime, fmtDate, fmtNum, fmtHours } from "../../lib/format";
@@ -227,6 +227,23 @@ export function GameDetailPage() {
                   </Button>
                 )}
               </div>
+              {game && game.series && game.series.length > 0 && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1 text-muted">
+                    <Layers size={12} className="text-faint" />
+                    Series:
+                  </span>
+                  {game.series.map((s) => (
+                    <Link
+                      key={s.id}
+                      to={`/series/${s.slug}`}
+                      className="inline-flex items-center rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 font-medium text-accent transition hover:bg-accent/20"
+                    >
+                      {s.name}
+                    </Link>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
