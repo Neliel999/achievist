@@ -55,14 +55,24 @@ export default function App() {
   // and scroll to top — except on back/forward, where the scroll position is
   // the point. The initial mount is skipped: on first load focus must stay on
   // <body> so the first Tab reaches the skip link.
+  //
+  // Only a pathname change counts as navigation. Filter tweaks and expanding a
+  // library deck are `replace` navigations that keep the pathname, but they
+  // still flip navType (PUSH -> REPLACE on the first one), which used to re-fire
+  // this effect and yank the page to the top — the deck opened off-screen and
+  // the next tap closed it again. prevPathname gates both the focus move and
+  // the scroll so query-string-only changes leave the viewport alone.
+  const prevPathname = useRef(location.pathname);
   const isFirstNav = useRef(true);
   useEffect(() => {
+    const pathChanged = prevPathname.current !== location.pathname;
+    prevPathname.current = location.pathname;
     if (isFirstNav.current) {
       isFirstNav.current = false;
-    } else {
+    } else if (pathChanged) {
       mainRef.current?.focus({ preventScroll: true });
     }
-    if (navType !== "POP") window.scrollTo(0, 0);
+    if (pathChanged && navType !== "POP") window.scrollTo(0, 0);
   }, [location.pathname, navType]);
 
   // Accent presets are plain CSS vars (TW4 utilities reference them).

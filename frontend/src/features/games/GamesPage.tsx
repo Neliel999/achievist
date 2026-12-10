@@ -72,19 +72,22 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   // The deck whose per-platform cards are fanned out, from ?deck=<canonical id>.
   const deckParam = searchParams.get("deck");
   const expandedDeck = deckParam ? Number(deckParam) : null;
-  // A press anywhere outside the expanded deck's wrapper (marked with
-  // data-deck-expanded) collapses the deck (clears ?deck=), not just a press
+  // A click anywhere outside the expanded deck's wrapper (marked with
+  // data-deck-expanded) collapses the deck (clears ?deck=), not just a click
   // on the front card. Data attribute instead of a ref so it works on the
-  // motion.div wrapper regardless of ref forwarding.
+  // motion.div wrapper regardless of ref forwarding. It has to be "click", not
+  // "pointerdown": on a touch screen a scroll gesture begins with a
+  // pointerdown, so the press that scrolled the page away also collapsed the
+  // fan that had just been expanded. A scroll never fires click.
   useEffect(() => {
     if (expandedDeck === null) return;
-    const onPointerDown = (e: PointerEvent) => {
+    const onClick = (e: MouseEvent) => {
       const t = e.target as Element | null;
       if (t && t.closest("[data-deck-expanded]")) return;
       updateParam("deck", "");
     };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
   }, [expandedDeck]);
 
   // FLIP transition for card reordering (sort changes) and the sort pill;
