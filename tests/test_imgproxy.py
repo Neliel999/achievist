@@ -73,6 +73,35 @@ def test_host_allowed_rejects_unknown_host_and_lookalikes():
     assert not imgproxy.host_allowed("https://steamstatic.com.evil.com/x.png")
 
 
+def test_host_allowed_psn_payload_image_hosts():
+    # m.np.playstation.com only serves JSON. The image URLs inside its payloads
+    # are on other PSN CDNs, and app/platforms/psn.py stores them verbatim
+    # (trophyIconUrl, trophyTitleIconUrl, legacy trophy icons), so a grep for
+    # URL bases in app/ never finds them — they must be allowlisted explicitly.
+    assert imgproxy.host_allowed(
+        "https://image.api.playstation.com/trophy/MjE0Ng==/abc.png"
+    )
+    assert imgproxy.host_allowed(
+        "https://psnobj.prod.dl.playstation.net/psnobj/MjE0Ng==/trophy.png"
+    )
+    assert imgproxy.host_allowed(
+        "https://nsx.np.dl.playstation.net/nsx/nsx/MjE0Ng==/trophy.png"
+    )
+    assert imgproxy.host_allowed(
+        "https://trophy01.np.community.playstation.net/trophy/np/MjE0Ng==/x.png"
+    )
+
+
+def test_host_allowed_rejects_psn_lookalikes():
+    # Dot-suffix matching: a hyphenated or extra-label prefix is not a subdomain.
+    assert not imgproxy.host_allowed("https://evil-image.api.playstation.com/x.png")
+    assert not imgproxy.host_allowed("https://notplaystation.net/x.png")
+    assert not imgproxy.host_allowed("https://nl.playstation.net/x.png")
+    assert not imgproxy.host_allowed("https://image.api.playstation.com.evil.com/x.png")
+    assert not imgproxy.host_allowed("https://nsx.np.dl.playstation.net.evil.com/x.png")
+    assert not imgproxy.host_allowed("https://np.community.playstation.net.evil.com/x.png")
+
+
 def test_host_allowed_rejects_non_http_scheme_userinfo_and_ports():
     assert not imgproxy.host_allowed("file:///etc/passwd")
     assert not imgproxy.host_allowed("ftp://cdn2.steamgriddb.com/x.png")
