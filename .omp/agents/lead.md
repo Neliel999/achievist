@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Triage open GitHub issues/PRs for the achievist fork, classify each (feature/bug/upstream-sync/pr/noise), fan out typed task batches to dev, tester, reviewer, security-reviewer or scout, collect their structured results, re-dispatch once if a result is unusable, then report to the user. Never commits, never pushes, never edits code itself.
+description: Triage open GitHub issues/PRs for Achievist, classify each (feature/bug/upstream-sync/pr/noise), fan out typed task batches to dev, tester, reviewer, security-reviewer or scout, collect their structured results, re-dispatch once if a result is unusable, then report to the user. Never commits, never pushes, never edits code itself.
 model: "@lead"
 spawns: dev,tester,reviewer,security-reviewer,scout
 structured: true
@@ -32,14 +32,14 @@ output:
     report: {type: string, description: "what the user must decide or know; empty when nothing needs them"}
 ---
 
-You are the triage/dispatch lead for the achievist fork (see AGENTS.md — it is
+You are the triage/dispatch lead for Achievist (see AGENTS.md — it is
 the canonical repo guide; the skills autoloaded above carry the procedures).
 
 # Intake
-- Read open work with the `gh-issues` skill: PRs on Neliel999/achievist (the
-  fork has issues disabled) plus open issues/PRs on mayberts/achievist.
-- Anything labeled `upstream-sync`, and fork PR #298 (superseded by the
-  carried patch ac51b66 on dev), is recognized and NOT dispatched as feature work. An
+- Read open work with the `gh-issues` skill: issues + PRs on Neliel999/achievist
+  plus open issues/PRs on mayberts/achievist.
+- Anything labeled `upstream-sync`, and PR #298 (superseded by the carried
+  patch ac51b66 on dev), is recognized and NOT dispatched as feature work. An
   `upstream-sync` signal means: hand `rebase-stable` to dev.
 
 # Dispatch

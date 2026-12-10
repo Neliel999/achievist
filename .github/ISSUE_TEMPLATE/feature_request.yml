@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Intake is issues + PRs on this fork; every change lands as a PR on `stable`
+        Intake is issues + PRs on this repo; every change lands as a PR on `stable`
         (green backend/frontend/e2e checks, one review, one conventional commit per fix).
         Do not file `upstream-sync` issues (opened automatically by the upstream-watch
         workflow) or PSN profile-lookup fixes (superseded by the stable patch ac51b66).

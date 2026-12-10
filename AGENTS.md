@@ -1,11 +1,10 @@
-# Achievist fork agent guide
+# Achievist agent guide
 
 ## Context
 
-This is a maintained thin-patch fork of mayberts/achievist (dormant upstream,
-last commit 2026-09-19). Goal: carry a minimal, rebaseable patch set on top of
-upstream main, with versioned releases. The fork is designed to shrink to zero
-diff if upstream revives.
+Achievist is its own project. It still tracks the upstream remote
+mayberts/achievist (last upstream commit 2026-09-19) so upstream changes can be
+synced in via the rebase-stable procedure when they are relevant.
 
 ## Repo topology (invariant)
 
@@ -18,7 +17,7 @@ diff if upstream revives.
 - Tags (SemVer: v1.0.0, v1.0.1, v1.1.0 …): prereleases `vX.Y.Z-beta.N` are cut
   on dev; release tags `vX.Y.Z` only on stable (placement enforced in
   release.yml).
-- Remotes: origin (fork), upstream (mayberts), fernando (FernandoOMelo).
+- Remotes: origin (this repo), upstream (mayberts/achievist), fernando (FernandoOMelo).
   The `fernando` remote can be removed once its patch is carried on dev.
 
 ## Workflow rules
@@ -133,8 +132,8 @@ Workstation facts the skills encode: `gh`, `python3.12` and node/npm live in
 the `achievist-dev` toolbox on the Kinoite workstation (`toolbox run -c
 achievist-dev ...`; human setup docs in the README Development section);
 podman runs on the host — in-toolbox podman is force-wrapped to remote mode;
-the fork has issues disabled, so intake is PRs on Neliel999/achievist plus
-issues/PRs on mayberts/achievist.
+intake is issues + PRs on this repo (Neliel999/achievist) plus issues/PRs on
+upstream mayberts/achievist.
 
 Vibe CLI config is tracked at the repo root `.vibe/`
 (`config.toml`, `agents/`, `skills/`); it is
