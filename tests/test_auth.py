@@ -5,6 +5,9 @@ handling works, though most other endpoints don't scope by user yet (that's
 a separate follow-up).
 """
 
+import logging
+import stat
+
 import httpx
 import pytest
 
@@ -141,3 +144,92 @@ async def test_migrate_single_user_to_admin_attaches_existing_data(db_conn):
 async def test_migrate_single_user_to_admin_noop_on_fresh_install(db_conn):
     pool = await get_pool()
     assert await migrate_single_user_to_admin(pool) is None
+
+
+async def _seed_legacy_row(db_conn) -> None:
+    """Pre-multi-user data: a linked account with no user_id, nothing else."""
+    await _fetchrow(
+        db_conn,
+        "INSERT INTO linked_accounts (platform, external_id, display_name) "
+        "VALUES ('steam', '111', 'Old Profile Name') RETURNING id",
+    )
+    await db_conn.commit()
+
+
+async def test_migrate_single_user_to_admin_uses_the_supplied_password(db_conn):
+    """ADMIN_PASSWORD (config.ADMIN_PASSWORD) wins over a generated one."""
+    await _seed_legacy_row(db_conn)
+    supplied = "supplied-by-the-operator"
+    assert await migrate_single_user_to_admin(await get_pool(), password=supplied) == supplied
+
+    admin = await get_user_by_username(db_conn, "admin")
+    assert auth.verify_password(supplied, admin["password_hash"])
+
+
+async def test_migrate_single_user_to_admin_generates_when_the_password_is_empty(db_conn):
+    """An unset ADMIN_PASSWORD arrives as "" — that must mean "generate one",
+    not "the admin's password is the empty string"."""
+    await _seed_legacy_row(db_conn)
+    password = await migrate_single_user_to_admin(await get_pool(), password="")
+    assert password
+    admin = await get_user_by_username(db_conn, "admin")
+    assert auth.verify_password(password, admin["password_hash"])
+    assert not auth.verify_password("", admin["password_hash"])
+
+
+def test_admin_migration_announcement_never_logs_the_password(caplog, monkeypatch, tmp_path):
+    """The finding this closes: the generated password used to be logged in
+    plaintext. It goes to a 0600 file instead, and the log may only name it."""
+    from app import main as app_main
+
+    password = "generated-Password-do-not-log-4f9a"
+    target = tmp_path / "admin_initial_password.txt"
+    monkeypatch.setattr(app_main, "_ADMIN_PASSWORD_FILE", target)
+
+    with caplog.at_level(logging.WARNING):
+        app_main._announce_admin_migration(password_from_env=False, generated=password)
+
+    assert password not in caplog.text
+    assert "admin" in caplog.text
+    # The file is the delivery mechanism, so its mode is part of the fix.
+    assert target.read_text().rstrip("\n") == password
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert str(target) in caplog.text
+    assert "delete it after changing the password" in caplog.text
+
+
+def test_admin_migration_from_env_logs_no_password_and_writes_no_file(caplog, monkeypatch, tmp_path):
+    from app import main as app_main
+
+    secret = "env-Admin-Password-do-not-log-1c3e"
+    monkeypatch.setattr(app_main.config, "ADMIN_PASSWORD", secret)
+    target = tmp_path / "admin_initial_password.txt"
+    monkeypatch.setattr(app_main, "_ADMIN_PASSWORD_FILE", target)
+
+    with caplog.at_level(logging.WARNING):
+        app_main._announce_admin_migration(password_from_env=True)
+
+    assert secret not in caplog.text
+    assert "ADMIN_PASSWORD" in caplog.text
+    # The operator already has the password; nothing to write out.
+    assert not target.exists()
+
+
+def test_admin_migration_announcement_warns_when_the_file_cannot_be_written(
+    caplog, monkeypatch, tmp_path
+):
+    """Read-only /data (a dev checkout, a locked-down container): say what to
+    do instead — still without the password."""
+    from app import main as app_main
+
+    password = "generated-Password-do-not-log-77bd"
+    # A file where a directory must be, so mkdir()/open() cannot work.
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x")
+    monkeypatch.setattr(app_main, "_ADMIN_PASSWORD_FILE", blocker / "admin_initial_password.txt")
+
+    with caplog.at_level(logging.WARNING):
+        app_main._announce_admin_migration(password_from_env=False, generated=password)
+
+    assert password not in caplog.text
+    assert "ADMIN_PASSWORD" in caplog.text

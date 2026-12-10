@@ -50,6 +50,12 @@ DATABASE_URL = os.getenv(
     "postgresql://pantheon:pantheon@db:5432/pantheon",
 )
 
+# Optional initial password for the admin account created by the legacy
+# single-user migration (app.db.migrate_single_user_to_admin). Only ever used
+# the once: when unset, a random password is generated and written to a 0600
+# file in the container's data dir instead. Neither path logs the value.
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+
 IGDB_CLIENT_ID = os.getenv("IGDB_CLIENT_ID", "")
 IGDB_CLIENT_SECRET = os.getenv("IGDB_CLIENT_SECRET", "")
 

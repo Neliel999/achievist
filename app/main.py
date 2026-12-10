@@ -8,8 +8,10 @@ conflict-free; tests/test_route_inventory.py freezes the surface it mounts.
 
 import asyncio
 import logging
+import os
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -44,6 +46,53 @@ logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 
+# The generated admin password is handed over the same way the platform tokens
+# are: as a 0600 file in the container's state dir (_TOKEN_FILE in
+# app/xbox_auth.py and app/psn_auth.py, and IMG_PROXY_CACHE_DIR). Never in a
+# log line — journald/docker logs are readable by anyone with host access and
+# get pasted into bug reports verbatim.
+_ADMIN_PASSWORD_FILE = Path("/data/admin_initial_password.txt")
+
+
+def _write_admin_password_file(password: str) -> bool:
+    """Write the generated admin password 0600. False if that failed."""
+    try:
+        _ADMIN_PASSWORD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        # O_CREAT's mode applies only to a file this call creates, so chmod
+        # afterwards as well: an older file must not keep its wider mode.
+        fd = os.open(_ADMIN_PASSWORD_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(password + "\n")
+        os.chmod(_ADMIN_PASSWORD_FILE, 0o600)
+        return True
+    except OSError as e:
+        log.error(
+            "Could not write the generated admin password to %s: %s",
+            _ADMIN_PASSWORD_FILE, e,
+        )
+        return False
+
+
+def _announce_admin_migration(*, password_from_env: bool, generated: str | None = None) -> None:
+    """Tell the operator an admin account was created — never with the password."""
+    log.warning("=" * 60)
+    log.warning("Migrated existing data to a new admin account (username: admin).")
+    if password_from_env:
+        log.warning("Password: the value of ADMIN_PASSWORD from the environment.")
+    elif generated and _write_admin_password_file(generated):
+        log.warning(
+            "Password written to %s (permissions 0600) — delete it after "
+            "changing the password.", _ADMIN_PASSWORD_FILE,
+        )
+    else:
+        log.warning(
+            "No password was logged, and it could not be written to %s. Set "
+            "ADMIN_PASSWORD and restart, or reset the admin password in the database.",
+            _ADMIN_PASSWORD_FILE,
+        )
+    log.warning("Log in and change this password from Account Settings.")
+    log.warning("=" * 60)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -51,15 +100,16 @@ async def lifespan(app: FastAPI):
     await db.apply_schema(pool)
 
     # One-time migration: deployments that predate multi-user support get
-    # their existing data attached to a freshly created admin account.
-    generated_password = await db.migrate_single_user_to_admin(pool)
-    if generated_password:
-        log.warning("=" * 60)
-        log.warning("Migrated existing data to a new admin account.")
-        log.warning("  username: admin")
-        log.warning("  password: %s", generated_password)
-        log.warning("Log in and change this password from Account Settings.")
-        log.warning("=" * 60)
+    # their existing data attached to a freshly created admin account. The
+    # password is never logged: it either came from ADMIN_PASSWORD (so the
+    # operator already has it) or is written to a 0600 file.
+    admin_password = config.ADMIN_PASSWORD or None
+    migrated_password = await db.migrate_single_user_to_admin(pool, password=admin_password)
+    if migrated_password:
+        _announce_admin_migration(
+            password_from_env=bool(admin_password),
+            generated=None if admin_password else migrated_password,
+        )
 
     # One-time migration: seed DB-backed accounts from any legacy .env config.
     # Only fills in platforms that don't already have a connected account, so
@@ -125,7 +175,6 @@ app.include_router(img_routes.router)
 
 
 import mimetypes
-import os
 
 # Serve the built React SPA from app/webdist (produced by `vite build`).
 # Falls back to the legacy static dir if the build output isn't present.
