@@ -6,6 +6,7 @@ a separate follow-up).
 """
 
 import logging
+import os
 import stat
 
 import httpx
@@ -233,3 +234,43 @@ def test_admin_migration_announcement_warns_when_the_file_cannot_be_written(
 
     assert password not in caplog.text
     assert "ADMIN_PASSWORD" in caplog.text
+
+
+def test_admin_password_file_tightens_a_preexisting_wider_mode_file(
+    monkeypatch, tmp_path
+):
+    """A pre-existing 0644 file must not hold the plaintext at 0644 even for
+    the duration of one write: the descriptor is fchmod'ed before the write."""
+    from app import main as app_main
+
+    password = "generated-Password-do-not-log-0a7c"
+    target = tmp_path / "admin_initial_password.txt"
+    target.write_text("stale\n")
+    os.chmod(target, 0o644)
+    monkeypatch.setattr(app_main, "_ADMIN_PASSWORD_FILE", target)
+
+    assert app_main._write_admin_password_file(password) is True
+
+    assert target.read_text().rstrip("\n") == password
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_admin_password_file_refuses_a_symlink(caplog, monkeypatch, tmp_path):
+    """O_NOFOLLOW: a symlink at the path is refused rather than followed to a
+    file the app cannot chmod — and the password still never reaches the log."""
+    from app import main as app_main
+
+    password = "generated-Password-do-not-log-5e21"
+    elsewhere = tmp_path / "elsewhere.txt"
+    elsewhere.write_text("untouched\n")
+    link = tmp_path / "admin_initial_password.txt"
+    link.symlink_to(elsewhere)
+    monkeypatch.setattr(app_main, "_ADMIN_PASSWORD_FILE", link)
+
+    with caplog.at_level(logging.WARNING):
+        assert app_main._write_admin_password_file(password) is False
+
+    # The link was refused, so neither the target nor a new file got written.
+    assert elsewhere.read_text() == "untouched\n"
+    assert link.is_symlink()
+    assert password not in caplog.text

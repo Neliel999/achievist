@@ -5,18 +5,20 @@ host, which the person who hit the error usually cannot read — so a bug report
 starts with "it broke" and no evidence. Keeping the last N lines in the
 process lets them open Maintenance → Diagnostics, copy, and paste.
 
-Two properties this module exists to guarantee:
+Three properties this module exists to guarantee:
 
 * Bounded. This is a support tool, not log retention: ``MAX_LINES`` and the
-  oldest line goes (a ``deque`` with ``maxlen``). Logging stays cheap, and a
-  log storm cannot grow the process.
+  oldest line goes (a ``deque`` with ``maxlen``), and no single message is
+  stored beyond ``HARD_CAP``. Logging stays cheap, and a log storm cannot grow
+  the process.
 
-* Redacted on READ. Every configured secret value (app/config.py) is scrubbed
-  by exact match, plus field-shaped patterns (``password=``, ``token:``,
-  ``npsso=``, URL userinfo, bearer headers) for anything that arrives through
-  a message template rather than a config value. Read time and not write time
-  on purpose: config values are only all known at read time, so a line logged
-  early (import order, a pre-migration state) is still scrubbed when served.
+* Redacted on READ, then truncated. Scrubbing is value-based (app/redact.py),
+  so it needs the whole secret to recognise it — truncating first would ship
+  a recognisable fragment of a secret that straddles the cut. The buffer
+  therefore stores up to ``HARD_CAP`` characters and ``read()`` scrubs before
+  cutting down to ``MAX_MESSAGE_CHARS``. Read time is also when every
+  configured secret is known, so a line logged before the config was
+  populated is still scrubbed when served.
 
 Scrubbing is a safety net, not a licence to log secrets: code must not format
 credentials into log lines in the first place (see app/main.py's admin
@@ -29,102 +31,39 @@ it — the level filter on GET /api/diagnostics/logs can only narrow that.
 
 import collections
 import logging
-import re
 import threading
-import urllib.parse
 
 from datetime import datetime, timezone
+
+from app.redact import CONFIG_SECRET_ATTRS, config_secret_values, scrub
 
 # Lines kept per process. 1000 lines is a few hundred KB even with long
 # tracebacks, and covers a failed sync or a startup that went wrong.
 MAX_LINES = 1000
 
-# Longest single message kept. `maxlen` bounds the *number* of entries, not
-# their size, so one runaway traceback (a giant HTML dump rendered through
-# repr(), a recursive cause chain) would otherwise sit in memory in full and
-# be shipped to the browser on every read.
+# What read() hands out per message.
 MAX_MESSAGE_CHARS = 8000
 
-# Every app.config attribute that holds a credential. Read at read time so the
-# tests (and a future config reload) can change one without rebuilding state.
-_SECRET_ATTRS = (
-    "STEAM_API_KEY",
-    "RA_API_KEY",
-    "XBOX_REFRESH_TOKEN",
-    "SGDB_API_KEY",
-    "IGDB_CLIENT_ID",
-    "IGDB_CLIENT_SECRET",
-    "GOG_CLIENT_SECRET",
-    "WARGAMING_APP_ID",
-    "EXOPHASE_PLAYER_ID",
-    "EXOPHASE_REMEMBERME",
-    "EXOPHASE_XF_USER",
-    "EXOPHASE_ACCESS_TOKEN",
-    "GOOGLE_SEARCH_API_KEY",
-    "ADMIN_PASSWORD",
-)
+# What emit() keeps. Must stay well above MAX_MESSAGE_CHARS: a secret that
+# straddles the read()-time cut has to be complete in the buffer, or the
+# value-based replacement cannot recognise it and a fragment leaks. 64 KiB is
+# still a hard ceiling, so a runaway traceback cannot sit in memory in full.
+HARD_CAP = 64_000
 
-# Shortest value worth scrubbing by exact match. A two-character "secret"
-# would match inside ordinary words and shred every line; no real API key,
-# token or password is that short.
-_MIN_SECRET_LEN = 6
+_TRUNCATED = "\n… (truncated)"
 
-# Field-shaped secrets in free text — "password=hunter2", "token: abc",
-# '"npsso":"..."', "client_secret=..." — the shapes a request/response dump or
-# an upstream error message produces. The value is replaced, the field kept, so
-# a line stays readable ("login failed: password=***").
-_FIELD_NAMES = (
-    r"password|passwd|pwd|secret|client[_-]?secret"
-    r"|access[_-]?token|refresh[_-]?token|token"
-    r"|npsso|api[_-]?key|apikey|remember[_-]?me|rememberme"
-    r"|ticket|cookie|session|authorization"
-)
-_FIELD_RE = re.compile(
-    rf"(?i)\b((?:{_FIELD_NAMES})\"?\s*[:=]\s*\"?)[^\s,;&\"'}}\]]+"
-)
-# "Authorization: Bearer eyJ..." — the scheme carries no field name.
-_BEARER_RE = re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{6,}")
-# Credentials embedded in a URL: scheme://user:password@host.
-_URL_CRED_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)([^/\s:@]+):[^/\s@]+@")
+# Kept as a module attribute for the endpoints' documentation and the tests;
+# the canonical list (GW2_API_KEY included) lives in app/redact.py.
+_SECRET_ATTRS = CONFIG_SECRET_ATTRS
 
 
 def _secret_values() -> list[str]:
-    """Configured secret values worth scrubbing, longest first.
-
-    Longest first matters: when one secret is a substring of another, the
-    shorter one must not be replaced first and leave a recognisable fragment.
-    """
-    from app import config
-
-    values = [getattr(config, name, "") or "" for name in _SECRET_ATTRS]
-    try:
-        values.append(urllib.parse.urlsplit(config.DATABASE_URL or "").password or "")
-    except ValueError:
-        # A malformed DSN must not break log reading; the generic URL rule
-        # below still covers the common shape.
-        pass
-    return sorted(
-        {v for v in values if len(v) >= _MIN_SECRET_LEN}, key=len, reverse=True
-    )
+    return config_secret_values()
 
 
 def redact(line: str) -> str:
     """Scrub configured secrets and field-shaped secrets out of one line."""
-    return _redact_with(line, _secret_values())
-
-
-def _redact_with(line: str, secrets: list[str]) -> str:
-    """redact() with the secret list already resolved (one snapshot per read)."""
-    if not line:
-        return line
-    for value in secrets:
-        if value in line:
-            line = line.replace(value, "***")
-    # Bearer first: the field rule would otherwise consume the scheme and
-    # leave the token itself in place ("Authorization: *** eyJhbGci...").
-    line = _BEARER_RE.sub(r"\1***", line)
-    line = _FIELD_RE.sub(r"\1***", line)
-    return _URL_CRED_RE.sub(r"\1\2:***@", line)
+    return scrub(line, *_secret_values())
 
 
 def _parse_level(level: str | None) -> int | None:
@@ -152,10 +91,10 @@ class RingBufferHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         try:
             # format() rather than getMessage(): it appends the traceback of
-            # any attached exc_info, which is the part worth reading.
-            message = self.format(record)
-            if len(message) > MAX_MESSAGE_CHARS:
-                message = message[:MAX_MESSAGE_CHARS] + "\n… (truncated)"
+            # any attached exc_info, which is the part worth reading. Only a
+            # hard size ceiling here — redaction and the readable cut happen
+            # in read(), where the secrets are known (see module docstring).
+            message = self.format(record)[:HARD_CAP]
             entry = {
                 "time": datetime.fromtimestamp(
                     record.created, tz=timezone.utc
@@ -191,15 +130,20 @@ class RingBufferHandler(logging.Handler):
         # One config snapshot per read, so every returned line is scrubbed
         # against the same secrets.
         secrets = _secret_values()
-        return [
-            {
-                "time": e["time"],
-                "level": e["level"],
-                "logger": e["logger"],
-                "message": _redact_with(e["message"], secrets),
-            }
-            for e in snapshot
-        ]
+        lines = []
+        for e in snapshot:
+            message = scrub(e["message"], *secrets)
+            if len(message) > MAX_MESSAGE_CHARS:
+                message = message[:MAX_MESSAGE_CHARS] + _TRUNCATED
+            lines.append(
+                {
+                    "time": e["time"],
+                    "level": e["level"],
+                    "logger": e["logger"],
+                    "message": message,
+                }
+            )
+        return lines
 
 
 # The process-wide buffer. app/main.py attaches it to the root logger in its

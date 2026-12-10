@@ -14,6 +14,7 @@ import pytest
 from app import auth, config, logbuf
 from app.db.users import create_user
 from app.main import app
+from app.redact import PLACEHOLDER, scrub
 from tests.conftest import requires_db
 
 
@@ -107,6 +108,29 @@ def test_oversized_message_is_truncated():
     assert line["message"].endswith("… (truncated)")
 
 
+def test_secret_straddling_the_truncation_point_does_not_survive(monkeypatch):
+    """read() must scrub BEFORE cutting. A secret longer than the readable cap
+    and positioned across the cut would otherwise ship as a fragment of itself
+    — value-based replacement needs the whole value to recognise it, so the
+    buffer has to keep more than the readable cap."""
+    secret = "STUB-" + "s3cr3t" * 2500  # longer than MAX_MESSAGE_CHARS
+    monkeypatch.setattr(config, "STEAM_API_KEY", secret)
+
+    handler = logbuf.RingBufferHandler(maxlen=5)
+    logger = logging.getLogger("tests.diagnostics.straddle")
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    try:
+        logger.info("%s%s", "a" * (logbuf.MAX_MESSAGE_CHARS - 100), secret)
+    finally:
+        logger.removeHandler(handler)
+
+    (line,) = handler.read()
+    assert secret not in line["message"]
+    assert secret[:64] not in line["message"]
+    assert PLACEHOLDER in line["message"]
+    assert len(line["message"]) <= logbuf.MAX_MESSAGE_CHARS + 40
+
 
 @requires_db
 async def test_logs_honour_limit_and_level(db_conn, client):
@@ -135,7 +159,17 @@ async def test_logs_honour_limit_and_level(db_conn, client):
 def test_redact_scrubs_configured_secret_values(monkeypatch):
     monkeypatch.setattr(config, "STEAM_API_KEY", "fake-steam-key-123456")
     line = "steam sync failed for key fake-steam-key-123456 after 3 tries"
-    assert logbuf.redact(line) == "steam sync failed for key *** after 3 tries"
+    assert logbuf.redact(line) == (
+        "steam sync failed for key <redacted> after 3 tries"
+    )
+
+
+def test_every_configured_secret_attribute_is_covered():
+    """GW2_API_KEY sat outside the value-based list and was therefore only
+    reachable through the field-shaped rules."""
+    assert "GW2_API_KEY" in logbuf._SECRET_ATTRS
+    for name in logbuf._SECRET_ATTRS:
+        assert hasattr(config, name), f"{name} is not an app.config attribute"
 
 
 def test_redact_scrubs_field_shaped_secrets():
@@ -147,7 +181,43 @@ def test_redact_scrubs_field_shaped_secrets():
     out = logbuf.redact(line)
     for leaked in ("hunter2", "abcdef", "zzz111", "eyJhbGciOiJIUzI1NiJ9", "s3cretpw"):
         assert leaked not in out
-    assert out.count("***") >= 4
+    assert out.count("<redacted>") >= 4
+
+
+def test_bare_key_query_param_is_scrubbed_like_sync_does():
+    """Steam sends its API key as a bare ?key= — a name the log buffer's own
+    list never had. The scrubber is shared with app/sync.py now, so the log
+    endpoint must redact the same shape, with the same placeholder."""
+    stub_key = "STUBSTEAMKEY0123456789"  # never a real key
+    line = (
+        "Client error '401 Unauthorized' for url "
+        f"'https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key={stub_key}&steamid=76561198000000000'"
+    )
+
+    out = logbuf.redact(line)
+
+    assert stub_key not in out
+    assert f"key={PLACEHOLDER}" in out
+    assert "steamid=76561198000000000" in out
+    # One placeholder everywhere: the log endpoint and sync agree.
+    assert scrub(line, stub_key) == scrub(line) == out
+
+
+def test_plain_words_containing_a_keyword_are_not_redacted():
+    """The shared scrubber must keep sync's guarantee: "monkey=" is not a
+    "key=" param, and "code" is not a credential."""
+    for line in ("monkey=banana", "the code is 42"):
+        assert logbuf.redact(line) == line
+
+
+def test_prefixed_credential_params_keep_sync_coverage():
+    """Sync's old pattern also caught one-prefix names (`site_key=`); the union
+    keeps that. The prefix must end in a separator, which is what still keeps
+    "monkey=" out."""
+    out = logbuf.redact("https://example.invalid/x?site_key=STUBVALUE123&ok=1")
+    assert "STUBVALUE123" not in out
+    assert "site_key=<redacted>" in out
+    assert "ok=1" in out
 
 
 @requires_db
@@ -165,7 +235,7 @@ async def test_planted_secret_is_redacted_in_the_response(db_conn, client, monke
     resp = await client.get("/api/diagnostics/logs?limit=1000")
     assert resp.status_code == 200
     assert planted not in resp.text
-    assert "Steam sync failed with key ***" in resp.text
+    assert f"Steam sync failed with key {PLACEHOLDER}" in resp.text
 
 
 @requires_db

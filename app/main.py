@@ -59,14 +59,31 @@ _ADMIN_PASSWORD_FILE = Path("/data/admin_initial_password.txt")
 
 
 def _write_admin_password_file(password: str) -> bool:
-    """Write the generated admin password 0600. False if that failed."""
+    """Write the generated admin password 0600. False if that failed.
+
+    0600 before the first byte: O_CREAT's mode only applies to a file this
+    call creates, and an existing wider-mode file must not hold the plaintext
+    even momentarily, so the descriptor is fchmod'ed before the write.
+    O_NOFOLLOW refuses a symlink planted at the path (the open fails with
+    ELOOP) rather than following it to somewhere we cannot chmod.
+    """
     try:
         _ADMIN_PASSWORD_FILE.parent.mkdir(parents=True, exist_ok=True)
-        # O_CREAT's mode applies only to a file this call creates, so chmod
-        # afterwards as well: an older file must not keep its wider mode.
-        fd = os.open(_ADMIN_PASSWORD_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(password + "\n")
+        fd = os.open(
+            _ADMIN_PASSWORD_FILE,
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+            0o600,
+        )
+        try:
+            os.fchmod(fd, 0o600)  # the mode that matters, before any write
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+        except OSError:
+            os.close(fd)
+            raise
+        with handle:
+            handle.write(password + "\n")
+        # Belt and braces: fchmod above is what guarantees the pre-write mode,
+        # this re-asserts it on the path (and would catch a replacement).
         os.chmod(_ADMIN_PASSWORD_FILE, 0o600)
         return True
     except OSError as e:
