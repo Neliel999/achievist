@@ -21,6 +21,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.auth import restrict_secret_file, write_secret_file
 from app.http import make_client
 
 log = logging.getLogger(__name__)
@@ -209,14 +210,17 @@ async def resolve_gamertag(tokens: XboxTokens, gamertag: str) -> str:
 
 def load_refresh_token() -> str | None:
     try:
-        return _TOKEN_FILE.read_text().strip() or None
+        token = _TOKEN_FILE.read_text().strip() or None
     except FileNotFoundError:
         return None
+    # A token written by an older build may still be group/world-readable.
+    restrict_secret_file(_TOKEN_FILE)
+    return token
 
 
 def _save_refresh_token(token: str) -> None:
     try:
         _TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _TOKEN_FILE.write_text(token)
+        write_secret_file(_TOKEN_FILE, token)
     except Exception as e:
         log.warning("Could not persist refresh token to %s: %s", _TOKEN_FILE, e)
