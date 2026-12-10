@@ -9,6 +9,7 @@ never rebound, so a reader that holds one always sees the live state.
 
 import asyncio
 import logging
+import re
 
 from app import jobs
 from app.db import get_pool
@@ -66,6 +67,33 @@ def _record_unlock_events(rows: list[dict], user_id: int) -> None:
         del _unlock_events[: len(_unlock_events) - _UNLOCK_EVENTS_MAX]
 
 
+# httpx's error strings embed the request URL, and several platforms put their
+# secret in that URL's query string (Steam: ?key=<api key>, RetroAchievements:
+# ?y=<key>). A failed sync would otherwise write the secret into the progress
+# feed served to every signed-in user, into linked_accounts.last_error, into
+# sync_runs.detail (which travels in database dumps), and into the logs.
+# Redaction is primarily VALUE-based — the account's own secret values — so the
+# parameter name does not matter; the name list below is only a fallback for
+# values we do not know (e.g. another account's key in a shared message).
+# The optional prefix must end in a separator (_ or -), so plain words that
+# merely contain a keyword ("monkey=") are not redacted; camelCase compound
+# names (apiKey, accessToken) are listed explicitly. "code" is deliberately not
+# listed — it is usually not a credential; value-based redaction covers real ones.
+_CREDENTIAL_PARAM_RE = re.compile(
+    r"(?i)([?&;]|^)"
+    r"((?:[a-z0-9]+[_-])?(?:key|token|api_?key|apikey|access_?token|accesstoken|refresh_?token|password|secret|client_?secret|id_?token))"
+    r"=[^&\s\"']+"
+)
+
+
+def _scrub_error(msg: str, *secret_values: str) -> str:
+    """Redact known secret values, then credential-looking query-param values."""
+    for value in secret_values:
+        if isinstance(value, str) and len(value) >= 6:
+            msg = msg.replace(value, "<redacted>")
+    return _CREDENTIAL_PARAM_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}=<redacted>", msg)
+
+
 async def _sync_one_account(pool, account: dict) -> None:
     """Sync a single connected account, recording status + sync_run rows."""
     platform_cls = PLATFORMS.get(account["platform"])
@@ -102,11 +130,19 @@ async def _sync_one_account(pool, account: dict) -> None:
             _sync_progress["platforms"][plat]["status"] = "done"
             log.info("Sync done: %s", plat)
         except Exception as exc:
-            log.exception("Sync failed: %s", plat)
             # Some exceptions (httpx timeouts/connect errors, bare asyncio.TimeoutError)
             # stringify to "" — fall back to the exception's type name so the UI
             # always shows *something* instead of a silent blank error.
             msg = str(exc) or type(exc).__name__
+            # ...but never let a credential in it reach the sinks below (progress
+            # feed, last_error, sync_runs.detail) or the logs. Redact the
+            # account's own secret values first — parameter naming is not
+            # reliable (RetroAchievements sends its key as "y=").
+            creds = account.get("credentials") or {}
+            msg = _scrub_error(msg, *[v for v in creds.values() if isinstance(v, str)])
+            # log.error, not log.exception: the traceback would re-embed the
+            # request URL (credential included) in the container logs.
+            log.error("Sync failed for %s: %s", plat, msg)
             _sync_progress["platforms"][plat]["status"] = "error"
             _sync_progress["platforms"][plat]["error"] = msg
             if account.get("id"):

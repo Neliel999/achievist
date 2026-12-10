@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search, Trophy, Lock, Gamepad2, ExternalLink } from "lucide-react";
+import { Search, Trophy, Lock, Gamepad2 } from "lucide-react";
 import { api } from "../../api";
 import { useDebounce } from "../../hooks/useDebounce";
 import type { AchievementSearchResult } from "../../types";
 import { fmtDate } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
-import { guideSearchUrl } from "../../lib/guideLink";
+import { GuideLink } from "../../components/GuideLink";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { PlatformBadge } from "../../components/PlatformBadge";
 
@@ -228,16 +228,13 @@ export function AchievementsPage() {
                   </div>
 
                   {!isUnlocked && (
-                    <a
-                      href={guideSearchUrl(a.platform, a.game_name, a.name)}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <GuideLink
+                      platform={a.platform}
+                      gameName={a.game_name}
+                      achievementName={a.name}
+                      achievementGuideUrl={a.guide_url}
                       onClick={(e) => e.stopPropagation()}
-                      title="Find a guide for this achievement"
-                      className="flex-shrink-0 rounded-md p-1.5 text-faint transition hover:bg-ink-700 hover:text-accent"
-                    >
-                      <ExternalLink size={14} />
-                    </a>
+                    />
                   )}
                 </div>
               </li>
