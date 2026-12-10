@@ -12,6 +12,7 @@ Restore on the host:
 
 import asyncio
 import logging
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -76,6 +77,14 @@ async def create_backup() -> Path:
     if proc.returncode != 0:
         dest.unlink(missing_ok=True)
         raise RuntimeError(f"pg_dump failed: {stderr.decode(errors='replace')[:500]}")
+
+    # The dump contains every credential in linked_accounts.credentials, so it
+    # must never be group/world-readable on the host volume. Non-fatal: a
+    # read-only mount must not break backups.
+    try:
+        os.chmod(dest, 0o600)
+    except OSError as e:
+        log.warning("Could not set 0600 permissions on %s: %s", dest, e)
 
     log.info("Backup created: %s (%d bytes)", dest.name, dest.stat().st_size)
     enforce_retention()
