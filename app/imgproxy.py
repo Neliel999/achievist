@@ -36,6 +36,15 @@ log = logging.getLogger(__name__)
 # Image hosts the app actually stores in DB URL fields (found by grepping
 # app/ for URL bases). Keep in sync with KNOWN_HOSTS in
 # frontend/src/lib/imgUrl.ts. Matching is exact host or any subdomain.
+#
+# PSN needs more than the API host: m.np.playstation.com only serves JSON, and
+# the image URLs inside its payloads (trophyIconUrl, trophyTitleIconUrl, and
+# the legacy trophy icons) point at separate PSN CDNs that a grep for URL
+# bases in app/ never finds — app/platforms/psn.py stores them verbatim. Hence
+# these payload image hosts, which are NOT API hosts:
+#   image.api.playstation.com    trophyIconUrl
+#   dl.playstation.net           trophyTitleIconUrl (psnobj.prod.dl. / nsx.np.dl.)
+#   np.community.playstation.net legacy trophy icons (trophyNN.np.community.)
 DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = (
     "cdn2.steamgriddb.com",
     "cdn.steamgriddb.com",
@@ -52,6 +61,10 @@ DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = (
     "wgcdn.co",
     "wargaming.net",
     "m.np.playstation.com",
+    # PSN payload image hosts (see the comment above): not API hosts.
+    "image.api.playstation.com",
+    "dl.playstation.net",
+    "np.community.playstation.net",
 )
 
 _MAX_REDIRECTS = 3

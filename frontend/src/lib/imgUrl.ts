@@ -7,6 +7,14 @@ import { useEffect, useState, type SyntheticEvent } from "react";
 // a custom host (e.g. a self-hosted Nextcloud), add it here AND to
 // IMG_PROXY_EXTRA_HOSTS on the backend; anything not listed here is fetched
 // directly by the browser, exactly as before.
+//
+// PSN is special: m.np.playstation.com only serves JSON. The image URLs in
+// its payloads (trophyIconUrl, trophyTitleIconUrl, legacy trophy icons) live
+// on separate PSN CDNs that the psn sync stores verbatim, hence these payload
+// image hosts — not API hosts:
+//   image.api.playstation.com    trophyIconUrl
+//   dl.playstation.net           trophyTitleIconUrl (psnobj.prod.dl. / nsx.np.dl.)
+//   np.community.playstation.net legacy trophy icons (trophyNN.np.community.)
 const KNOWN_HOSTS = [
   "cdn2.steamgriddb.com",
   "cdn.steamgriddb.com",
@@ -23,6 +31,10 @@ const KNOWN_HOSTS = [
   "wgcdn.co",
   "wargaming.net",
   "m.np.playstation.com",
+  // PSN payload image hosts (see the comment above): not API hosts.
+  "image.api.playstation.com",
+  "dl.playstation.net",
+  "np.community.playstation.net",
 ];
 
 export function imgUrl(u: string): string;

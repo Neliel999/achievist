@@ -18,6 +18,28 @@ describe("imgUrl", () => {
     expect(imgUrl(u)).toBe(`/api/img?url=${encodeURIComponent(u)}`);
   });
 
+  it("rewrites PSN payload image hosts (trophy icons stored by the psn sync)", () => {
+    // m.np.playstation.com only serves JSON; these CDNs carry the images.
+    for (const u of [
+      "https://image.api.playstation.com/trophy/MjE0Ng==/abc.png",
+      "https://psnobj.prod.dl.playstation.net/psnobj/MjE0Ng==/trophy.png",
+      "https://nsx.np.dl.playstation.net/nsx/nsx/MjE0Ng==/trophy.png",
+      "https://trophy01.np.community.playstation.net/trophy/np/MjE0Ng==/x.png",
+    ]) {
+      expect(imgUrl(u)).toBe(`/api/img?url=${encodeURIComponent(u)}`);
+    }
+  });
+
+  it("leaves PSN lookalike hosts direct", () => {
+    for (const u of [
+      "https://evil-image.api.playstation.com/x.png",
+      "https://notplaystation.net/x.png",
+      "https://image.api.playstation.com.evil.com/x.png",
+    ]) {
+      expect(imgUrl(u)).toBe(u);
+    }
+  });
+
   it("passes unknown absolute hosts through unchanged (direct fetch)", () => {
     expect(imgUrl("https://nextcloud.example.com/s/x.png")).toBe(
       "https://nextcloud.example.com/s/x.png",
