@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.db import get_pool
 from app.db.accounts import delete_other_accounts_for_platform, upsert_account
-from app.deps import require_user
+from app.deps import require_admin, require_user
 
 log = logging.getLogger(__name__)
 
@@ -14,8 +14,13 @@ router = APIRouter()
 
 
 @router.get("/api/xbox-setup")
-async def xbox_setup(_user: dict = Depends(require_user)):
-    """Start device code flow. Returns a user_code to enter at microsoft.com/devicelogin."""
+async def xbox_setup(admin: dict = Depends(require_admin)):
+    """Start device code flow. Returns a user_code to enter at microsoft.com/devicelogin.
+
+    Admin-only: the token this flow ends up storing is the install-wide
+    /data/xbox_refresh_token.txt that every account's Xbox sync reads, so
+    whoever starts the flow re-points the household's sign-in.
+    """
     from app.xbox_auth import start_device_flow
     try:
         data = await start_device_flow()
@@ -35,8 +40,12 @@ async def xbox_setup(_user: dict = Depends(require_user)):
 
 
 @router.get("/api/xbox-setup-poll")
-async def xbox_setup_poll(device_code: str, _user: dict = Depends(require_user)):
-    """Poll for device code flow completion. Call repeatedly until status=done."""
+async def xbox_setup_poll(device_code: str, admin: dict = Depends(require_admin)):
+    """Poll for device code flow completion. Call repeatedly until status=done.
+
+    Admin-only for the same reason as /api/xbox-setup, and because the done
+    response echoes the fresh refresh token back (env_hint).
+    """
     from app.xbox_auth import poll_device_flow, get_tokens
     try:
         refresh_token = await poll_device_flow(device_code)

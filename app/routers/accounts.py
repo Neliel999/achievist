@@ -196,10 +196,14 @@ async def psn_service_status(_user: dict = Depends(require_user)):
 
 
 @router.post("/api/psn-service-ticket")
-async def psn_service_ticket(payload: dict, _user: dict = Depends(require_user)):
+async def psn_service_ticket(payload: dict, admin: dict = Depends(require_admin)):
     """
     Store the backend PlayStation credential from an npsso token.
     Body: {"npsso": "<64-char token from ca.account.sony.com/api/v1/ssocookie>"}
+
+    Admin-only: this overwrites the install-wide /data/psn_refresh_token.txt
+    that every account's PSN sync reads, so any signed-in family member could
+    otherwise re-point the household's PlayStation sign-in at their account.
     """
     from app.psn_auth import exchange_npsso
     npsso = (payload.get("npsso") or "").strip()
