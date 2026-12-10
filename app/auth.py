@@ -1,6 +1,11 @@
 import hashlib
 import hmac
+import logging
+import os
 import secrets
+import tempfile
+
+log = logging.getLogger(__name__)
 
 # Stdlib PBKDF2 rather than adding bcrypt/argon2 as a new dependency — this
 # is a self-hosted single-family app, not a public-facing service handling
@@ -29,6 +34,35 @@ def verify_password(password: str, stored: str) -> bool:
 
 def new_session_token() -> str:
     return secrets.token_urlsafe(32)
+
+
+def write_secret_file(path, value: str) -> None:
+    """Persist a credential (refresh token, session ticket) to disk so the file
+    is never group/world-readable — not even for the instant between write and
+    chmod. mkstemp creates the temp file at 0600 and os.replace installs it
+    atomically, so the credential never sits at the default 0644 and a crash
+    mid-write cannot leave a truncated file behind."""
+    path = os.fspath(path)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".secret-")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(value)
+        os.replace(tmp, path)  # destination gets the temp file's 0600 inode
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def restrict_secret_file(path) -> None:
+    """Best-effort tighten of a credential file left looser by an older build.
+    Never raises — a read-only mount must not break sign-in."""
+    try:
+        os.chmod(os.fspath(path), 0o600)
+    except OSError as e:
+        log.warning("Could not set 0600 permissions on %s: %s", path, e)
 
 
 # A real hash of a value nobody can log in with, so a login attempt for an

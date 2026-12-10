@@ -50,6 +50,8 @@ def test_save_writes_0600(module, pre_existing_mode, tmp_path, monkeypatch):
 
     assert token_file.read_text() == STUB_TOKEN
     assert _mode(token_file) == 0o600
+    # The atomic write (mkstemp + os.replace) must not leave temp files behind.
+    assert [p for p in tmp_path.iterdir() if p.name.startswith(".secret-")] == []
 
 
 @pytest.mark.parametrize(("module", "load"), LOADERS)
@@ -100,10 +102,10 @@ def test_ubisoft_load_tightens_existing_loose_file(tmp_path, monkeypatch):
     assert _mode(token_file) == 0o600
 
 
-@pytest.mark.parametrize("module", MODULES)
-def test_chmod_failure_is_non_fatal(module, tmp_path, monkeypatch):
-    """A read-only-ish /data mount must not break sign-in: the token is still
-    written and the failure is only logged."""
+@pytest.mark.parametrize(("module", "load"), LOADERS)
+def test_chmod_failure_is_non_fatal(module, load, tmp_path, monkeypatch):
+    """A read-only-ish /data mount must not break sign-in: saving uses the
+    atomic 0600 write (no chmod involved) and the load-side tighten only logs."""
     token_file = tmp_path / "refresh_token.txt"
     monkeypatch.setattr(module, "_TOKEN_FILE", token_file)
 
@@ -113,5 +115,6 @@ def test_chmod_failure_is_non_fatal(module, tmp_path, monkeypatch):
     monkeypatch.setattr(os, "chmod", boom)
 
     module._save_refresh_token(STUB_TOKEN)  # must not raise
-
     assert token_file.read_text() == STUB_TOKEN
+    assert _mode(token_file) == 0o600  # mkstemp created it 0600 despite the chmod failure
+    assert load() == STUB_TOKEN  # load-side tighten failure is swallowed

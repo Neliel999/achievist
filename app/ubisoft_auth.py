@@ -10,12 +10,12 @@ Setup (one-time):
 
 import json
 import logging
-import os
 from base64 import urlsafe_b64decode
 from pathlib import Path
 
 import httpx
 
+from app.auth import restrict_secret_file, write_secret_file
 from app.http import make_client
 
 log = logging.getLogger(__name__)
@@ -203,22 +203,14 @@ def load_remember_me() -> str | None:
     return _load_remember_me()
 
 
-def _restrict_token_files() -> None:
-    """Make the persisted tokens owner-only — they are live credentials."""
-    for path in (_TOKEN_FILE, _SESSION_FILE):
-        try:
-            os.chmod(path, 0o600)
-        except OSError as e:
-            log.warning("Could not set 0600 permissions on %s: %s", path, e)
-
-
 def _load_remember_me() -> str | None:
     try:
         token = _TOKEN_FILE.read_text().strip() or None
     except FileNotFoundError:
         return None
     # A token written by an older build may still be group/world-readable.
-    _restrict_token_files()
+    restrict_secret_file(_TOKEN_FILE)
+    restrict_secret_file(_SESSION_FILE)
     return token
 
 
@@ -226,9 +218,8 @@ def _save_session(ticket: str, remember_me: str) -> None:
     try:
         _TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
         if remember_me:
-            _TOKEN_FILE.write_text(remember_me)
+            write_secret_file(_TOKEN_FILE, remember_me)
         if ticket:
-            _SESSION_FILE.write_text(ticket)
-        _restrict_token_files()
+            write_secret_file(_SESSION_FILE, ticket)
     except Exception as e:
         log.warning("Could not persist Ubisoft tokens: %s", e)
