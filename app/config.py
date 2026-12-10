@@ -8,6 +8,11 @@ load_dotenv()
 
 log = logging.getLogger(__name__)
 
+# What GET /api/diagnostics reports as the version, so a copied bug report
+# names the build it came from. The release image can pin it at build time
+# (docker build --build-arg APP_VERSION=...); a dev checkout reports "dev".
+APP_VERSION = os.getenv("APP_VERSION", "dev")
+
 STEAM_API_KEY = os.getenv("STEAM_API_KEY", "")
 STEAM_ID = os.getenv("STEAM_ID", "")
 

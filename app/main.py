@@ -16,7 +16,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
-from app import config, db, jobs
+from app import config, db, jobs, logbuf
 from app.db.accounts import account_exists, upsert_account
 from app.db.repair import cleanup_legacy_xbox_achievement_data
 from app.db.users import get_first_admin_id
@@ -31,6 +31,7 @@ from app.routers import (
     admin as admin_routes,
     auth as auth_routes,
     debug as debug_routes,
+    diagnostics as diagnostics_routes,
     games as games_routes,
     img as img_routes,
     leaderboard as leaderboard_routes,
@@ -44,6 +45,9 @@ from app.sync import run_sync
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
+# Keep the tail of the log in memory alongside the normal stderr handler, for
+# GET /api/diagnostics/logs (see app/logbuf.py — bounded, and redacted on read).
+logbuf.install()
 log = logging.getLogger(__name__)
 
 # The generated admin password is handed over the same way the platform tokens
@@ -171,6 +175,7 @@ app.include_router(ops_routes.router)
 app.include_router(accounts_routes.router)
 app.include_router(setup_routes.router)
 app.include_router(debug_routes.router)
+app.include_router(diagnostics_routes.router)
 app.include_router(img_routes.router)
 
 
