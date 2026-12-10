@@ -144,6 +144,9 @@ async def spa_fallback(full_path: str):
     # for client-side routes so the SPA can handle them.
     if full_path:
         candidate = os.path.normpath(os.path.join(_WEB_DIR, full_path))
-        if candidate.startswith(_WEB_DIR) and os.path.isfile(candidate):
+        # Confine to the web dir itself: a bare prefix match also accepts a
+        # sibling directory sharing the name (webdist-evil next to webdist),
+        # so compare against the directory *plus* a separator (or the index).
+        if (candidate == _INDEX or candidate.startswith(_WEB_DIR + os.sep)) and os.path.isfile(candidate):
             return FileResponse(candidate)
     return FileResponse(_INDEX)
