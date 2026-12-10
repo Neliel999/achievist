@@ -235,7 +235,9 @@ const STAT_TONES = {
  * One hero stat: a 40px gradient icon chip, the value at display size and a
  * small caps label, on the same glass surface the rest of the app uses.
  * `ringPct` swaps in a ProgressRing on the right (with the percentage in its
- * centre) for the one stat that is itself a percentage.
+ * centre) for the one stat that is itself a percentage. Value and label both
+ * truncate: on a phone the tile is ~160px wide, so a long label ellipsizes
+ * instead of wrapping under the value or getting clipped by the ring.
  */
 export function StatTile({
   label,
@@ -266,7 +268,9 @@ export function StatTile({
         <div className="truncate text-2xl font-bold leading-tight tabular-nums text-slate-100">
           {value}
         </div>
-        <div className="text-[10px] uppercase tracking-wide text-faint">{label}</div>
+        <div className="truncate text-[10px] uppercase tracking-wide text-faint" title={label}>
+          {label}
+        </div>
       </div>
       {ringPct != null && (
         <ProgressRing pct={ringPct} size={ringSize} label={`${Math.round(ringPct)}%`} />
