@@ -12,4 +12,8 @@ psycopg[binary,pool]==3.2.3
 httpx==0.28.1
 apscheduler==3.11.0
 python-dotenv==1.2.4
-howlongtobeatpy==1.0.21
+# howlongtobeat.com gates its /api/* routes behind a Fastly client challenge
+# that only a real browser passes; app/hltb.py drives the API through headless
+# Chromium when plain HTTP gets challenged. The browser binary itself is
+# installed in the Dockerfile via `playwright install`.
+playwright==1.49.1

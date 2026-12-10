@@ -10,7 +10,7 @@ import logging
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-from app import backup, config, hltb as hltb_names
+from app import backup, config, hltb
 from app.db import _fetch, get_pool
 from app.db.art import set_sgdb_cover
 from app.db.games import set_igdb_aliases, set_igdb_id, update_hltb, upsert_igdb_game
@@ -145,12 +145,6 @@ async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
 
 async def _enrich_hltb() -> None:
     """Fetch How Long To Beat times for games that don't have them yet (parallel with semaphore)."""
-    try:
-        from howlongtobeatpy import HowLongToBeat
-    except ImportError:
-        log.warning("howlongtobeatpy not installed; skipping HLTB enrichment")
-        return
-
     pool = await get_pool()
     async with pool.connection() as conn:
         rows = await _fetch(
@@ -159,14 +153,27 @@ async def _enrich_hltb() -> None:
         )
 
     log.info("HLTB enrichment: %d games to look up", len(rows))
-    hltb = HowLongToBeat(0.0)
+    # One client per run: it caches the HLTB auth token, so N lookups cost one
+    # init request instead of N (the init endpoint rate-limits bursts).
+    client = hltb.HLTBClient()
     sem = asyncio.Semaphore(3)
 
     async def _lookup(row):
         async with sem:
             try:
-                query = hltb_names.clean_name(row["name"])
-                results = await hltb.async_search(query)
+                query = hltb.clean_name(row["name"])
+                results = await client.search(query)
+                if results is None:
+                    # None means the request itself failed, as opposed to []
+                    # for a genuine no-match. Writing -1 here would make the
+                    # failure permanent (the query only picks up hltb_main IS
+                    # NULL rows), so leave it NULL and retry on the next
+                    # boot/sync run instead.
+                    log.warning(
+                        "HLTB lookup request failed for %s (searched: %s) — left NULL, will retry on next run",
+                        row["name"], query,
+                    )
+                    return
                 if not results:
                     log.info("HLTB no results for: %s (searched: %s)", row["name"], query)
                     async with pool.connection() as conn:
