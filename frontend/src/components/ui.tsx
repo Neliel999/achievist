@@ -21,6 +21,10 @@ import type { ButtonHTMLAttributes, ElementType, HTMLAttributes, ReactNode } fro
 export const BUTTON_SKINS: Record<string, string> = {
   primary:
     "inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-accent to-accent-violet px-4 py-2 text-sm font-semibold text-white shadow-glow transition hover:from-accent/90 hover:to-accent-violet/90 disabled:opacity-60",
+  // secondary actions (Store link, Change Art, toolbar buttons): a quiet
+  // bordered chip with the same tokens as the toolbar inputs, lifting on hover
+  ghost:
+    "inline-flex items-center justify-center gap-1.5 rounded-lg border border-line/50 bg-ink-900/50 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm transition hover:border-accent/30 hover:text-slate-200 disabled:opacity-50",
 };
 
 /**
