@@ -32,7 +32,7 @@ const summary = (over: Partial<Summary> = {}): Summary => ({
 });
 
 describe("SummaryBar", () => {
-  it("renders the headline stats as tiles, completion with its ring", async () => {
+  it("renders the headline stats as tiles, completion without a ring", async () => {
     vi.mocked(api.profile).mockResolvedValue({
       display_name: "Player",
       avatar_url: null,
@@ -44,9 +44,18 @@ describe("SummaryBar", () => {
     render(<SummaryBar summary={summary()} />);
 
     expect(await screen.findByText("Player")).toBeInTheDocument();
-    // completion tile: big value + ring centre label
-    expect(screen.getAllByText("50%").length).toBeGreaterThanOrEqual(2);
+    // completion tile: the percentage is the tile's value and appears once.
+    // It used to render twice (value + ring centre), which is exactly the
+    // duplication that squeezed the label at two columns on a phone.
+    expect(screen.getAllByText("50%")).toHaveLength(1);
     expect(screen.getByText(/^completion$/i)).toBeInTheDocument();
+    // no ring geometry in the header: ProgressRing is the only thing that
+    // emits a gradient def + a url(#…) stroke, and the tile has no ringPct.
+    expect(document.querySelector("linearGradient")).toBeNull();
+    expect(document.querySelector('circle[stroke^="url(#"]')).toBeNull();
+    // the only progressbars are the per-platform chips (one chip here), none
+    // from the completion tile.
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
     // "300" also appears as the Steam chip's earned count
     expect(screen.getAllByText("300").length).toBeGreaterThanOrEqual(1); // achievements
     expect(screen.getByText("42")).toBeInTheDocument(); // games

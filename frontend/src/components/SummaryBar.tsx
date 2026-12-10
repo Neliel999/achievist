@@ -12,7 +12,11 @@ import { ProgressBar, StatTile, Surface, Tag } from "./ui";
  * The profile header: avatar + name, then the account's headline numbers as
  * tiles (same StatTile language as the game-detail hero, so the whole app
  * speaks one visual dialect), then one chip per platform with its own mini
- * progress bar. The overall completion tile carries the ring.
+ * progress bar. The completion tile has no ring on purpose: its value already
+ * is the percentage, and at two columns on a phone the 44px ring squeezed the
+ * text column until the label clipped. The game-detail hero keeps the ring,
+ * because there the value is earned/total and the ring is the only place the
+ * percentage appears.
  */
 export function SummaryBar({ summary }: { summary: Summary }) {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -68,8 +72,6 @@ export function SummaryBar({ summary }: { summary: Summary }) {
             tone="good"
             icon={<Target size={18} />}
             value={`${Math.round(summary.overall_pct)}%`}
-            ringPct={summary.overall_pct}
-            ringSize={44}
           />
           <StatTile label="Achievements" tone="accent" icon={<Trophy size={18} />} value={fmtNum(summary.total_earned)} />
           <StatTile label="Games" tone="accent" icon={<Gamepad2 size={18} />} value={fmtNum(summary.total_games)} />

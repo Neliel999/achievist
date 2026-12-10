@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { Button, ProgressBar, SectionHeading, Surface, Tag } from "./ui";
+import { Button, ProgressBar, SectionHeading, StatTile, Surface, Tag } from "./ui";
 
 /**
  * Contract tests for the shared primitives: these are what every page now
@@ -53,6 +53,45 @@ describe("Button", () => {
     const btn = screen.getByRole("button", { name: "Sync all" });
     expect(btn.className).toContain("from-accent");
     expect(btn.className).toContain("shadow-glow");
+  });
+});
+
+describe("StatTile", () => {
+  const tile = (over: { ringPct?: number; label?: string } = {}) => (
+    <StatTile
+      label={over.label ?? "Perfect games"}
+      value="3"
+      icon={<span aria-hidden="true">*</span>}
+      ringPct={over.ringPct}
+    />
+  );
+
+  it("truncates both the value and the label so narrow tiles ellipsize", () => {
+    render(tile());
+
+    // Two columns on a phone give a ~160px tile: without truncate the caps
+    // label wraps to a second line ("PERFECT / GAMES"), which is what the
+    // beta tester saw in the profile header.
+    const label = screen.getByText("Perfect games");
+    expect(label.className).toContain("truncate");
+    expect(label.getAttribute("title")).toBe("Perfect games");
+    expect(screen.getByText("3").className).toContain("truncate");
+    expect(label.className).toContain("uppercase");
+  });
+
+  it("draws no ring unless ringPct is given", () => {
+    render(tile());
+
+    expect(document.querySelector("linearGradient")).toBeNull();
+    expect(document.querySelector('circle[stroke^="url(#"]')).toBeNull();
+  });
+
+  it("draws the ring with the percentage in its centre when ringPct is given", () => {
+    render(tile({ ringPct: 40 }));
+
+    expect(document.querySelector("linearGradient")).not.toBeNull();
+    expect(document.querySelector('circle[stroke^="url(#"]')).not.toBeNull();
+    expect(screen.getByText("40%")).toBeInTheDocument();
   });
 });
 
