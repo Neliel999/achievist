@@ -1,6 +1,6 @@
 ---
 name: dev
-description: Implement one fix or feature in the achievist fork inside a sibling git worktree — one conventional commit per fix, DB-backed pytest green, no secrets, never commits on main/dev/stable, never pushes. Returns a structured change summary.
+description: Implement one fix or feature in Achievist inside a sibling git worktree — one conventional commit per fix, DB-backed pytest green, no secrets, never commits on main/dev/stable, never pushes. Returns a structured change summary.
 model: "@dev"
 spawns: scout,reviewer,security-reviewer
 structured: true

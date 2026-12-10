@@ -1,4 +1,4 @@
-# Achievist fork agent team — model routing.
+# Achievist agent team — model routing.
 # Roles are referenced as @lead / @dev / @test in .omp/agents/*.md frontmatter.
 # Project-layer model roles: re-tier an agent by editing one line here.
 # Policy (2026-11-10): only the orchestrator (lead) runs on mistral-large-4;
