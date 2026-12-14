@@ -115,7 +115,12 @@ async def test_phone_never_scrolls_sideways(page):
 
 async def test_tab_bar_is_a_fixed_bottom_bar_on_a_phone_only(page):
     """position:fixed at 390px is what keeps the tabs under the thumb; the sm
-    gate is what keeps the desktop row exactly where it was."""
+    gate is what keeps the desktop row exactly where it was.
+
+    The bar's height is its scroll row plus the safe-area padding, so the row is
+    what gets measured: on a notched phone paddingBottom is not zero and the
+    padded <nav> box would grow by exactly that inset.
+    """
     nav = page.locator("nav")
     await _settle(page, *PHONE)
     layout_width = await page.evaluate("() => document.documentElement.clientWidth")
@@ -124,12 +129,15 @@ async def test_tab_bar_is_a_fixed_bottom_bar_on_a_phone_only(page):
         """(el) => {
             const s = getComputedStyle(el);
             const r = el.getBoundingClientRect();
+            const row = el.firstElementChild.getBoundingClientRect();
             return {
                 position: s.position,
                 z: s.zIndex,
                 belowViewport: Math.round(window.innerHeight - r.bottom),
                 height: Math.round(r.height),
                 width: Math.round(r.width),
+                paddingBottom: parseFloat(s.paddingBottom) || 0,
+                rowHeight: Math.round(row.height),
             };
         }"""
     )
@@ -139,10 +147,57 @@ async def test_tab_bar_is_a_fixed_bottom_bar_on_a_phone_only(page):
     # above the content, below the profile modal (z-60) and the palette (z-70)
     assert phone["z"] == "40"
     # an icon plus a 10px label, not the desktop row
-    assert phone["height"] <= 60, f"the bottom bar is {phone['height']}px tall"
+    assert phone["rowHeight"] <= 60, f"the bottom bar's row is {phone['rowHeight']}px tall"
+    # and the bar's own box is that row plus the bottom inset (± the 1px top
+    # border), whatever the inset happens to be on the device running this
+    assert abs(phone["height"] - (phone["rowHeight"] + phone["paddingBottom"])) <= 2, (
+        f"bar is {phone['height']}px, row {phone['rowHeight']}px + "
+        f"padding {phone['paddingBottom']}px"
+    )
 
-    await _settle(page, *DESKTOP)
-    assert await nav.evaluate("(el) => getComputedStyle(el).position") == "static"
+    # the gate itself: `sm` is width>=640px, so 639 still gets the bar and 640
+    # is the first width that must be the plain desktop row again
+    for width, expected in [(639, "fixed"), (640, "static"), (DESKTOP[0], "static")]:
+        await _settle(page, width, 900)
+        position = await nav.evaluate("(el) => getComputedStyle(el).position")
+        assert position == expected, f"nav is {position} at {width}px wide, expected {expected}"
+
+
+async def test_bottom_bar_never_lands_on_the_last_content_row_on_a_phone(page):
+    """The shell container's pb-24 is the bar's clearance: scrolled to the very
+    bottom of a tab route, the last content row must end above the bar rather
+    than behind it.
+
+    /games is the route to check; with two seeded games it fits in one screen,
+    so /achievements (taller than the 844px viewport) is where the clearance is
+    actually exercised — asserting that at least one of them really scrolled is
+    what stops this passing for the trivial reason.
+    """
+    await _settle(page, *PHONE)
+    did_scroll = False
+    for route in ["games", "achievements"]:
+        await page.locator(f'nav a[href="/{route}"]').click()
+        await page.wait_for_url(f"**/{route}")
+        await page.wait_for_timeout(400)  # let the page transition settle
+        await page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+        await page.wait_for_timeout(250)
+        bar_top, row_bottom, scrolled = await page.evaluate(
+            """() => {
+                const bar = document.querySelector('nav');
+                const rows = document.querySelectorAll('main > *');
+                const last = rows[rows.length - 1];
+                return [
+                    Math.round(bar.getBoundingClientRect().top),
+                    Math.round(last.getBoundingClientRect().bottom),
+                    window.scrollY > 0,
+                ];
+            }"""
+        )
+        assert row_bottom <= bar_top, (
+            f"on /{route} the last content row ends {row_bottom - bar_top}px below the tab bar's top"
+        )
+        did_scroll = did_scroll or scrolled
+    assert did_scroll, "no route was tall enough to scroll — the clearance check proved nothing"
 
 
 async def test_sync_all_is_an_icon_on_a_phone_and_a_labelled_button_on_desktop(page):

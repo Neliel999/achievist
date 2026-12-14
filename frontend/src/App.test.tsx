@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useSearchParams } from "react-router-dom";
+import { useAppStore } from "./store/appStore";
 
 /**
  * Routing tests for the app shell: tabs are real routes now, so navigation,
@@ -224,6 +225,9 @@ describe("App routing", () => {
     const username = within(logout).getByText("tester");
     expect(username.className).toContain("hidden");
     expect(username.className).toContain("sm:inline");
+    // with the span hidden the icon is all that is left on a phone, so the
+    // control needs a name of its own (title alone is a tooltip, not a label)
+    expect(logout.getAttribute("aria-label")).toBe("Log out (tester)");
   });
 
   it("wires the header sync icon to the same syncAll handler as the button", async () => {
@@ -233,5 +237,22 @@ describe("App routing", () => {
     fireEvent.click(screen.getByTestId("sync-all-icon"));
 
     await waitFor(() => expect(toastMock.info).toHaveBeenCalledWith("Sync started"));
+  });
+
+  it("disables the header sync icon while a sync is running", async () => {
+    renderApp("/");
+    // The on-mount poll seeds the store with a finished run and only re-arms
+    // while one is running, so wait for that first tick: what this test sets
+    // afterwards is then stable for the rest of the assertion.
+    await waitFor(() => expect(useAppStore.getState().progress?.running).toBe(false));
+
+    act(() => useAppStore.setState({ progress: { running: true, started_at: null, platforms: {} } }));
+
+    expect(screen.getByTestId("sync-all-icon")).toBeDisabled();
+    // same flag, same disabled state on the labelled desktop button — which by
+    // then reads "Syncing…" (jsdom applies no media query, so both are here)
+    expect(screen.getByRole("button", { name: "Syncing…" })).toBeDisabled();
+
+    act(() => useAppStore.setState({ progress: null }));
   });
 });
