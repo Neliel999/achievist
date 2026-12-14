@@ -13,3 +13,5 @@ httpx==0.28.1
 apscheduler==3.11.0
 python-dotenv==1.2.4
 howlongtobeatpy==1.0.21
+# Fernet for encrypting linked-account credentials at rest (app/crypto.py).
+cryptography==51.0.1
