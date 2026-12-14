@@ -101,7 +101,8 @@ describe("SeriesDetailPage", () => {
     expect(screen.getByText("God games")).toBeTruthy();
     expect(screen.getByText("1/2")).toBeTruthy(); // games completed
     expect(screen.getByText("15/20")).toBeTruthy(); // achievements
-    expect(screen.getByText("75%")).toBeTruthy(); // series completion
+    // series completion appears in the StatTile value and its ring
+    expect(screen.getAllByText("75%").length).toBeGreaterThanOrEqual(1);
 
     // ordered by order_index: God of War first, merged platforms shown
     const names = screen.getAllByText(/God of War|Solo Game/);
