@@ -64,6 +64,13 @@ GW2_API_KEY = os.getenv("GW2_API_KEY", "")
 BACKUP_KEEP_COUNT = int(os.getenv("BACKUP_KEEP_COUNT", "14"))
 BACKUP_INTERVAL_HOURS = int(os.getenv("BACKUP_INTERVAL_HOURS", "24"))
 
+# Encryption at rest for linked_accounts.credentials (app/crypto.py). All three
+# hold a 32-byte urlsafe-base64 Fernet key; read them via app.crypto, which owns
+# the fallback order (file, then env) and the decrypt-with-previous-key rotation.
+CREDENTIALS_KEY_FILE = os.getenv("CREDENTIALS_KEY_FILE", "")
+CREDENTIALS_ENCRYPTION_KEY = os.getenv("CREDENTIALS_ENCRYPTION_KEY", "")
+CREDENTIALS_ENCRYPTION_KEY_PREV = os.getenv("CREDENTIALS_ENCRYPTION_KEY_PREV", "")
+
 EXOPHASE_PLAYER_ID = os.getenv("EXOPHASE_PLAYER_ID", "")
 EXOPHASE_REMEMBERME = os.getenv("EXOPHASE_REMEMBERME", "")
 EXOPHASE_XF_USER = os.getenv("EXOPHASE_XF_USER", "")
