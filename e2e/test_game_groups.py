@@ -44,7 +44,11 @@ async def test_grouped_entries_form_a_deck_that_expands_in_place(page, base_url)
         await front.click()
         await page.get_by_role("heading", name="A Game In Progress").wait_for(timeout=5000)
         assert parse_qs(urlparse(page.url).query)["deck"]
-        assert abs((await _front_y(page)) - collapsed_y) < 2
+        # Tolerance 3, not 2: bounding boxes are sub-pixel and Firefox rounds
+        # a 1.5px delta to exactly 2.0, which flaked CI (assert 2.0 < 2).
+        # The point is "the front card stays put", and a real regression moves
+        # it by far more than 3px.
+        assert abs((await _front_y(page)) - collapsed_y) < 3
 
         # a member card opens that entry's detail page; Back restores the deck
         await page.get_by_role("heading", name="A Game In Progress").click()
