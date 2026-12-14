@@ -53,7 +53,7 @@ export function PlatformBadge({ platform, console }: { platform: string; console
             <img
               src={url}
               alt={psnConsoleLabel(token)}
-              className="h-3.5 w-3.5 flex-shrink-0 rounded-[3px] object-contain"
+              className="h-4 w-4 flex-shrink-0 rounded-[3px] object-contain"
             />
           </span>
         ))}
@@ -65,7 +65,7 @@ export function PlatformBadge({ platform, console }: { platform: string; console
   if (iconUrl) {
     return (
       <span title={label} className={ICON_BADGE}>
-        <img src={iconUrl} alt={label} className="h-4 w-4 flex-shrink-0 rounded-[3px] object-contain" />
+        <img src={iconUrl} alt={label} className="h-[18px] w-[18px] flex-shrink-0 rounded-[3px] object-contain" />
       </span>
     );
   }
