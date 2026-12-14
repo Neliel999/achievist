@@ -51,12 +51,13 @@ export function Nav({
      *
      * Below sm it is the fixed bottom tab bar: fixed (not sticky) because it
      * lives inside a max-w container that scrolls away with the page, and its
-     * own env(safe-area-inset-bottom) padding because the body's safe-area
-     * padding does not move position:fixed elements. z-40 keeps it under the
+     * own safe-area padding because the body's safe-area padding does not move
+     * position:fixed elements. Left/right insets are the landscape notch: the
+     * first and last tab would otherwise sit under it. z-40 keeps it under the
      * profile modal (z-60) and the command palette (z-70). Everything here is
      * max-sm: so the sm+ row above the content is untouched.
      */
-    <nav className="max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-40 max-sm:border-t max-sm:border-line max-sm:bg-ink-950/95 max-sm:pb-[env(safe-area-inset-bottom)] max-sm:backdrop-blur-md">
+    <nav className="max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-40 max-sm:border-t max-sm:border-line max-sm:bg-ink-950/95 max-sm:pb-[env(safe-area-inset-bottom)] max-sm:pl-[env(safe-area-inset-left)] max-sm:pr-[env(safe-area-inset-right)] max-sm:backdrop-blur-md">
       {/* Scrolls sideways on mobile; wraps onto a second row on desktop.
           It used to be overflow-visible and nowrap above the sm breakpoint,
           which assumed the tabs always fit — once there were eight of them
