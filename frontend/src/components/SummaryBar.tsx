@@ -76,15 +76,18 @@ export function SummaryBar({ summary }: { summary: Summary }) {
             </button>
           </div>
           {/* The strip's two stats: same numbers as the Completion and
-              Achievements tiles, one line each, tone-matched to them. */}
+              Achievements tiles, one line each, tone-matched to them. Labels
+              are text-muted, not text-faint: at 10px faint is ~2.7:1, under
+              WCAG AA (the tiles' label colour is a pre-existing call in ui.tsx
+              and stays as it is). */}
           <div data-testid="summary-strip-stats" className="ml-auto flex shrink-0 items-center gap-3 sm:hidden">
             <div className="text-right leading-tight">
               <div className="text-sm font-bold tabular-nums text-good">{Math.round(summary.overall_pct)}%</div>
-              <div className="text-[10px] uppercase tracking-wide text-faint">Completion</div>
+              <div className="text-[10px] uppercase tracking-wide text-muted">Completion</div>
             </div>
             <div className="text-right leading-tight">
               <div className="text-sm font-bold tabular-nums text-slate-100">{fmtNum(summary.total_earned)}</div>
-              <div className="text-[10px] uppercase tracking-wide text-faint">Achievements</div>
+              <div className="text-[10px] uppercase tracking-wide text-muted">Achievements</div>
             </div>
           </div>
         </div>
