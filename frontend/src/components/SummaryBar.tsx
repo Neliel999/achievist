@@ -17,6 +17,14 @@ import { ProgressBar, StatTile, Surface, Tag } from "./ui";
  * text column until the label clipped. The game-detail hero keeps the ring,
  * because there the value is earned/total and the ring is the only place the
  * percentage appears.
+ *
+ * Below sm the whole banner condenses to a ~56px strip: avatar, name and the
+ * two numbers a phone user actually checks (completion, earned trophies). Five
+ * tiles plus a pill row cost a third of the first screenful, which is exactly
+ * what issue #75 is about — but the full versions stay in the DOM behind
+ * `hidden sm:grid` / `sm:flex` rather than a conditional render, so there is
+ * only ever one variant in the accessibility tree and a resize across the
+ * breakpoint does not remount anything.
  */
 export function SummaryBar({ summary }: { summary: Summary }) {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -36,11 +44,11 @@ export function SummaryBar({ summary }: { summary: Summary }) {
 
   return (
     <>
-      <Surface variant="glass" className="p-3 sm:p-4">
+      <Surface variant="glass" className="p-1.5 sm:p-4">
         <div className="flex items-center gap-3 sm:gap-4">
           <button
             onClick={() => setEditing(true)}
-            className="group relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-accent-violet p-[2px] text-muted shadow-glow sm:h-16 sm:w-16"
+            className="group relative flex h-11 w-11 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-accent-violet p-[2px] text-muted shadow-glow sm:h-16 sm:w-16"
             title="Edit profile"
           >
             {profile?.avatar_url ? (
@@ -55,18 +63,33 @@ export function SummaryBar({ summary }: { summary: Summary }) {
               <Pencil size={16} className="text-slate-100" />
             </span>
           </button>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <button
               onClick={() => setEditing(true)}
-              className="group inline-flex items-center gap-1.5 text-lg font-bold text-slate-100 hover:text-slate-200"
+              className="group inline-flex max-w-full items-center gap-1.5 text-lg font-bold text-slate-100 hover:text-slate-200"
             >
-              {profile?.display_name || "Player"}
-              <Pencil size={13} className="text-faint opacity-0 transition group-hover:opacity-100" />
+              {/* truncate: a long display name is the one thing in the strip
+                  that can outgrow 390px, and an overflow here scrolls the
+                  whole page sideways. */}
+              <span className="truncate">{profile?.display_name || "Player"}</span>
+              <Pencil size={13} className="shrink-0 text-faint opacity-0 transition group-hover:opacity-100" />
             </button>
+          </div>
+          {/* The strip's two stats: same numbers as the Completion and
+              Achievements tiles, one line each, tone-matched to them. */}
+          <div data-testid="summary-strip-stats" className="ml-auto flex shrink-0 items-center gap-3 sm:hidden">
+            <div className="text-right leading-tight">
+              <div className="text-sm font-bold tabular-nums text-good">{Math.round(summary.overall_pct)}%</div>
+              <div className="text-[10px] uppercase tracking-wide text-faint">Completion</div>
+            </div>
+            <div className="text-right leading-tight">
+              <div className="text-sm font-bold tabular-nums text-slate-100">{fmtNum(summary.total_earned)}</div>
+              <div className="text-[10px] uppercase tracking-wide text-faint">Achievements</div>
+            </div>
           </div>
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+        <div className="mt-3 hidden grid-cols-2 gap-2 sm:grid sm:grid-cols-3 xl:grid-cols-5">
           <StatTile
             label="Completion"
             tone="good"
@@ -85,7 +108,7 @@ export function SummaryBar({ summary }: { summary: Summary }) {
           />
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <div className="mt-3 hidden flex-wrap items-center gap-1.5 sm:flex">
           {visiblePlatforms.map((p) => (
             <Tag
               key={p.platform}
