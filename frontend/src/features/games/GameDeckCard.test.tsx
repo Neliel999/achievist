@@ -161,6 +161,39 @@ describe("GameDeckCard", () => {
     expect(screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0].closest("div.opacity-40")).not.toBeNull();
   });
 
+  it("shows the deck total on the front card and each member's own remaining on its fan card", () => {
+    const deckWithHltb: GameDeck = {
+      ...deck,
+      members: [
+        { ...gog, hltb_remaining: 20 },
+        { ...steam, hltb_remaining: 50 },
+      ],
+    };
+    renderDeck(true, {
+      showRemaining: true,
+      game: { ...gog, deck: deckWithHltb, hltb_remaining: 70 },
+    });
+
+    // front card: the deck-wide total; fan members: their own estimates
+    expect(screen.getByText("~70h to 100%")).toBeInTheDocument();
+    expect(screen.getByText("~20h to 100%")).toBeInTheDocument();
+    expect(screen.getByText("~50h to 100%")).toBeInTheDocument();
+  });
+
+  it("hides the remaining time on member cards when the sort is not 'fastest'", () => {
+    const deckWithHltb: GameDeck = {
+      ...deck,
+      members: [
+        { ...gog, hltb_remaining: 20 },
+        { ...steam, hltb_remaining: 50 },
+      ],
+    };
+    renderDeck(true, { game: { ...gog, deck: deckWithHltb, hltb_remaining: 70 } });
+
+    expect(screen.queryByText("~70h to 100%")).not.toBeInTheDocument();
+    expect(screen.queryByText("~20h to 100%")).not.toBeInTheDocument();
+  });
+
   it("keeps fan members mounted through an exit animation on collapse instead of snapping away", async () => {
     const { container, rerender } = renderDeck(true);
     expect(container.querySelector('a[href="/games/1"]')).not.toBeNull();

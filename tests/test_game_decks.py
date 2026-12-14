@@ -112,3 +112,36 @@ async def test_deck_progress_merges_achievements_by_name(db_conn, client):
     # "Dedication" is shared (earned on Steam), "Only X" is Steam's own and locked
     assert row["deck"]["progress"] == {"earned": 1, "total": 2, "pct": 50.0}
 
+
+
+async def test_deck_row_reports_the_sum_of_member_remaining_time(db_conn, client):
+    from app.db.games import update_hltb
+
+    g = await _grouped_deck(db_conn, client)
+    # completionist 100h on both entries; the seeded progress is gog 80%, steam 50%
+    await update_hltb(db_conn, g["gog"], 10, None, 100)
+    await update_hltb(db_conn, g["steam"], 20, None, 100)
+    await db_conn.commit()
+
+    [row] = (await _library(client, sort="fastest"))["games"]
+    # deck card shows the total across members: 100*20% + 100*50%
+    assert float(row["hltb_remaining"]) == 70.0
+    # members keep their own per-entry estimates
+    members = {m["platform"]: m for m in row["deck"]["members"]}
+    assert float(members["gog"]["hltb_remaining"]) == 20.0
+    assert float(members["steam"]["hltb_remaining"]) == 50.0
+
+
+async def test_deck_remaining_is_null_unless_every_member_has_a_figure(db_conn, client):
+    from app.db.games import update_hltb
+
+    g = await _grouped_deck(db_conn, client)
+    # only the gog entry has an HLTB figure: the deck total is unknown, not partial
+    await update_hltb(db_conn, g["gog"], 10, None, 100)
+    await db_conn.commit()
+
+    [row] = (await _library(client))["games"]
+    assert row["hltb_remaining"] is None
+    members = {m["platform"]: m for m in row["deck"]["members"]}
+    assert float(members["gog"]["hltb_remaining"]) == 20.0
+    assert members["steam"]["hltb_remaining"] is None

@@ -221,6 +221,12 @@ _BASE_CTE = f"""
             SUM(COALESCE(ug.playtime_minutes, 0)) OVER w AS g_play,
             MAX(ug.last_played_at) OVER w AS g_last,
             MIN(({_HLTB_REMAINING_SQL})) OVER w AS g_hltb,
+            -- Deck-wide total remaining, shown on the deck card: the sum over
+            -- members, but NULL unless every member has a figure — a missing
+            -- one would silently understate the total.
+            CASE WHEN COUNT(({_HLTB_REMAINING_SQL})) OVER w = COUNT(*) OVER w
+                 THEN SUM(({_HLTB_REMAINING_SQL})) OVER w
+            END AS g_hltb_sum,
             ROW_NUMBER() OVER (PARTITION BY {_DECK_KEY}
                 ORDER BY ug.completion_pct DESC, ug.playtime_minutes DESC NULLS LAST, pg.id) AS rn
         FROM user_games ug

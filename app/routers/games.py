@@ -45,7 +45,7 @@ router = APIRouter()
 
 
 # Columns that only exist to build decks; never part of the response.
-_DECK_HELPER_KEYS = frozenset({"gkey", "g_pct", "g_earned", "g_play", "g_last", "g_hltb", "rn", "raw_name"})
+_DECK_HELPER_KEYS = frozenset({"gkey", "g_pct", "g_earned", "g_play", "g_last", "g_hltb", "g_hltb_sum", "rn", "raw_name"})
 
 
 def _clean_row(row: dict, deck: dict | None = None) -> dict:
@@ -73,6 +73,10 @@ async def _build_decks(conn, user_id: int, rows: list[dict]) -> list[dict]:
     out = []
     for r in rows:
         ms = members.get(r["gkey"], [])
+        if r["gkey"] > 0:
+            # A deck row displays the deck-wide total remaining (g_hltb_sum),
+            # not the representative member's own estimate.
+            r = {**r, "hltb_remaining": r["g_hltb_sum"]}
         deck = None
         if r["gkey"] > 0 and len(ms) >= 2:
             deck = {
