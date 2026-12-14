@@ -171,9 +171,20 @@ platform keys (`steam`, `xbox`, `psn`, `epic`, `gog`, `retroachievements`,
 `wargaming`, `guildwars2`, `ubisoft`, `ea`, `googleplay`, `roblox`) and `<ext>`
 is `svg`, `png` or `webp` (if several formats exist for one platform, svg wins,
 then png, then webp). Files over 1 MiB and anything with another name or
-extension are ignored. With `PLATFORM_ICONS_DIR` unset or empty the feature is
-off and the stock dot + label badges are used — no change for existing
-installs.
+extension are ignored (image-extension files with a non-matching name are
+logged at startup so they are not silently dropped). With `PLATFORM_ICONS_DIR`
+unset or empty the feature is off and the stock dot + label badges are used —
+no change for existing installs.
+
+Console chips get their own icons via `<platform>-<CONSOLE>.<ext>` files, e.g.
+`psn-PS5.svg`, `psn-PS4.svg` (the separator is `-`, so the files also work on
+Windows/macOS mounts; console tags are uppercase, as PSN reports them). When
+any console-scoped icon exists for a platform, its console chips render as
+icons and consoles without an icon file (e.g. PC, if there is no
+`psn-PSPC.svg`) are hidden in the display only — filtering and data are
+untouched; a game whose consoles all lack icons falls back to the platform
+badge. When an override icon is present the platform badge is icon-only
+(the label stays as tooltip/alt text); without one it keeps the dot + label.
 
 The server scans the directory once at startup: `GET /api/platform-icons`
 (behind login) returns the manifest `{etag, icons: {platform: url}}`, and

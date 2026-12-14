@@ -19,7 +19,17 @@ export function PlatformBadge({ platform, console }: { platform: string; console
   // the PS5 system's trophy-tab tags; a multi-console game gets one chip per
   // console ("PS5", "PS4").
   const consoles = console ? console.split(",").map((t) => t.trim()).filter(Boolean) : [];
-  if (consoles.length > 0) {
+  // Console-scoped overrides live under "<platform>-<CONSOLE>" manifest keys
+  // (psn-PS5). When the manifest carries any for this platform, console
+  // chips render as icons and consoles WITHOUT an icon (e.g. PC when the
+  // operator supplied no psn-PSPC.svg) are dropped from the display only —
+  // data and filters are untouched.
+  const consoleIconMode = Object.keys(icons).some((k) => k.startsWith(`${platform}-`));
+  const iconChips = consoles.flatMap((token) => {
+    const url = icons[`${platform}-${token}`];
+    return url ? [{ token, url }] : [];
+  });
+  if (consoles.length > 0 && !consoleIconMode) {
     return (
       <>
         {consoles.map((token) => (
@@ -28,6 +38,23 @@ export function PlatformBadge({ platform, console }: { platform: string; console
             className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${PSN_CONSOLE_CHIP[token] ?? cls}`}
           >
             {psnConsoleLabel(token)}
+          </span>
+        ))}
+      </>
+    );
+  }
+  if (iconChips.length > 0) {
+    // Icon chips; if no console chip had an icon (e.g. a PC-only PSN game),
+    // fall through to the platform badge below.
+    return (
+      <>
+        {iconChips.map(({ token, url }) => (
+          <span key={token} title={psnConsoleLabel(token)} className={ICON_BADGE}>
+            <img
+              src={url}
+              alt={psnConsoleLabel(token)}
+              className="h-3.5 w-3.5 flex-shrink-0 rounded-[3px] object-contain"
+            />
           </span>
         ))}
       </>

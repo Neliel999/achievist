@@ -6,8 +6,12 @@ container (read-only, e.g. ./platform-icons:/data/platform-icons:ro). Files
 named <platform>.<ext> — <platform> a key of the PLATFORMS registry (steam,
 xbox, psn, ...), <ext> one of svg/png/webp — become the platform "stickers"
 in the UI; when several formats exist for one platform, svg > png > webp.
-Anything else in the directory (unknown names, other extensions, oversized
-files, symlinks pointing out of the dir) is ignored. Unset/empty
+Console-scoped variants <platform>-<CONSOLE>.<ext> (e.g. psn-PS5.svg; the
+separator is "-", not ":", so the files also work on Windows/macOS mounts)
+become the icons on that console's chips. Anything else in the directory
+(unknown names, other extensions, oversized files, symlinks pointing out of
+the dir) is ignored — files with an allowed extension but a non-matching
+name are logged at warning so they are not silently dropped. Unset/empty
 PLATFORM_ICONS_DIR disables the feature entirely: the manifest is empty and
 the UI keeps the stock dot + label badges.
 
@@ -26,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 from pathlib import Path
 
 from app import config
@@ -55,16 +60,28 @@ URL_PREFIX = "/api/platform-icons"
 _state: dict | None = None
 
 
+# Console tag in a console-scoped icon name: uppercase alnum, matching the tokens
+# PSN reports (PS3, PS4, PS5, PSVITA, PSPC, ...). Platform keys contain no "-",
+# so the first "-" separates platform from console.
+_CONSOLE_TAG = re.compile(r"[A-Z0-9]{1,16}")
+
+
 def parse_icon_name(filename: str) -> tuple[str, str] | None:
-    """Split a dir entry into (platform, ext) if it is a servable icon name
-    — <platform>.<allowed-ext> with <platform> a PLATFORMS key — else None."""
+    """Split a dir entry into (key, ext) if it is a servable icon name, else
+    None. key is <platform> or <platform>-<CONSOLE> (psn-PS5), <platform> a
+    PLATFORMS key, <ext> an allowed extension."""
     if not filename or "/" in filename or "\\" in filename or filename in {".", ".."}:
         return None
     stem, dot, ext = filename.rpartition(".")
     ext = f".{ext.lower()}"
-    if not dot or stem not in PLATFORMS or ext not in _PRIORITY:
+    if not dot or ext not in _PRIORITY:
         return None
-    return stem, ext
+    if stem in PLATFORMS:
+        return stem, ext
+    platform, dash, console = stem.partition("-")
+    if dash and platform in PLATFORMS and _CONSOLE_TAG.fullmatch(console):
+        return f"{platform}-{console}", ext
+    return None
 
 
 def content_type_for(filename: str) -> str:
@@ -73,8 +90,9 @@ def content_type_for(filename: str) -> str:
 
 def scan_icons(icons_dir: str) -> tuple[dict[str, str], str, Path]:
     """Scan icons_dir once. Returns (icons, etag, base) where icons maps
-    platform -> filename (the winner by format priority) and etag hashes the
-    mapping, so a changed set of icons changes the manifest's ETag."""
+    key (<platform> or <platform>-<CONSOLE>) -> filename (the winner by
+    format priority) and etag hashes the mapping, so a changed set of icons
+    changes the manifest's ETag."""
     base = Path(icons_dir)
     base_resolved = base.resolve()
     best: dict[str, tuple[int, str]] = {}
@@ -85,9 +103,20 @@ def scan_icons(icons_dir: str) -> tuple[dict[str, str], str, Path]:
         return {}, _manifest_etag({}), base
     for entry in entries:
         parsed = parse_icon_name(entry)
-        if not parsed:
+        if parsed is None:
+            # Loud for files with an allowed image extension that don't match
+            # the naming scheme (so they are not silently dropped); quiet for
+            # everything else (notes.txt, .DS_Store, ...).
+            entry_ext = f".{entry.rpartition('.')[2].lower()}" if "." in entry else ""
+            if entry_ext in _PRIORITY:
+                log.warning(
+                    "platform-icons: ignoring %s — not named "
+                    "<platform>.<ext> or <platform>-<CONSOLE>.<ext>", entry,
+                )
+            else:
+                log.debug("platform-icons: ignoring %s (extension not served)", entry)
             continue
-        platform, ext = parsed
+        key, ext = parsed
         path = base / entry
         try:
             # resolve() also rejects symlinks pointing out of the icons dir.
@@ -102,9 +131,9 @@ def scan_icons(icons_dir: str) -> tuple[dict[str, str], str, Path]:
         except OSError:
             continue
         priority = _PRIORITY[ext]
-        if platform not in best or priority < best[platform][0]:
-            best[platform] = (priority, entry)
-    icons = {platform: filename for platform, (_, filename) in best.items()}
+        if key not in best or priority < best[key][0]:
+            best[key] = (priority, entry)
+    icons = {key: filename for key, (_, filename) in best.items()}
     return icons, _manifest_etag(icons), base
 
 

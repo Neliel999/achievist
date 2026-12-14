@@ -10,6 +10,7 @@ platform_icons._state reset, so each request lazily rescans the tmp dir —
 the same path the lifespan's load_icons() takes at startup.
 """
 
+import logging
 import os
 
 import httpx
@@ -77,6 +78,41 @@ async def test_manifest_lists_registry_platforms_with_format_priority(client):
         "xbox": "/api/platform-icons/xbox.png",
     }
     assert body["etag"]
+
+
+async def test_console_scoped_icons_are_listed_and_served(client):
+    """<platform>-<CONSOLE>.<ext> (psn-PS5.svg) is a console-scoped override:
+    its own manifest key and serving path, same allowlist/containment."""
+    c, tmp_path = client
+    write_icon(tmp_path, "psn.svg")
+    write_icon(tmp_path, "psn-PS5.svg")
+    write_icon(tmp_path, "psn-PS4.png", PNG)
+    body = await get_manifest(c)
+    assert body["icons"]["psn"] == "/api/platform-icons/psn.svg"
+    assert body["icons"]["psn-PS5"] == "/api/platform-icons/psn-PS5.svg"
+    assert body["icons"]["psn-PS4"] == "/api/platform-icons/psn-PS4.png"
+    r = await c.get("/api/platform-icons/psn-PS5.svg")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/svg+xml"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    r = await c.get("/api/platform-icons/psn-PS4.png")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/png"
+
+
+async def test_misspelled_icon_names_are_ignored_but_logged(client, caplog):
+    """Files with an allowed extension but a non-matching name must not be
+    silently dropped — the scan says so at warning level."""
+    c, tmp_path = client
+    write_icon(tmp_path, "playstation5.svg")  # not <platform>-<CONSOLE>
+    write_icon(tmp_path, "psn-ps5.svg")       # console tag must be uppercase
+    write_icon(tmp_path, "evil-PS5.svg")      # unknown platform
+    write_icon(tmp_path, "psn-.svg")           # empty console tag
+    with caplog.at_level(logging.WARNING, logger="app.platform_icons"):
+        body = await get_manifest(c)
+    assert body["icons"] == {}
+    for name in ("playstation5.svg", "psn-ps5.svg", "evil-PS5.svg", "psn-.svg"):
+        assert name in caplog.text
 
 
 async def test_etag_changes_when_the_icon_set_changes(client, monkeypatch):
@@ -246,6 +282,11 @@ async def test_symlink_pointing_out_of_the_icons_dir_is_not_served(client, tmp_p
         "",
         "steam",       # no extension
         ".svg",        # no platform stem
+        "psn-..",      # console tag may not be dots
+        "psn-PS5/../x",  # separators rejected before the console check
+        "evil-PS5.svg",  # unknown platform prefix
+        "psn-.svg",    # empty console tag
+        "psn-ps5.svg", # console tag must be uppercase alnum
     ],
 )
 def test_resolve_icon_path_rejects_escapes_and_non_icon_names(tmp_path, monkeypatch, filename):

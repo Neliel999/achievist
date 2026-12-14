@@ -70,12 +70,38 @@ describe("PlatformBadge", () => {
     expect(platformIcons).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves PSN console chips alone — icons are per platform, not per console", async () => {
+  it("keeps text console chips when no console-scoped overrides exist", async () => {
     const PlatformBadge = await setup(ok({ psn: "/api/platform-icons/psn.svg" }));
     const { container } = render(<PlatformBadge platform="psn" console="PS5,PS4" />);
     await waitFor(() => expect(platformIcons).toHaveBeenCalledTimes(1));
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("PS5")).toBeInTheDocument();
     expect(screen.getByText("PS4")).toBeInTheDocument();
+  });
+
+  it("renders console chips as icons when console-scoped overrides exist, dropping consoles without one (PC)", async () => {
+    const PlatformBadge = await setup(
+      ok({ psn: "/api/platform-icons/psn.svg", "psn-PS5": "/api/platform-icons/psn-PS5.svg" }),
+    );
+    const { container } = render(<PlatformBadge platform="psn" console="PS5,PSPC" />);
+    await waitFor(() => expect(container.querySelector("img")).toBeTruthy());
+    const imgs = container.querySelectorAll("img");
+    expect(imgs.length).toBe(1);
+    expect(imgs[0].getAttribute("src")).toBe("/api/platform-icons/psn-PS5.svg");
+    expect(imgs[0].getAttribute("alt")).toBe("PS5");
+    // PC has no psn-PSPC icon: its chip is dropped in display only
+    expect(screen.queryByText("PC")).toBeNull();
+    // icon-only chip: no visible text either
+    expect(screen.queryByText("PS5")).toBeNull();
+  });
+
+  it("falls back to the platform badge when no console chip has an icon (PC-only game)", async () => {
+    const PlatformBadge = await setup(
+      ok({ psn: "/api/platform-icons/psn.svg", "psn-PS5": "/api/platform-icons/psn-PS5.svg" }),
+    );
+    const { container } = render(<PlatformBadge platform="psn" console="PSPC" />);
+    await waitFor(() => expect(container.querySelector("img")).toBeTruthy());
+    expect(container.querySelector("img")?.getAttribute("alt")).toBe("PlayStation");
+    expect(screen.queryByText("PC")).toBeNull();
   });
 });
