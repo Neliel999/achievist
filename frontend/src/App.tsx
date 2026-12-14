@@ -172,9 +172,12 @@ export default function App() {
             >
               <RefreshCw size={14} className={running ? "animate-spin" : ""} />
             </button>
+            {/* aria-label as well as title: below sm the username span is
+                display:none, which would leave this an unnamed icon button. */}
             <button
               onClick={logout}
               title={`Log out (${user.username})`}
+              aria-label={`Log out (${user.username})`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-line/40 bg-ink-900/40 px-2.5 py-1.5 text-xs font-medium text-muted backdrop-blur-sm transition hover:bg-ink-800/60 hover:text-slate-200"
             >
               <LogOut size={13} />
