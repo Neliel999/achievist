@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { motion } from "motion/react";
 import { ArrowLeft, Layers, Pencil, Plus, Search } from "lucide-react";
 import { api } from "../../api";
 import type { Game, SeriesDetail, SeriesGame } from "../../types";
@@ -9,6 +10,7 @@ import { GameRowSkeleton } from "../../components/Skeleton";
 import { useAuth } from "../../lib/auth";
 import { useToast } from "../../lib/toast";
 import { fmtNum } from "../../lib/format";
+import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 
 const ENTRY_TYPES = Object.keys(ENTRY_TYPE_LABELS);
 
@@ -147,6 +149,15 @@ export function SeriesDetailPage() {
   }
 
   const pct = Math.round(data?.completion_pct ?? 0);
+  // Header hero: the explicit hero art, else the first member's SGDB cover,
+  // else the icon — the same fallback chain the list and the route backdrop
+  // use — proxied like every other CDN image.
+  const heroRaw =
+    data?.hero_url ||
+    data?.games.find((g) => g.sgdb_cover_url)?.sgdb_cover_url ||
+    data?.icon_url ||
+    null;
+  const hero = heroRaw ? imgUrl(heroRaw) : null;
 
   return (
     <div>
@@ -176,13 +187,24 @@ export function SeriesDetailPage() {
           <div className="rounded-card border border-line/50 bg-ink-850/45 p-4 backdrop-blur-md sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
-                {data.icon_url ? (
-                  <img
-                    src={data.icon_url}
+                {hero && (
+                  <motion.img
+                    src={hero}
                     alt=""
+                    onError={imgUrlFallback}
+                    layoutId={`series-art-${data.id}`}
+                    className="h-24 w-full flex-shrink-0 rounded-md object-cover ring-1 ring-black/40 sm:h-24 sm:w-40"
+                  />
+                )}
+                {!hero && data.icon_url && (
+                  <img
+                    src={imgUrl(data.icon_url)}
+                    alt=""
+                    onError={imgUrlFallback}
                     className="h-11 w-11 flex-shrink-0 rounded-md object-cover ring-1 ring-black/40"
                   />
-                ) : (
+                )}
+                {!hero && !data.icon_url && (
                   <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-md bg-ink-900 text-faint">
                     <Layers size={20} />
                   </div>

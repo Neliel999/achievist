@@ -137,7 +137,7 @@ export default function App() {
           keeps the header/summary readable over the art on those routes —
           without it they ghost through the translucent backdrop. */}
       <RouteBackdrop />
-      {matchPath("/games/:id", location.pathname) && (
+      {(matchPath("/games/:id", location.pathname) || matchPath("/series/:slug", location.pathname)) && (
         <div
           aria-hidden
           data-testid="route-scrim"

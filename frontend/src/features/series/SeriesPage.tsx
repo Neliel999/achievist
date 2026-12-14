@@ -93,7 +93,9 @@ function SeriesCard({ series: s }: { series: SeriesSummary }) {
       hover
       className="group relative flex h-36 w-full overflow-hidden text-left"
     >
-      <CardArt wide={s.hero_url} fallback={s.icon_url} icon={<Layers size={22} />} />
+      {/* artId shares the hero with the detail page header, so navigating
+          cross-fades the card art into the header art (same as game cards) */}
+      <CardArt wide={s.hero_url} fallback={s.icon_url} artId={`series-art-${s.id}`} icon={<Layers size={22} />} />
 
       {/* on the fallback path, show the icon crisply in a properly-fit box
           instead of only as an unrecognizable blur */}
