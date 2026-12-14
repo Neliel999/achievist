@@ -53,7 +53,9 @@ export function PlatformBadge({ platform, console }: { platform: string; console
             <img
               src={url}
               alt={psnConsoleLabel(token)}
-              className="h-4 w-4 flex-shrink-0 rounded-[3px] object-contain"
+              // w-auto: the chip follows the SVG's own aspect ratio, so the
+              // wide wordmark tiles (psn-PS*) render as wide pills, not squares
+              className="h-[20px] w-auto flex-shrink-0 rounded-[3px] object-contain"
             />
           </span>
         ))}
@@ -65,7 +67,7 @@ export function PlatformBadge({ platform, console }: { platform: string; console
   if (iconUrl) {
     return (
       <span title={label} className={ICON_BADGE}>
-        <img src={iconUrl} alt={label} className="h-[18px] w-[18px] flex-shrink-0 rounded-[3px] object-contain" />
+        <img src={iconUrl} alt={label} className="h-[24px] w-[24px] flex-shrink-0 rounded-[3px] object-contain" />
       </span>
     );
   }
