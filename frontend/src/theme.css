@@ -164,3 +164,55 @@
 :root[data-motion="off"] .animate-spin {
   animation: none !important;
 }
+
+/*
+ * Dashboard grid resize handles (react-grid-layout), themed for the dark
+ * palette. The engine's default grip is rgba(0,0,0,.4) — invisible on ink
+ * cards — so the grip is redrawn in slate and the hit areas are expanded a
+ * few px beyond the 20px box (::before) without moving the grip itself.
+ * Handles only render in customize mode (the engine hides them otherwise),
+ * so they never decorate the resting dashboard.
+ */
+.dashboard-cell > .react-resizable-handle {
+  z-index: 2;
+  touch-action: none;
+}
+.dashboard-cell > .react-resizable-handle::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.dashboard-cell > .react-resizable-handle::after {
+  border-right-color: rgba(148, 163, 184, 0.65);
+  border-bottom-color: rgba(148, 163, 184, 0.65);
+}
+.dashboard-cell > .react-resizable-handle-se {
+  width: 26px;
+  height: 26px;
+}
+.dashboard-cell > .react-resizable-handle-se::after {
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+}
+.dashboard-cell > .react-resizable-handle:hover::after,
+.dashboard-cell > .react-resizable-handle-se:hover {
+  border-color: var(--ach-accent, #5b8cff);
+  background: rgba(91, 140, 255, 0.18);
+  border-radius: 4px;
+}
+
+/*
+ * Customize-mode grid: extra empty space below the last row so the bottommost
+ * widget's resize handle is not glued to the bottom edge of the window (a
+ * pointer cannot leave the window, so without this there is no room to drag
+ * the bottom widget taller). The padding sits on the wrapper, not the grid
+ * container — RGL sets the container's height inline and Tailwind's
+ * border-box would eat the padding, adding no page height at all.
+ */
+.dashboard-customizing {
+  padding-bottom: 40vh;
+}
