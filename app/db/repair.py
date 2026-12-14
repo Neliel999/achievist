@@ -1,6 +1,44 @@
 """One-off repairs for legacy or badly-written rows."""
 
+from psycopg.types.json import Jsonb
 
+from app.crypto import encrypt_credentials, is_enabled
+from app.db import _fetch
+
+
+async def encrypt_plaintext_credentials(conn) -> int:
+    """
+    Encrypt every credentials row still stored as plaintext (one-off, idempotent).
+
+    linked_accounts.credentials predates encryption at rest (app/crypto.py), so
+    a database that has been running for a while holds plain JSON objects next
+    to the ``enc:v1:`` envelopes this version writes. The two are
+    distinguishable in SQL: a sealed row is a JSON *string*, a legacy row is a
+    JSON object — hence ``jsonb_typeof``/``#>> '{}'`` rather than a LIKE on
+    ``credentials::text``, which keeps the quotes around a JSON string and
+    would match nothing.
+
+    Returns how many rows it sealed, for the caller to log. 0 without a
+    configured key: encrypting is then pass-through, and re-running the query
+    every boot would only rewrite every row to say so.
+    """
+    if not is_enabled():
+        return 0
+    rows = await _fetch(
+        conn,
+        """
+        SELECT id, credentials FROM linked_accounts
+        WHERE credentials IS NOT NULL                  -- SQL NULL: nothing to seal
+          AND jsonb_typeof(credentials) <> 'null'      -- JSON null: likewise
+          AND NOT starts_with(credentials #>> '{}', 'enc:v1:')  -- sealed: done
+        """,
+    )
+    for row in rows:
+        await conn.execute(
+            "UPDATE linked_accounts SET credentials = %s WHERE id = %s",
+            (Jsonb(encrypt_credentials(row["credentials"])), row["id"]),
+        )
+    return len(rows)
 
 
 async def cleanup_legacy_xbox_achievement_data(conn) -> dict[str, int]:

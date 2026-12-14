@@ -127,7 +127,33 @@ Copy `.env.example` to `.env` for these — none are required to start the app:
 | `EXOPHASE_*` | Xbox 360 locked-achievement import from exophase.com |
 | `BACKUP_KEEP_COUNT`, `BACKUP_INTERVAL_HOURS` | Backup retention count / schedule (defaults: 14 kept, every 24h) |
 | `COOKIE_SECURE` | `auto` (default), `true`, or `false` — whether the session cookie carries the Secure flag |
+| `CREDENTIALS_KEY_FILE` / `CREDENTIALS_ENCRYPTION_KEY` | Fernet key that encrypts connected-account credentials at rest (see "Credentials at rest") |
+| `CREDENTIALS_ENCRYPTION_KEY_PREV` | The key used before a rotation — accepted for decryption only |
 | `IMG_PROXY_*` | Same-origin image proxy tuning (see "Image proxy" below) |
+
+## Credentials at rest
+
+Connected-account credentials (Steam/RetroAchievements API keys, GOG and
+Exophase tokens) are stored in the database. With a key configured they are
+encrypted there — the `credentials` column keeps its JSONB type but holds an
+`enc:v1:…` Fernet envelope instead of a plain JSON object — and decrypted on
+read, so nothing above the DB layer notices. Generate a key with:
+
+```sh
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Put it in a file on a mounted volume and point `CREDENTIALS_KEY_FILE` at it
+(preferred: an environment value shows up in `docker inspect`, `ps` and any
+crash dump), or inline it as `CREDENTIALS_ENCRYPTION_KEY`. Rows that predate
+the key — or that were written while it was unset — are sealed automatically on
+the next start, and accounts connected afterwards are sealed as they are saved.
+To rotate, move the current value to `CREDENTIALS_ENCRYPTION_KEY_PREV` and set
+the new key in the usual place: the previous one is tried for decryption only.
+
+Without a key the app still starts and still works; it logs a loud warning at
+startup that credentials are stored unencrypted. Keep the key with your backups,
+not in them: a `pg_dump` restored on a fresh install is unusable without it.
 
 ## Image proxy
 
@@ -154,7 +180,9 @@ validation is syntactic, not a trust boundary.
 
 Everything Achievist knows — synced games/achievements *and* connected-account
 credentials — lives in a single Postgres database, so backups are a `pg_dump`
-away. This happens automatically:
+away. With credentials encryption on (see "Credentials at rest"), that dump
+holds only ciphertext: keep the key alongside your backups, since restoring on
+a fresh install needs both. This happens automatically:
 
 - A `pg_dump -Fc` runs on a schedule (`BACKUP_INTERVAL_HOURS`, default 24h) and
   is written to a `/backups` volume, keeping the most recent `BACKUP_KEEP_COUNT`

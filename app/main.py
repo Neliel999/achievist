@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 
 from app import config, db, jobs
 from app.db.accounts import account_exists, upsert_account
-from app.db.repair import cleanup_legacy_xbox_achievement_data
+from app.db.repair import cleanup_legacy_xbox_achievement_data, encrypt_plaintext_credentials
 from app.db.users import get_first_admin_id
 from app.jobs import (
     _enrich_hltb,
@@ -80,6 +80,17 @@ async def lifespan(app: FastAPI):
                             seed["credentials"], seed.get("display_name"),
                         )
                         log.info("Seeded %s account from environment", seed["platform"])
+
+    # One-time (but idempotent) migration: seal any credentials still stored as
+    # plaintext now that a CREDENTIALS_* key is configured. Accounts connected
+    # from here on are written sealed by upsert_account; this catches the rows
+    # that predate the key. A no-op when no key is set — see app/crypto.py for
+    # the degraded, unencrypted mode.
+    async with pool.connection() as conn:
+        sealed = await encrypt_plaintext_credentials(conn)
+        await conn.commit()
+    if sealed:
+        log.info("Encrypted stored credentials for %d linked account(s)", sealed)
 
     # One-time (but idempotent) repair for legacy Xbox 360 achievement data
     # corruption — see cleanup_legacy_xbox_achievement_data for details.
