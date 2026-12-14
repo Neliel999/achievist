@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { motion } from "motion/react";
-import { ArrowLeft, Layers, Pencil, Plus, Search } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Layers, ListChecks, Pencil, Plus, Search, Trophy } from "lucide-react";
 import { api } from "../../api";
 import type { Game, SeriesDetail, SeriesGame } from "../../types";
 import { ENTRY_TYPE_LABELS, SeriesGameRow } from "./SeriesGameRow";
 import { SeriesEditModal } from "./SeriesEditModal";
 import { GameRowSkeleton } from "../../components/Skeleton";
+import { Button, ProgressBar, StatTile, Surface } from "../../components/ui";
 import { useAuth } from "../../lib/auth";
 import { useToast } from "../../lib/toast";
 import { fmtNum } from "../../lib/format";
@@ -138,12 +139,9 @@ export function SeriesDetailPage() {
     return (
       <div className="py-16 text-center">
         <p className="text-muted">Series not found.</p>
-        <button
-          onClick={() => navigate("/")}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-line bg-ink-900/40 px-3 py-1.5 text-sm text-muted transition hover:bg-ink-800/60 hover:text-slate-200"
-        >
+        <Button variant="ghost" onClick={() => navigate("/")} className="mt-3">
           <ArrowLeft size={14} /> Back
-        </button>
+        </Button>
       </div>
     );
   }
@@ -161,12 +159,9 @@ export function SeriesDetailPage() {
 
   return (
     <div>
-      <button
-        onClick={() => navigate("/")}
-        className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted transition hover:text-slate-200"
-      >
+      <Button variant="ghost" onClick={() => navigate("/series")} className="mb-4 px-2">
         <ArrowLeft size={15} /> Back
-      </button>
+      </Button>
 
       {!data && !error && (
         <div className="flex flex-col gap-2">
@@ -184,7 +179,7 @@ export function SeriesDetailPage() {
 
       {data && (
         <>
-          <div className="rounded-card border border-line/50 bg-ink-850/45 p-4 backdrop-blur-md sm:p-5">
+          <Surface variant="glass" className="p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
                 {hero && (
@@ -216,41 +211,41 @@ export function SeriesDetailPage() {
               </div>
               {user.is_admin && (
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setEditing(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-ink-900/40 px-2.5 py-1.5 text-xs font-medium text-muted transition hover:bg-ink-800/60 hover:text-slate-200"
-                  >
+                  <Button variant="ghost" onClick={() => setEditing(true)}>
                     <Pencil size={13} /> Edit
-                  </button>
-                  <button
-                    onClick={() => setAdding((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-accent/90"
-                  >
+                  </Button>
+                  <Button onClick={() => setAdding((v) => !v)}>
                     <Plus size={13} /> Add game
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Stat label="Games completed" value={`${data.completed_count}/${data.game_count}`} />
-              <Stat
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <StatTile
+                label="Games completed"
+                value={`${data.completed_count}/${data.game_count}`}
+                icon={<CheckCircle2 size={18} />}
+                tone="good"
+              />
+              <StatTile
                 label="Achievements"
                 value={`${fmtNum(data.total_earned)}/${fmtNum(data.total_possible)}`}
+                icon={<Trophy size={18} />}
               />
-              <Stat label="Series completion" value={`${pct}%`} />
-              <Stat label="Entry count" value={String(data.games.length)} />
-            </div>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-ink-700">
-              <div
-                className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
-                style={{ width: `${pct}%` }}
+              <StatTile label="Series completion" value={`${pct}%`} icon={<Layers size={18} />} ringPct={pct} />
+              <StatTile
+                label="Entries"
+                value={String(data.games.length)}
+                icon={<ListChecks size={18} />}
+                tone="warn"
               />
             </div>
-          </div>
+            <ProgressBar pct={pct} className="mt-3 h-2 w-full" label="Series progress" />
+          </Surface>
 
           {adding && user.is_admin && (
-            <div className="mt-4 rounded-card border border-line bg-ink-850 p-4">
+            <Surface className="mt-4 p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Search size={14} className="flex-shrink-0 text-faint" />
                 <input
@@ -279,13 +274,13 @@ export function SeriesDetailPage() {
                     {ENTRY_TYPE_LABELS[t]}
                   </label>
                 ))}
-                <button
+                <Button
                   onClick={addSelected}
                   disabled={selected.size === 0 || panelTypes.length === 0}
-                  className="ml-auto flex-shrink-0 rounded-md bg-accent px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-accent/90 disabled:opacity-50"
+                  className="ml-auto flex-shrink-0 px-2.5 py-1.5 text-xs"
                 >
                   Add selected ({selected.size})
-                </button>
+                </Button>
               </div>
               {results !== null && results.length === 0 && (
                 <p className="mt-2 text-xs text-muted">No matching games.</p>
@@ -306,16 +301,16 @@ export function SeriesDetailPage() {
                       />
                       <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{g.name}</span>
                     </label>
-                    <button
+                    <Button
                       onClick={() => addOne(g.platform_game_id)}
-                      className="flex-shrink-0 rounded-md bg-accent/20 px-2 py-1 text-xs font-semibold text-accent transition hover:bg-accent/30"
+                      className="flex-shrink-0 bg-accent/20 px-2 py-1 text-xs text-accent hover:bg-accent/30"
                     >
                       Add
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
-            </div>
+            </Surface>
           )}
 
           <div className="mt-4 flex flex-wrap items-center gap-1.5">
@@ -343,15 +338,15 @@ export function SeriesDetailPage() {
               <SeriesGameRow
                 key={g.game_key}
                 game={g}
-                onClick={() => navigate(`/games/${g.platform_game_id}`)}
+                to={`/games/${g.platform_game_id}`}
                 onRemove={user.is_admin ? () => removeGame(g) : undefined}
                 onToggleTag={user.is_admin ? toggleTag : undefined}
               />
             ))}
             {data.games.length === 0 && (
-              <div className="rounded-lg border border-line bg-ink-850 p-6 text-center text-sm text-muted">
+              <Surface className="p-6 text-center text-sm text-muted">
                 {entryFilter ? `No games tagged “${ENTRY_TYPE_LABELS[entryFilter] ?? entryFilter}”.` : "No games in this series yet."}
-              </div>
+              </Surface>
             )}
           </div>
         </>
@@ -386,14 +381,5 @@ function FilterChip({
     >
       {label}
     </button>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border border-line bg-ink-900/60 px-3 py-2">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-faint">{label}</div>
-      <div className="mt-0.5 text-sm font-semibold tabular-nums text-slate-100">{value}</div>
-    </div>
   );
 }

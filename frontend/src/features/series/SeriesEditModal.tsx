@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ImageIcon, Search, X } from "lucide-react";
 import { api } from "../../api";
+import { Button, Surface } from "../../components/ui";
+import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { useModal } from "../../lib/useModal";
 import type { SeriesSummary, SgdbSearchResult } from "../../types";
 import { useToast } from "../../lib/toast";
@@ -102,9 +104,9 @@ export function SeriesEditModal({
         onClose();
       }}
     >
-      <div
+      <Surface
         {...dialogProps}
-        className="flex max-h-[90vh] w-full max-w-sm flex-col overflow-y-auto rounded-card border border-line bg-ink-850 shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-sm flex-col overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-line p-4">
@@ -114,7 +116,7 @@ export function SeriesEditModal({
           <button
             onClick={onClose}
             aria-label="Close series editor"
-            className="rounded-lg p-1.5 text-muted transition hover:bg-ink-800 hover:text-slate-200"
+            className="cursor-pointer rounded-lg p-1.5 text-muted transition hover:bg-ink-800 hover:text-slate-200"
           >
             <X size={18} />
           </button>
@@ -184,26 +186,23 @@ export function SeriesEditModal({
                 placeholder="https://… (SteamGridDB hero, or any landscape image)"
                 className={inputCls}
               />
-              <button
+              <Button
                 type="button"
+                variant={pickerOpen ? "primary" : "ghost"}
                 onClick={() => setPickerOpen((v) => !v)}
                 aria-pressed={pickerOpen}
                 title="Pick a hero from SteamGridDB"
-                className={`inline-flex flex-shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
-                  pickerOpen
-                    ? "border-accent/40 bg-accent/20 text-accent"
-                    : "border-line bg-ink-900 text-muted hover:text-slate-200"
-                }`}
+                className="flex-shrink-0 px-2.5 text-xs"
               >
                 <ImageIcon size={14} /> SteamGridDB
-              </button>
+              </Button>
             </div>
             {heroUrl.trim() && (
               <img
-                src={heroUrl.trim()}
+                src={imgUrl(heroUrl.trim()) ?? heroUrl.trim()}
                 alt=""
                 className="mt-2 h-16 w-32 rounded-md object-cover ring-1 ring-black/40"
-                onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                onError={imgUrlFallback}
                 onLoad={(e) => (e.currentTarget.style.visibility = "visible")}
               />
             )}
@@ -241,7 +240,7 @@ export function SeriesEditModal({
                                 heroUrl === u ? "border-accent ring-1 ring-accent" : "border-line"
                               }`}
                             >
-                              <img src={u} alt="" className="h-12 w-24 object-cover" loading="lazy" />
+                              <img src={imgUrl(u)} alt="" onError={imgUrlFallback} className="h-12 w-24 object-cover" loading="lazy" />
                             </button>
                           ))}
                         </div>
@@ -253,15 +252,11 @@ export function SeriesEditModal({
             )}
           </div>
 
-          <button
-            onClick={save}
-            disabled={saving || !name.trim()}
-            className="w-full rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-white transition hover:bg-accent/90 disabled:opacity-50"
-          >
+          <Button onClick={save} disabled={saving || !name.trim()} className="w-full">
             {saving ? "Saving…" : series ? "Save" : "Create series"}
-          </button>
+          </Button>
         </div>
-      </div>
+      </Surface>
     </div>
   );
 }

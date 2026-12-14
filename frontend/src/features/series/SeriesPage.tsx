@@ -6,7 +6,7 @@ import type { SeriesSummary } from "../../types";
 import { CardArt } from "../../components/CardArt";
 import { SeriesEditModal } from "./SeriesEditModal";
 import { Skeleton } from "../../components/Skeleton";
-import { Surface } from "../../components/ui";
+import { Button, ProgressBar, Surface, Tag } from "../../components/ui";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { useAuth } from "../../lib/auth";
 
@@ -35,12 +35,9 @@ export function SeriesPage() {
       <div className="mb-4 flex items-center justify-between gap-2">
         <h2 className="text-lg font-bold text-slate-100">Series</h2>
         {user.is_admin && (
-          <button
-            onClick={() => setCreating(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-accent/90"
-          >
+          <Button onClick={() => setCreating(true)}>
             <Plus size={14} /> New series
-          </button>
+          </Button>
         )}
       </div>
 
@@ -59,11 +56,11 @@ export function SeriesPage() {
       )}
 
       {series && series.length === 0 && (
-        <div className="rounded-card border border-line bg-ink-850 p-8 text-center text-sm text-muted">
+        <Surface className="p-8 text-center text-sm text-muted">
           No series yet.
           {user.is_admin &&
             " Create one with the button above — a series groups your games (e.g. Persona) and aggregates progress across them."}
-        </div>
+        </Surface>
       )}
 
       <div className="flex flex-col gap-3">
@@ -83,8 +80,8 @@ export function SeriesPage() {
 function SeriesCard({ series: s }: { series: SeriesSummary }) {
   const pct = Math.round(s.completion_pct ?? 0);
   const tag =
-    pct >= 100 ? { label: "Mastered", cls: "bg-accent/20 text-accent" } :
-    pct >= 80 ? { label: "Finished", cls: "bg-good/15 text-good" } :
+    pct >= 100 ? { label: "Mastered", cls: "bg-accent/20 text-accent ring-accent/30" } :
+    pct >= 80 ? { label: "Finished", cls: "bg-good/15 text-good ring-good/25" } :
     null;
   return (
     <Surface
@@ -115,9 +112,9 @@ function SeriesCard({ series: s }: { series: SeriesSummary }) {
         <div className="flex items-start justify-between gap-2">
           <h3 className="truncate text-[15px] font-semibold text-slate-100 drop-shadow-sm">{s.name}</h3>
           {tag && (
-            <span className={`flex-shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${tag.cls}`}>
+            <Tag size="xs" className={`flex-shrink-0 ring-1 ring-inset ${tag.cls}`}>
               {tag.label}
-            </span>
+            </Tag>
           )}
         </div>
 
@@ -134,19 +131,7 @@ function SeriesCard({ series: s }: { series: SeriesSummary }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <div
-            role="progressbar"
-            aria-label="Series progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={pct}
-            className="h-1.5 max-w-56 flex-1 overflow-hidden rounded-full bg-ink-900/80"
-          >
-            <div
-              className={`h-full rounded-full ${pct >= 100 ? "bg-accent" : "bg-accent-soft"}`}
-              style={{ width: `${pct}%` }}
-            />
-          </div>
+          <ProgressBar pct={pct} className="h-1.5 max-w-56 flex-1" label="Series progress" />
           <span className="w-9 text-right text-[11px] font-medium tabular-nums text-muted">{pct}%</span>
         </div>
       </div>
