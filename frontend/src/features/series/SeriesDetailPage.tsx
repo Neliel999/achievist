@@ -8,6 +8,7 @@ import { ENTRY_TYPE_LABELS, SeriesGameRow } from "./SeriesGameRow";
 import { SeriesEditModal } from "./SeriesEditModal";
 import { GameRowSkeleton } from "../../components/Skeleton";
 import { Button, ProgressBar, StatTile, Surface } from "../../components/ui";
+import { PlatformBadge } from "../../components/PlatformBadge";
 import { useAuth } from "../../lib/auth";
 import { useToast } from "../../lib/toast";
 import { fmtNum } from "../../lib/format";
@@ -286,29 +287,62 @@ export function SeriesDetailPage() {
                 <p className="mt-2 text-xs text-muted">No matching games.</p>
               )}
               <div className="mt-2 flex flex-col gap-1">
-                {results?.map((g) => (
-                  <div
-                    key={g.platform_game_id}
-                    className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-ink-800"
-                  >
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={selected.has(g.platform_game_id)}
-                        onChange={() => toggleSelected(g.platform_game_id)}
-                        aria-label={`Select ${g.name}`}
-                        className="h-3.5 w-3.5 flex-shrink-0 accent-accent"
-                      />
-                      <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{g.name}</span>
-                    </label>
-                    <Button
-                      onClick={() => addOne(g.platform_game_id)}
-                      className="flex-shrink-0 bg-accent/20 px-2 py-1 text-xs text-accent hover:bg-accent/30"
+                {/* /api/games returns one row per logical game — a game owned
+                    on several platforms comes back once, as a deck — so the
+                    list can't show the same title twice. Adding uses the
+                    representative row's id; the backend cascades the
+                    membership to every same-IGDB/deck row. */}
+                {results?.map((g) => {
+                  const art = imgUrl(g.sgdb_cover_url || g.igdb_cover_url || g.icon_url);
+                  const deckMembers = g.deck?.members ?? [];
+                  return (
+                    <div
+                      key={g.platform_game_id}
+                      className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-ink-800"
                     >
-                      Add
-                    </Button>
-                  </div>
-                ))}
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={selected.has(g.platform_game_id)}
+                          onChange={() => toggleSelected(g.platform_game_id)}
+                          aria-label={`Select ${g.name}`}
+                          className="h-3.5 w-3.5 flex-shrink-0 accent-accent"
+                        />
+                        {art && (
+                          <img
+                            src={art}
+                            alt=""
+                            onError={imgUrlFallback}
+                            className="h-6 w-10 flex-shrink-0 rounded bg-ink-900 object-cover"
+                            loading="lazy"
+                          />
+                        )}
+                        <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{g.name}</span>
+                      </label>
+                      {/* the deck strip: one console-tagged badge per platform
+                          row of the logical game, like the Games tab */}
+                      <span className="hidden flex-shrink-0 items-center gap-1.5 sm:flex">
+                        {deckMembers.length > 1
+                          ? deckMembers.map((m) => (
+                              <PlatformBadge
+                                key={m.platform_game_id}
+                                platform={m.platform}
+                                console={m.psn_console}
+                              />
+                            ))
+                          : (
+                              <PlatformBadge platform={g.platform} console={g.psn_console} />
+                            )}
+                      </span>
+                      <Button
+                        onClick={() => addOne(g.platform_game_id)}
+                        className="flex-shrink-0 bg-accent/20 px-2 py-1 text-xs text-accent hover:bg-accent/30"
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  );
+                })}
               </div>
             </Surface>
           )}
