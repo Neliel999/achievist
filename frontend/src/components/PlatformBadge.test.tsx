@@ -21,13 +21,17 @@ async function setup(manifest: () => Promise<unknown>) {
 const ok = (icons: Record<string, string>) => async () => ({ etag: '"e"', icons });
 
 describe("PlatformBadge", () => {
-  it("renders the custom icon instead of the dot when the manifest has one", async () => {
+  it("renders an icon-only badge when the manifest has an icon for the platform", async () => {
     const PlatformBadge = await setup(ok({ steam: "/api/platform-icons/steam.svg" }));
     const { container } = render(<PlatformBadge platform="steam" />);
     await waitFor(() => {
       expect(container.querySelector("img")?.getAttribute("src")).toBe("/api/platform-icons/steam.svg");
     });
-    expect(screen.getByText("Steam")).toBeInTheDocument();
+    // icon-only: the label is kept for screen readers/tooltip, not as visible text
+    const img = container.querySelector("img");
+    expect(img?.getAttribute("alt")).toBe("Steam");
+    expect(container.querySelector("span")?.getAttribute("title")).toBe("Steam");
+    expect(screen.queryByText("Steam")).toBeNull();
     // the stock dot is replaced, not duplicated
     expect(container.querySelector("span.rounded-full")).toBeNull();
   });

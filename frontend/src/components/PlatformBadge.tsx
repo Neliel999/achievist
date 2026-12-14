@@ -1,12 +1,20 @@
 import { PLATFORM_META, PSN_CONSOLE_CHIP, platformLabel, psnConsoleLabel } from "../lib/platforms";
 import { usePlatformIcons } from "../lib/platformIcons";
 
+// Neutral chrome for badges that carry an override icon: the per-platform
+// badge color can clash with the game card behind it, and with the icon
+// itself, so icon badges sit on a neutral dark chip (light glyphs read well
+// on it).
+const ICON_BADGE = "inline-flex items-center rounded-md border border-ink-600 bg-ink-800/90 p-1";
+
 export function PlatformBadge({ platform, console }: { platform: string; console?: string | null }) {
   const meta = PLATFORM_META[platform];
   const cls = meta?.badge ?? "bg-ink-700 text-slate-300 border-ink-600";
   // Operator-supplied icon override for this platform, if any (rendered via
   // <img> so SVG scripts can't execute); otherwise the stock colored dot.
-  const iconUrl = usePlatformIcons()[platform];
+  const icons = usePlatformIcons();
+  const iconUrl = icons[platform];
+  const label = platformLabel(platform);
   // A console tag stands alone ("PS5", not "PlayStation · PS5"), styled like
   // the PS5 system's trophy-tab tags; a multi-console game gets one chip per
   // console ("PS5", "PS4").
@@ -25,19 +33,24 @@ export function PlatformBadge({ platform, console }: { platform: string; console
       </>
     );
   }
+  // With an override icon the badge is icon-only (the label stays available
+  // as alt/title); without one it keeps the stock dot + label.
+  if (iconUrl) {
+    return (
+      <span title={label} className={ICON_BADGE}>
+        <img src={iconUrl} alt={label} className="h-4 w-4 flex-shrink-0 rounded-[3px] object-contain" />
+      </span>
+    );
+  }
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${cls}`}
     >
-      {iconUrl ? (
-        <img src={iconUrl} alt="" className="h-3.5 w-3.5 flex-shrink-0 rounded-[3px] object-contain" />
-      ) : (
-        <span
-          className="h-1.5 w-1.5 flex-shrink-0 rounded-full"
-          style={{ background: meta?.dot ?? "#9ca3af" }}
-        />
-      )}
-      {platformLabel(platform)}
+      <span
+        className="h-1.5 w-1.5 flex-shrink-0 rounded-full"
+        style={{ background: meta?.dot ?? "#9ca3af" }}
+      />
+      {label}
     </span>
   );
 }
