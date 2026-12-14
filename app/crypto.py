@@ -76,6 +76,12 @@ def _parse_key(raw: str | None, source: str) -> Fernet | None:
 
 def _key_from_file(path: str) -> str | None:
     try:
+        st = Path(path).stat()
+        if st.st_mode & 0o077:
+            log.warning(
+                "CREDENTIALS_KEY_FILE=%s is group/world-readable (mode %o) — chmod 600 it",
+                path, st.st_mode & 0o777,
+            )
         raw = Path(path).read_text(encoding="utf-8").strip()
     except OSError as exc:
         log.error(
@@ -165,12 +171,20 @@ def decrypt_credentials(value):
         except InvalidToken:
             continue
         try:
-            return json.loads(plaintext)
+            decoded = json.loads(plaintext)
         except json.JSONDecodeError as exc:
             raise DecryptionError(
                 f"decrypted credentials are not valid JSON ({exc}) — the stored "
                 "value was written by something other than encrypt_credentials"
             ) from exc
+        if not isinstance(decoded, dict):
+            # Callers (_redact_account, Platform.cred, every platform sync) assume
+            # a dict; a sealed non-object legacy row must fail loudly, not crash.
+            raise DecryptionError(
+                "decrypted credentials are not a JSON object — refusing to hand a "
+                "non-dict to credential consumers"
+            )
+        return decoded
 
     # Fail loudly rather than handing ciphertext to callers as if it were a
     # credentials dict: a masked-credentials bug is bad, a silent one is worse.

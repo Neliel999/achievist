@@ -212,10 +212,12 @@ which any signed-in user may call and which only ever returns their own data.
 docker compose exec -T db pg_restore -U pantheon -d pantheon --clean --if-exists < backup.dump
 ```
 
-**Security note:** backup files contain plaintext account credentials (API
-keys, tokens) for every connected platform. Treat them like secrets — store
-downloaded copies somewhere access-controlled, not in a shared or public
-location.
+**Security note:** with `CREDENTIALS_KEY_FILE`/`CREDENTIALS_ENCRYPTION_KEY` set,
+backup files hold only `enc:v1:` ciphertext — but keep the key OUT of the dump
+and out of the backups volume, or the dumps are effectively plaintext again.
+Without a key configured, dumps contain plaintext account credentials (API
+keys, tokens): treat them like secrets and store downloaded copies somewhere
+access-controlled, never shared or public.
 
 ## Installing on a phone
 

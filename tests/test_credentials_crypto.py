@@ -345,3 +345,29 @@ async def test_redaction_still_masks_a_decrypted_row(db_conn, monkeypatch, user_
 
     assert redacted["credentials"] == {"api_key": MASK, "region": "eu"}
     assert "stub-steam-key" not in json.dumps(redacted)
+
+
+def test_sealed_non_object_row_fails_loudly_not_with_attributeerror(monkeypatch):
+    """A legacy row sealed as a non-dict must raise DecryptionError, never reach
+    _redact_account/Platform.cred as a non-dict."""
+    raw = install_key(monkeypatch)
+    sealed_scalar = crypto.PREFIX + Fernet(raw.encode()).encrypt(b'"just-a-string"').decode()
+    with pytest.raises(crypto.DecryptionError):
+        crypto.decrypt_credentials(sealed_scalar)
+
+
+@requires_db
+async def test_migration_skips_non_object_rows(db_conn, monkeypatch, user_id):
+    """The backfill only seals JSON objects; a legacy scalar/array row is left
+    untouched (and reads back via passthrough as before)."""
+    install_key(monkeypatch)
+    await create_user(db_conn, "cryptouser2", "stub-password")
+    await db_conn.execute(
+        "INSERT INTO linked_accounts (user_id, platform, external_id, credentials) "
+        "VALUES ((SELECT id FROM users WHERE username='cryptouser2'), 'steam', 'stub-x', %s)",
+        (Jsonb(["not", "an", "object"]),),
+    )
+    plain_id = await insert_legacy_row(db_conn, user_id, "steam", {"api_key": "stub-plain"})
+
+    assert await encrypt_plaintext_credentials(db_conn) == 1, "only the object row is sealed"
+    assert (await stored_text(db_conn, plain_id))["as_scalar"].startswith("enc:v1:")

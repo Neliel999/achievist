@@ -29,7 +29,7 @@ async def encrypt_plaintext_credentials(conn) -> int:
         """
         SELECT id, credentials FROM linked_accounts
         WHERE credentials IS NOT NULL                  -- SQL NULL: nothing to seal
-          AND jsonb_typeof(credentials) <> 'null'      -- JSON null: likewise
+          AND jsonb_typeof(credentials) = 'object'     -- only dict rows are sealable
           AND NOT starts_with(credentials #>> '{}', 'enc:v1:')  -- sealed: done
         """,
     )
