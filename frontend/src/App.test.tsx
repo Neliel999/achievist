@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, useSearchParams } from "react-router-dom";
 
 /**
  * Routing tests for the app shell: tabs are real routes now, so navigation,
@@ -83,16 +84,27 @@ function LocationProbe() {
   return <output data-testid="location">{location.pathname + location.search}</output>;
 }
 
-function renderApp(initial: string) {
+/** Rewrites the query string the way expanding a library deck does. */
+function ParamProbe() {
+  const [, setSearchParams] = useSearchParams();
+  return (
+    <button onClick={() => setSearchParams({ deck: "1" }, { replace: true })}>set-deck-param</button>
+  );
+}
+
+function renderApp(initial: string, extra?: ReactNode) {
   return render(
     <MemoryRouter initialEntries={[initial]}>
       <App />
       <LocationProbe />
+      {extra}
     </MemoryRouter>,
   );
 }
 
 const navLink = (name: string) => within(screen.getByRole("navigation")).getByRole("link", { name });
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("App routing", () => {
   it("navigates to a real route when a nav tab is clicked", async () => {
@@ -159,5 +171,23 @@ describe("App routing", () => {
     renderApp("/");
     expect(screen.queryByTestId("route-backdrop")).toBeNull();
     expect(screen.queryByTestId("route-scrim")).toBeNull();
+  });
+
+  it("scrolls to top on a route change but not on a query-string-only change", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    renderApp("/", <ParamProbe />);
+
+    // A real route change (push) still resets the viewport.
+    fireEvent.click(navLink("Games"));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/games"));
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+
+    // Expanding a library deck only rewrites the query string with `replace`,
+    // which flips navType PUSH -> REPLACE while the pathname stays put — that
+    // must not scroll (it used to, so the deck opened off-screen on a phone).
+    scrollTo.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "set-deck-param" }));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/games?deck=1"));
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
