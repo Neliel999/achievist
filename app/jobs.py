@@ -13,7 +13,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app import backup, config, hltb
 from app.db import _fetch, get_pool
 from app.db.art import set_sgdb_cover
-from app.db.games import set_igdb_aliases, set_igdb_id, update_hltb, upsert_igdb_game
+from app.db.games import copy_hltb_within_decks, set_igdb_aliases, set_igdb_id, update_hltb, upsert_igdb_game
 from app.db.users import delete_expired_sessions
 from app.http import make_client
 
@@ -144,22 +144,39 @@ async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
 
 
 async def _enrich_hltb() -> None:
-    """Fetch How Long To Beat times for games that don't have them yet (parallel with semaphore)."""
+    """Fetch How Long To Beat times for games that don't have them yet (parallel with semaphore).
+
+    Lookups are per deck, not per platform entry: all entries of one
+    canonical game are the same game on HLTB, so one match is written to
+    every member row and the members never diverge.
+    """
     pool = await get_pool()
     async with pool.connection() as conn:
+        # Members that joined a deck which already has figures copy them
+        # instead of being searched again.
+        await copy_hltb_within_decks(conn)
         rows = await _fetch(
             conn,
-            "SELECT id, name FROM platform_games WHERE hltb_main IS NULL AND total_achievements > 0",
+            """SELECT pg.id, pg.canonical_game_id, COALESCE(g.name, pg.name) AS name
+               FROM platform_games pg
+               LEFT JOIN games g ON g.id = pg.canonical_game_id
+               WHERE pg.hltb_main IS NULL AND pg.total_achievements > 0
+               ORDER BY pg.id""",
         )
 
-    log.info("HLTB enrichment: %d games to look up", len(rows))
+    decks: dict[int, list[dict]] = {}
+    for row in rows:
+        decks.setdefault(row["canonical_game_id"] or -row["id"], []).append(row)
+
+    log.info("HLTB enrichment: %d games in %d decks to look up", len(rows), len(decks))
     # One client per run: it caches the HLTB auth token, so N lookups cost one
     # init request instead of N (the init endpoint rate-limits bursts).
     client = hltb.HLTBClient()
     sem = asyncio.Semaphore(3)
 
-    async def _lookup(row):
+    async def _lookup(group):
         async with sem:
+            row = group[0]
             try:
                 query = hltb.clean_name(row["name"])
                 results = await client.search(query)
@@ -177,7 +194,8 @@ async def _enrich_hltb() -> None:
                 if not results:
                     log.info("HLTB no results for: %s (searched: %s)", row["name"], query)
                     async with pool.connection() as conn:
-                        await update_hltb(conn, row["id"], -1, None, None)
+                        for member in group:
+                            await update_hltb(conn, member["id"], -1, None, None)
                     return
                 best = max(results, key=lambda r: r.similarity)
                 log.info("HLTB best match for '%s': '%s' (sim=%.2f)", row["name"], best.game_name, best.similarity)
@@ -185,12 +203,13 @@ async def _enrich_hltb() -> None:
                 extra = float(best.main_extra) if best.main_extra and best.main_extra > 0 else None
                 complete = float(best.completionist) if best.completionist and best.completionist > 0 else None
                 async with pool.connection() as conn:
-                    await update_hltb(conn, row["id"], main or -1, extra, complete)
+                    for member in group:
+                        await update_hltb(conn, member["id"], main or -1, extra, complete)
                 await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
             except Exception:
                 log.exception("HLTB lookup failed for %s", row["name"])
 
-    await asyncio.gather(*[_lookup(row) for row in rows])
+    await asyncio.gather(*[_lookup(group) for group in decks.values()])
 
 
 async def _enrich_exophase_360_icons() -> None:

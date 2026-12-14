@@ -353,24 +353,30 @@ def _fake_pool():
     return pool
 
 
-def _install(monkeypatch, results):
+def _install(monkeypatch, results, rows=None):
     """Point _enrich_hltb at fakes; returns the queries searched and the writes made."""
     searches = _patch_client(monkeypatch, results)
     updates = []
     pool = _fake_pool()
+    if rows is None:
+        rows = [{"id": 1, "name": "Some Game", "canonical_game_id": None}]
 
     async def fake_get_pool():
         return pool
 
     async def fake_fetch(conn, sql, *args):
-        return [{"id": 1, "name": "Some Game"}]
+        return rows
 
     async def fake_update_hltb(conn, game_id, main, extra, complete):
         updates.append((game_id, main, extra, complete))
 
+    async def fake_copy(conn):
+        return None
+
     monkeypatch.setattr(jobs, "get_pool", fake_get_pool)
     monkeypatch.setattr(jobs, "_fetch", fake_fetch)
     monkeypatch.setattr(jobs, "update_hltb", fake_update_hltb)
+    monkeypatch.setattr(jobs, "copy_hltb_within_decks", fake_copy)
     monkeypatch.setattr(config, "REQUEST_DELAY_SECONDS", 0)
     return searches, updates, pool
 
@@ -423,6 +429,40 @@ async def test_match_without_a_main_story_stamps_minus_one_and_keeps_the_rest(mo
     await jobs._enrich_hltb()
 
     assert updates == [(1, -1, 12.0, 18.0)]
+
+
+async def test_one_lookup_per_deck_writes_every_member_row(monkeypatch):
+    # Two platform entries of the same canonical game: one search, both rows written.
+    searches, updates, _ = _install(
+        monkeypatch,
+        [_entry("Some Game", 0.9, main=10, extra=15, complete=20)],
+        rows=[
+            {"id": 1, "name": "Some Game", "canonical_game_id": 7},
+            {"id": 2, "name": "Some Game", "canonical_game_id": 7},
+        ],
+    )
+
+    await jobs._enrich_hltb()
+
+    assert searches == ["Some Game"]
+    assert sorted(u[0] for u in updates) == [1, 2]
+    assert all(u[1:] == (10.0, 15.0, 20.0) for u in updates)
+
+
+async def test_a_failed_deck_lookup_leaves_every_member_null(monkeypatch):
+    searches, updates, _ = _install(
+        monkeypatch,
+        None,
+        rows=[
+            {"id": 1, "name": "Some Game", "canonical_game_id": 7},
+            {"id": 2, "name": "Some Game", "canonical_game_id": 7},
+        ],
+    )
+
+    await jobs._enrich_hltb()
+
+    assert searches == ["Some Game"]
+    assert updates == []
 
 
 async def test_admin_hltb_test_reports_a_failed_request_separately_from_no_match(monkeypatch):

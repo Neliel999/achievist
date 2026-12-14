@@ -154,6 +154,26 @@ async def update_hltb(conn, platform_game_id: int, main: float | None, extra: fl
         "UPDATE platform_games SET hltb_main=%s, hltb_extra=%s, hltb_complete=%s WHERE id=%s",
         (main, extra, complete, platform_game_id),
     )
+
+
+async def copy_hltb_within_decks(conn) -> None:
+    """Propagate HLTB figures across a deck: every entry of one canonical game
+    is the same game on HLTB, so a member without figures copies a sibling's
+    instead of being looked up separately. A real figure wins over a -1
+    no-match stamp when several siblings have values."""
+    await conn.execute(
+        """
+        UPDATE platform_games pg
+        SET hltb_main = src.hltb_main, hltb_extra = src.hltb_extra, hltb_complete = src.hltb_complete
+        FROM (
+            SELECT DISTINCT ON (canonical_game_id) canonical_game_id, hltb_main, hltb_extra, hltb_complete
+            FROM platform_games
+            WHERE canonical_game_id IS NOT NULL AND hltb_main IS NOT NULL
+            ORDER BY canonical_game_id, hltb_main DESC
+        ) src
+        WHERE pg.canonical_game_id = src.canonical_game_id AND pg.hltb_main IS NULL
+        """
+    )
 async def get_psn_games_missing_trophy_details(conn) -> set[str]:
     """
     npCommunicationIds of PSN games with trophies stored under a "Trophy <id>"

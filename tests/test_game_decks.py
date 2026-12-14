@@ -145,3 +145,20 @@ async def test_deck_remaining_is_null_unless_every_member_has_a_figure(db_conn, 
     members = {m["platform"]: m for m in row["deck"]["members"]}
     assert float(members["gog"]["hltb_remaining"]) == 20.0
     assert members["steam"]["hltb_remaining"] is None
+
+
+async def test_hltb_figures_copy_to_deck_members_without_a_new_lookup(db_conn, client):
+    from app.db import _fetchrow
+    from app.db.games import copy_hltb_within_decks, update_hltb
+
+    g = await _grouped_deck(db_conn, client)
+    await update_hltb(db_conn, g["steam"], 10, 20, 100)
+    await db_conn.commit()
+
+    await copy_hltb_within_decks(db_conn)
+    await db_conn.commit()
+
+    row = await _fetchrow(
+        db_conn, "SELECT hltb_main, hltb_extra, hltb_complete FROM platform_games WHERE id = %s", g["gog"]
+    )
+    assert (row["hltb_main"], row["hltb_extra"], row["hltb_complete"]) == (10, 20, 100)
