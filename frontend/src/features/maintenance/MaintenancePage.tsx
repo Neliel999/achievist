@@ -292,7 +292,7 @@ function BackupsSection() {
   }
 
   return (
-    <div>
+    <div className="mb-8">
       <div className="mb-2 text-base font-semibold text-slate-100">Backups</div>
       <p className="mb-3 text-sm text-muted">
         A full database dump runs automatically every {intervalHours}h, keeping the most recent{" "}
@@ -416,7 +416,7 @@ function DiagnosticsSection() {
   }
 
   return (
-    <div>
+    <div className="mb-8">
       <div className="mb-2 text-base font-semibold text-slate-100">Diagnostics</div>
       <p className="mb-3 text-sm text-muted">
         The server's most recent log lines, kept in memory so a failure can be reported without
