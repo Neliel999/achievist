@@ -180,11 +180,9 @@ export function ProgressRing({
         className="-rotate-90"
       >
         <defs>
-          {/* stop-colour cannot come from a utility class; these are the
-              accent (#5b8cff) and accent-violet (#8b5cf6) tokens. */}
           <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#5b8cff" />
-            <stop offset="100%" stopColor="#8b5cf6" />
+            <stop offset="0%" style={{ stopColor: "var(--color-accent)" }} />
+            <stop offset="100%" style={{ stopColor: "var(--color-accent-violet)" }} />
           </linearGradient>
         </defs>
         <circle
