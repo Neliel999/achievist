@@ -4,7 +4,7 @@
 # Policy (2026-11-10, amended 2026-12-16): only the orchestrator (lead) runs on a
 # strong model; every worker/subagent runs on a flash tier to keep fan-outs
 # cheap. EXCEPTION (2026-12-16): the review pair (reviewer, security-reviewer)
-# runs on mistral-large-4 high via @review — review runs once per change, so
+# runs on GLM 5.4 high via @review — review runs once per change, so
 # the cost delta is negligible, and a flash-tier reviewer is the root cause of
 # the glaring issues external strong-model reviews kept finding. If a worker's
 # output quality regresses, bump its role back up here — one line.
@@ -16,7 +16,7 @@ modelRoles:
   # test: "mistral/deepseek-v4-1-flash-1017"
   test: "zai/glm-5.3-flash"
   # review: strong tier for the review pair (once per change, negligible cost)
-  review: "mistral/mistral-large-4-0:high"
+  review: "zai/glm-5.4:high"
 # Bundled agents (task/scout/sonic) stay on the flash roles; the review pair is
 # re-tiered to @review here and has project agents in .omp/agents/ so it can
 # autoload the deep-code-review rubric.
