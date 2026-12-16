@@ -245,6 +245,54 @@ async def test_migrate_single_user_to_admin_reapplies_env_password_on_restart(db
     assert not auth.verify_password("changed-in-ui", admin["password_hash"])
 
 
+async def test_migrate_single_user_to_admin_noop_when_env_password_already_in_effect(db_conn):
+    """If the stored admin hash already verifies against ADMIN_PASSWORD, a
+    restart must not rewrite it (and must not announce a migration)."""
+    await _seed_legacy_row(db_conn)
+    pool = await get_pool()
+    supplied = "env-password-in-effect-7"
+    assert await migrate_single_user_to_admin(pool, password=supplied) == supplied
+
+    # Second start with the same ADMIN_PASSWORD: already in effect, no-op.
+    assert await migrate_single_user_to_admin(pool, password=supplied) is None
+    admin = await get_user_by_username(db_conn, "admin")
+    assert auth.verify_password(supplied, admin["password_hash"])
+
+
+async def test_migrate_single_user_to_admin_env_password_applies_to_any_admin(db_conn):
+    """A setup-created install whose admin has another username (not
+    'admin'): the supplied ADMIN_PASSWORD is applied to the admin row."""
+    from app.db.users import create_user
+
+    await create_user(db_conn, "boss", auth.hash_password("boss-pw-123"), is_admin=True)
+    await db_conn.commit()
+    pool = await get_pool()
+
+    supplied = "env-password-for-boss-3"
+    assert await migrate_single_user_to_admin(pool, password=supplied) == supplied
+    boss = await get_user_by_username(db_conn, "boss")
+    assert auth.verify_password(supplied, boss["password_hash"])
+
+
+async def test_migrate_single_user_to_admin_env_password_without_admin_row_is_an_error(
+    db_conn, caplog
+):
+    """Users exist but none is an admin: the migration must NOT report
+    success — it logs an error and returns None (announcing a migration that
+    changed nothing is how an operator ends up locked out)."""
+    import logging
+
+    from app.db.users import create_user
+
+    await create_user(db_conn, "kid", auth.hash_password("kid-pw-123"), is_admin=False)
+    await db_conn.commit()
+    pool = await get_pool()
+
+    with caplog.at_level(logging.ERROR):
+        assert await migrate_single_user_to_admin(pool, password="env-pw-x-1") is None
+    assert "no admin account exists" in caplog.text
+
+
 def test_admin_migration_announcement_never_logs_the_password(caplog, monkeypatch, tmp_path):
     """The finding this closes: the generated password used to be logged in
     plaintext. It goes to a 0600 file instead, and the log may only name it."""

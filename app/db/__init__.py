@@ -85,23 +85,42 @@ async def migrate_single_user_to_admin(
       None is returned, so the next start retries instead of stranding an
       account whose password nobody can receive.
     * When users already exist, a supplied `password` is re-applied to the
-      admin account (and returned): while ADMIN_PASSWORD stays set it is
-      authoritative for admin — the recovery path when the delivered
-      password was lost (e.g. /data wiped).
+      admin account (and returned) only if the stored hash does not already
+      verify against it: while ADMIN_PASSWORD stays set it is authoritative
+      for admin — the recovery path when the delivered password was lost
+      (e.g. /data wiped) — and a WARNING is logged whenever an existing,
+      different password is overwritten.
     """
-    from app.auth import hash_password
+    from app.auth import hash_password, verify_password
     import secrets
 
     async with pool.connection() as conn:
         existing = await _fetchrow(conn, "SELECT COUNT(*) AS n FROM users")
         if existing["n"] > 0:
-            if password:
-                await conn.execute(
-                    "UPDATE users SET password_hash = %s WHERE username = 'admin' AND is_admin",
-                    (hash_password(password),),
+            if not password:
+                return None
+            admin = await _fetchrow(
+                conn,
+                "SELECT id, password_hash FROM users WHERE is_admin ORDER BY id LIMIT 1",
+            )
+            if admin is None:
+                log.error(
+                    "ADMIN_PASSWORD is set but no admin account exists; "
+                    "the password was NOT applied."
                 )
-                return password
-            return None
+                return None
+            if verify_password(password, admin["password_hash"]):
+                return None  # already in effect — nothing to announce or change
+            await conn.execute(
+                "UPDATE users SET password_hash = %s WHERE id = %s",
+                (hash_password(password), admin["id"]),
+            )
+            log.warning(
+                "ADMIN_PASSWORD is set and did not match the stored admin password; "
+                "it was re-applied (overwriting the previous one). Unset ADMIN_PASSWORD "
+                "after changing the password in the UI."
+            )
+            return password
 
         has_data = await _fetchrow(
             conn,
