@@ -7,13 +7,14 @@ conflict-free; tests/test_route_inventory.py freezes the surface it mounts.
 """
 
 import logging
+import os
 
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
-from app import config, db, jobs
+from app import auth, config, db, jobs, logbuf, redact
 from app.db.accounts import account_exists, upsert_account
 from app.db.repair import cleanup_legacy_xbox_achievement_data
 from app.db.users import get_first_admin_id
@@ -22,6 +23,7 @@ from app.routers import (
     admin as admin_routes,
     auth as auth_routes,
     debug as debug_routes,
+    diagnostics as diagnostics_routes,
     games as games_routes,
     img as img_routes,
     leaderboard as leaderboard_routes,
@@ -35,24 +37,43 @@ from app.sync import run_sync
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
+# Keep the tail of the log in memory alongside the normal stderr handler, for
+# GET /api/diagnostics/logs (see app/logbuf.py — bounded, and redacted on read).
+logbuf.install()
 log = logging.getLogger(__name__)
+
+# The admin-password file helpers live in app/auth.py next to the other
+# credential-file primitives; the composition root only wires them together.
+redact.register_secret_loader(auth.admin_password_file_loader)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Re-attach after uvicorn's own logging config: dictConfig replaces the
+    # handlers of the loggers it configures, so a handler added at import time
+    # on "uvicorn" would be wiped before the first request.
+    logbuf.install()
+
     pool = await db.get_pool()
     await db.apply_schema(pool)
 
     # One-time migration: deployments that predate multi-user support get
-    # their existing data attached to a freshly created admin account.
-    generated_password = await db.migrate_single_user_to_admin(pool)
-    if generated_password:
-        log.warning("=" * 60)
-        log.warning("Migrated existing data to a new admin account.")
-        log.warning("  username: admin")
-        log.warning("  password: %s", generated_password)
-        log.warning("Log in and change this password from Account Settings.")
-        log.warning("=" * 60)
+    # their existing data attached to a freshly created admin account. The
+    # password is never logged: it either came from ADMIN_PASSWORD (so the
+    # operator already has it) or is delivered to a 0600 file BEFORE the
+    # admin row is created — a failed write leaves the migration undone so
+    # the next start retries instead of locking the account out.
+    admin_password = config.ADMIN_PASSWORD or None
+    migrated_password = await db.migrate_single_user_to_admin(
+        pool,
+        password=admin_password,
+        deliver_password=None if admin_password else auth.write_admin_password_file,
+    )
+    if migrated_password:
+        auth.announce_admin_migration(
+            password_from_env=bool(admin_password),
+            generated=None if admin_password else migrated_password,
+        )
 
     # One-time migration: seed DB-backed accounts from any legacy .env config.
     # Only fills in platforms that don't already have a connected account, so
@@ -113,11 +134,11 @@ app.include_router(ops_routes.router)
 app.include_router(accounts_routes.router)
 app.include_router(setup_routes.router)
 app.include_router(debug_routes.router)
+app.include_router(diagnostics_routes.router)
 app.include_router(img_routes.router)
 
 
 import mimetypes
-import os
 
 # Serve the built React SPA from app/webdist (produced by `vite build`).
 # Falls back to the legacy static dir if the build output isn't present.

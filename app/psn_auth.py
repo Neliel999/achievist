@@ -136,6 +136,12 @@ def _load_refresh_token() -> str | None:
     return token
 
 
+def load_refresh_token() -> str | None:
+    """Public wrapper so app/redact.py can treat the stored token as a known
+    secret when scrubbing log lines."""
+    return _load_refresh_token()
+
+
 def _save_refresh_token(token: str) -> None:
     try:
         _TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
