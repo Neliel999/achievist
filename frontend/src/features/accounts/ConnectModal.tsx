@@ -377,9 +377,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
     setError(null);
     setStatus("Starting…");
     try {
-      const r = await fetch("/api/xbox-setup");
-      if (!r.ok) throw new Error((await r.json()).detail);
-      const data = await r.json();
+      const data = await api.xboxSetup();
       setFlow(data);
       setStatus("Waiting for sign-in…");
     } catch (e) {
@@ -394,17 +392,29 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
     const poll = async () => {
       while (!stop) {
         await new Promise((res) => setTimeout(res, 5000));
+        if (stop) return;
         try {
-          const r = await fetch(`/api/xbox-setup-poll?device_code=${flow.device_code}`);
-          const data = await r.json();
+          const data = await api.xboxSetupPoll(flow.device_code);
           if (data.status === "done") {
             // register the account so it shows in the DB-backed list
             await api.connectAccount({ platform: schema.key, credentials: {} }).catch(() => {});
             onConnected();
             return;
           }
-        } catch {
-          /* keep polling */
+          if (data.status !== "pending") {
+            // Not a documented answer, but still a final one: asking again
+            // would just hide it behind "Waiting for sign-in…" forever.
+            setError(`Sign-in failed: the server answered "${data.status}".`);
+            setStatus("");
+            return;
+          }
+        } catch (e) {
+          // A 400 (code expired/declined), a 403 (no longer admin) or a
+          // dropped connection are all final answers. Silently retrying them
+          // is what left the modal "Waiting for sign-in…" indefinitely.
+          setError(String(e instanceof Error ? e.message : e));
+          setStatus("");
+          return;
         }
       }
     };
@@ -447,6 +457,9 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
         {flow.user_code}
       </div>
       <p className="text-sm text-faint">{status}</p>
+      {/* Polling can end in an error after the code is on screen (expired
+          code, lost admin rights) — that branch needs a place to show it. */}
+      {error && <p className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
     </div>
   );
 }
