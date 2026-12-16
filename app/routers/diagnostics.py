@@ -3,12 +3,13 @@
 Admin-only. A log line can carry other family members' usernames, platform
 errors and, if some code path slipped, credentials — and the whole point of
 these routes is a copy-paste bug report, which leaves the machine. So: admin
-gate, and every returned line goes through app/logbuf.redact().
+gate, no-store (the payload must not land in a browser or proxy cache), and
+every returned line goes through app/logbuf.read()'s scrubbing.
 """
 
 import sys
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app import config, logbuf
 from app.db import get_pool
@@ -19,8 +20,9 @@ router = APIRouter()
 
 
 @router.get("/api/diagnostics")
-async def diagnostics(user: dict = Depends(require_admin)):
+async def diagnostics(response: Response, user: dict = Depends(require_admin)):
     """Install-level facts for a bug report, none of them user data."""
+    response.headers["Cache-Control"] = "no-store"
     return {
         "version": config.APP_VERSION,
         "python": sys.version.split()[0],
@@ -32,6 +34,7 @@ async def diagnostics(user: dict = Depends(require_admin)):
 
 @router.get("/api/diagnostics/logs")
 async def diagnostics_logs(
+    response: Response,
     limit: int = Query(200, ge=1, le=logbuf.MAX_LINES),
     level: str | None = Query(
         None, description="Minimum level to include: DEBUG, INFO, WARNING, ERROR, CRITICAL"
@@ -44,6 +47,7 @@ async def diagnostics_logs(
     value, so a secret that reaches a log line without a recognizable field
     name still never leaves the server.
     """
+    response.headers["Cache-Control"] = "no-store"
     try:
         pool = await get_pool()
         async with pool.connection() as conn:

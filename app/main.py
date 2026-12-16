@@ -16,7 +16,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
-from app import config, db, jobs, logbuf
+from app import config, db, jobs, logbuf, redact
 from app.db.accounts import account_exists, upsert_account
 from app.db.repair import cleanup_legacy_xbox_achievement_data
 from app.db.users import get_first_admin_id
@@ -56,6 +56,18 @@ log = logging.getLogger(__name__)
 # log line — journald/docker logs are readable by anyone with host access and
 # get pasted into bug reports verbatim.
 _ADMIN_PASSWORD_FILE = Path("/data/admin_initial_password.txt")
+
+
+def _admin_password_file_loader() -> list[str]:
+    """The generated admin password, if its 0600 file still exists, as a scrub
+    target: the value must never reach a log line that leaves the process."""
+    try:
+        return [_ADMIN_PASSWORD_FILE.read_text().strip()]
+    except OSError:
+        return []
+
+
+redact.register_secret_loader(_admin_password_file_loader)
 
 
 def _write_admin_password_file(password: str) -> bool:

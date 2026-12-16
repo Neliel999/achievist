@@ -87,7 +87,10 @@ _FIELD_NAMES = (
     r"|remember[_-]?me|rememberme"
     r"|password|passwd|pwd"
     r"|secret|token|key"
-    r"|npsso|ticket|cookie|session|authorization)"
+    r"|npsso|ticket|cookie|session|authorization"
+    r"|signature|sig"
+    # camelCase spellings (the (?i) flag also covers their lowercase forms)
+    r"|sessionId|authToken|apiToken|apiKey|clientSecret|accessToken|refreshToken|idToken|rememberMe)"
 )
 # name + separator; the name may be quoted (Python-repr / JSON style) and the
 # value may be quoted, in which case it can contain spaces.
@@ -95,27 +98,39 @@ _FIELD_HEAD = rf"(?i)\b((?:{_FIELD_NAMES})[\"']?\s*[:=]\s*)"
 _FIELD_RE = re.compile(rf"{_FIELD_HEAD}(?:([\"'])(.*?)\2|([^\s,;&\"'}}\]]+))")
 
 # Values that are status words, not credentials: "refreshing token: done" must
-# not become "refreshing token: <redacted>".
+# not become "refreshing token: <redacted>". The list is only consulted for
+# weak names — for credential-proper names (password, secret, api_key, npsso,
+# …) even a status word is redacted, because under-redacting costs the
+# credential while over-redacting costs one word in a bug report.
 _SAFE_VALUES = frozenset({
     "done", "ok", "none", "null", "true", "false", "yes", "no",
     "success", "succeeded", "failed", "failure", "error", "pending",
     "started", "finished", "new", "redacted", "<redacted>",
 })
+_STRONG_NAMES = (
+    "password", "passwd", "pwd", "secret", "api_key", "apikey", "apiKey",
+    "npsso", "cookie", "authorization", "clientSecret", "client_secret",
+)
 
 
 def _redact_field(match: re.Match) -> str:
+    head = match.group(1)
     value = match.group(3) if match.group(2) is not None else match.group(4)
-    if value and value.strip().lower() in _SAFE_VALUES:
+    name = head.lower()
+    if value and value.strip().lower() in _SAFE_VALUES and not any(
+        name.rstrip("\"' \t:=").endswith(n) for n in _STRONG_NAMES
+    ):
         return match.group(0)
-    return match.group(1) + PLACEHOLDER
+    return head + PLACEHOLDER
 
 
 # "Authorization: Bearer eyJ..." / "Basic dXNlcjpwYXNz" — the scheme carries no
 # field name, and the field rule would otherwise eat the scheme word and leave
 # the credential itself in place ("Authorization: <redacted> eyJhbGci...").
-_SCHEME_RE = re.compile(r"(?i)\b((?:bearer|basic|digest|token)\s+)[A-Za-z0-9._~+/=-]{8,}")
-# Credentials embedded in a URL: scheme://user:password@host.
-_URL_CRED_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)([^/\s:@]+):[^/\s@]+@")
+_SCHEME_RE = re.compile(r"(?i)\b((?:bearer|basic|digest|token)\s+)[A-Za-z0-9._~+/=-]{4,}")
+# Credentials embedded in a URL: scheme://user:password@host. The password
+# class allows '@' so an un-encoded "pa@ss" is consumed whole.
+_URL_CRED_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)([^/\s:@]+):[^/\s]+@")
 
 
 def config_secret_values() -> list[str]:
@@ -139,12 +154,24 @@ def config_secret_values() -> list[str]:
     )
 
 
+# Extra secret loaders registered by other modules (app/main.py registers the
+# generated admin password file here). Each loader returns a list of secret
+# strings; the values are only ever used as scrub replacement targets.
+_extra_secret_loaders: list = []
+
+
+def register_secret_loader(loader) -> None:
+    """Register a zero-arg callable returning secret strings to scrub by value."""
+    _extra_secret_loaders.append(loader)
+
+
 def runtime_secret_values() -> list[str]:
     """Secrets that live outside app.config: the server-side platform token
-    files under /data (Xbox/PSN refresh tokens, Ubisoft remember-me). Loaded
-    lazily and failure-tolerant — a missing or unreadable token file must never
-    break redaction. Credentials stored per-account in the multi-user UI are
-    not here; the diagnostics route reads them from the DB and passes them as
+    files under /data (Xbox/PSN refresh tokens, Ubisoft remember-me and
+    session ticket) plus whatever other modules registered. Loaded lazily and
+    failure-tolerant — a missing or unreadable file must never break
+    redaction. Credentials stored per-account in the multi-user UI are not
+    here; the diagnostics route reads them from the DB and passes them as
     extra values, because app/redact.py must stay DB-free.
     """
     values: list[str] = []
@@ -164,8 +191,14 @@ def runtime_secret_values() -> list[str]:
         from app import ubisoft_auth
 
         values.append(ubisoft_auth.load_remember_me() or "")
+        values.append(ubisoft_auth.load_session_ticket() or "")
     except Exception:
         pass
+    for loader in _extra_secret_loaders:
+        try:
+            values.extend(v for v in (loader() or []) if isinstance(v, str))
+        except Exception:
+            pass
     return values
 
 
@@ -177,6 +210,25 @@ def _values(*extra_values: str) -> list[str]:
     )
 
 
+def scrub_with_values(text: str, values: list[str]) -> str:
+    """scrub() with a pre-collected value list, for callers scrubbing many
+    lines at once (the log buffer's read() collects config + token-file values
+    once per request instead of once per line)."""
+    if not text:
+        return text
+    for value in values:
+        # MIN_SECRET_LEN applies here too, not just in _values(): an empty or
+        # tiny value ("" from a missing token file) would otherwise match
+        # everywhere and shred the whole line.
+        if len(value) >= MIN_SECRET_LEN and value in text:
+            text = text.replace(value, PLACEHOLDER)
+    # Scheme first: the field rule would otherwise eat the scheme word and
+    # leave the credential itself in place ("Authorization: <redacted> eyJhbGci...").
+    text = _SCHEME_RE.sub(rf"\1{PLACEHOLDER}", text)
+    text = _FIELD_RE.sub(_redact_field, text)
+    return _URL_CRED_RE.sub(rf"\1\2:{PLACEHOLDER}@", text)
+
+
 def scrub(text: str, *extra_values: str) -> str:
     """Replace credentials in `text` with PLACEHOLDER.
 
@@ -185,13 +237,4 @@ def scrub(text: str, *extra_values: str) -> str:
     MIN_SECRET_LEN is ignored, for the reason given there. Never raises: both
     callers run this on an error path.
     """
-    if not text:
-        return text
-    for value in _values(*extra_values):
-        if value in text:
-            text = text.replace(value, PLACEHOLDER)
-    # Scheme first: the field rule would otherwise eat the scheme word and
-    # leave the credential itself in place ("Authorization: <redacted> eyJhbGci...").
-    text = _SCHEME_RE.sub(rf"\1{PLACEHOLDER}", text)
-    text = _FIELD_RE.sub(_redact_field, text)
-    return _URL_CRED_RE.sub(rf"\1\2:{PLACEHOLDER}@", text)
+    return scrub_with_values(text, _values(*extra_values))

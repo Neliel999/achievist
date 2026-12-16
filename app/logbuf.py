@@ -35,7 +35,12 @@ import threading
 
 from datetime import datetime, timezone
 
-from app.redact import CONFIG_SECRET_ATTRS, config_secret_values, scrub
+from app.redact import (
+    CONFIG_SECRET_ATTRS,
+    config_secret_values,
+    scrub,
+    scrub_with_values,
+)
 
 # Lines kept per process. 1000 lines is a few hundred KB even with long
 # tracebacks, and covers a failed sync or a startup that went wrong.
@@ -137,14 +142,14 @@ class RingBufferHandler(logging.Handler):
             snapshot = [e for e in snapshot if e["levelno"] >= threshold]
         if limit and limit > 0:
             snapshot = snapshot[-limit:]
-        # One config snapshot per read, so every returned line is scrubbed
-        # against the same secrets.
+        # One secret snapshot per read, so every returned line is scrubbed
+        # against the same secrets — and collected once, not per line.
         secrets = _secret_values() + [
             s for s in extra_secrets if isinstance(s, str)
         ]
         lines = []
         for e in snapshot:
-            message = scrub(e["message"], *secrets)
+            message = scrub_with_values(e["message"], secrets)
             if len(message) > MAX_MESSAGE_CHARS:
                 message = message[:MAX_MESSAGE_CHARS] + _TRUNCATED
             lines.append(
@@ -164,11 +169,11 @@ _handler = RingBufferHandler()
 
 # uvicorn's own loggers ("uvicorn", "uvicorn.access") run with propagate=False
 # in uvicorn's default logging config, so records such as "Exception in ASGI
-# application" (logged on "uvicorn.error", which propagates up to "uvicorn")
-# never reach the root logger — attach there as well, or the panel misses
-# exactly the crashes it exists to capture. propagate is set to match
-# uvicorn's config so a record is not buffered twice via root.
-_ATTACH_LOGGERS = ("", "uvicorn", "uvicorn.access")
+# application" (logged on "uvicorn.error") never reach the root logger —
+# attach to all of them, or the panel misses exactly the crashes it exists
+# to capture. propagate is forced False on each so no record is buffered
+# twice via a parent.
+_ATTACH_LOGGERS = ("", "uvicorn", "uvicorn.error", "uvicorn.access", "gunicorn.error")
 
 
 def install(handler: RingBufferHandler | None = None) -> RingBufferHandler:

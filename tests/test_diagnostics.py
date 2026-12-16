@@ -248,6 +248,34 @@ def test_status_word_values_are_not_redacted():
     assert logbuf.redact(line) == line
 
 
+def test_status_words_under_strong_names_are_still_redacted():
+    """The safe-value passthrough only applies to weak names: password=none
+    must not survive — under-redacting costs the credential."""
+    out = logbuf.redact("login failed password=none api_key=new npsso=null")
+    for leaked in ("none", "new", "null"):
+        assert leaked not in out
+    assert out.count(PLACEHOLDER) == 3
+
+
+def test_camel_case_and_signature_params_are_redacted():
+    out = logbuf.redact("req sessionId=STUBSID12345 authToken=STUBATK678 signature=STUBSIG999 ok=1")
+    for leaked in ("STUBSID12345", "STUBATK678", "STUBSIG999"):
+        assert leaked not in out
+    assert "ok=1" in out
+
+
+def test_url_userinfo_with_at_in_password_is_fully_redacted():
+    out = logbuf.redact("dsn postgresql://user:pa@ss@db:5432/pantheon")
+    assert "pa@ss" not in out
+    assert "ss@db" not in out
+    assert "user:<redacted>@" in out
+
+
+def test_short_scheme_credential_is_redacted():
+    out = logbuf.redact("Authorization: Bearer abc123")
+    assert "abc123" not in out
+
+
 def test_token_file_secret_is_redacted_by_value(monkeypatch):
     """The Xbox/PSN/Ubisoft token files hold secrets that can reach a log line
     with no recognizable field name — they are scrubbed by exact value."""
@@ -265,30 +293,32 @@ def test_install_attaches_the_buffer_to_the_uvicorn_loggers():
     panel exists for."""
     handler = logbuf.RingBufferHandler(maxlen=10)
     uvicorn = logging.getLogger("uvicorn")
+    uverror = logging.getLogger("uvicorn.error")
     access = logging.getLogger("uvicorn.access")
-    old_prop_uv, old_prop_acc = uvicorn.propagate, access.propagate
-    old_handlers_uv = list(uvicorn.handlers)
-    old_handlers_acc = list(access.handlers)
+    old_prop = {lg: lg.propagate for lg in (uvicorn, uverror, access)}
+    old_handlers = {
+        lg: list(lg.handlers) for lg in (uvicorn, uverror, access)
+    }
     try:
         logbuf.install(handler)
         assert handler in logging.getLogger().handlers
         assert handler in uvicorn.handlers
+        assert handler in logging.getLogger("uvicorn.error").handlers
         assert handler in access.handlers
         assert uvicorn.propagate is False and access.propagate is False
+        assert logging.getLogger("uvicorn.error").propagate is False
 
-        # A record logged on uvicorn.error propagates to "uvicorn" and lands
-        # in the buffer exactly once.
+        # A record logged on uvicorn.error lands in the buffer exactly once
+        # (propagate=False there stops it reaching "uvicorn" a second time).
         logging.getLogger("uvicorn.error").error("Exception in ASGI application probe")
         messages = [e["message"] for e in handler.read()]
         assert messages.count("Exception in ASGI application probe") == 1
     finally:
-        uvicorn.propagate, access.propagate = old_prop_uv, old_prop_acc
-        for h in list(uvicorn.handlers):
-            if h not in old_handlers_uv:
-                uvicorn.removeHandler(h)
-        for h in list(access.handlers):
-            if h not in old_handlers_acc:
-                access.removeHandler(h)
+        for lg in (uvicorn, uverror, access):
+            lg.propagate = old_prop[lg]
+            for h in list(lg.handlers):
+                if h not in old_handlers[lg]:
+                    lg.removeHandler(h)
         logging.getLogger().removeHandler(handler)
 
 
