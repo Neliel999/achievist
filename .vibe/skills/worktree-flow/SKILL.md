@@ -3,9 +3,10 @@ name: worktree-flow
 description: Git worktree/branch discipline for Achievist: Vibe-managed worktrees (`vibe --worktree`, under $VIBE_HOME/worktrees) off dev, one conventional commit per fix, PRs base dev, branch pushes/PRs ungated (user judges PRs), tag pushes lead-executed (allowlisted for the lead only).
 ---
 
-From AGENTS.md (canonical). Note: AGENTS.md still documents the old
-sibling-worktree layout; its update is tracked separately. For Vibe sessions this
-skill governs worktree placement. `.omp` keeps the sibling flow until retired.
+From AGENTS.md (canonical). AGENTS.md is deliberately agnostic about where
+worktrees live — the skills are the sole source of truth for worktree placement:
+this skill for Vibe sessions (Vibe-managed worktrees), `.omp/skills/worktree-flow`
+for omp sessions (sibling worktrees in the group folder).
 
 - Main clone: `~/Projects/Achievist/achievist`, checked out on `dev`
   (`~/Projects/achievist` is a symlink to it). NEVER commit on the
