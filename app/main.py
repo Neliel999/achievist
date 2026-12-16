@@ -12,7 +12,7 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app import auth, config, db, jobs, logbuf, redact
 from app.db.accounts import account_exists, upsert_account
@@ -153,6 +153,10 @@ _INDEX = os.path.join(_WEB_DIR, "index.html")
 
 @app.get("/{full_path:path}", include_in_schema=False)
 async def spa_fallback(full_path: str):
+    # API paths are never SPA routes: a mistyped or removed /api/... endpoint
+    # must surface as a real 404 JSON, not index.html with a 200.
+    if full_path == "api" or full_path.startswith("api/"):
+        return JSONResponse(status_code=404, content={"detail": "Not Found"})
     # Serve real build assets (JS/CSS/images) directly; fall back to index.html
     # for client-side routes so the SPA can handle them.
     if full_path:

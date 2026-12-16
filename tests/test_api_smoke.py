@@ -46,3 +46,24 @@ async def test_unknown_route_falls_back_to_spa_not_404(client):
     # not a raw 404, so the React router can take over.
     resp = await client.get("/some/client/route")
     assert resp.status_code == 200
+
+
+async def test_unknown_api_path_returns_404_json_not_spa(client):
+    # Unknown /api/... endpoints are route typos or stale callers, not SPA
+    # routes: the catch-all must answer with a real 404 JSON.
+    resp = await client.get("/api/does-not-exist")
+    assert resp.status_code == 404
+    assert resp.headers["content-type"].startswith("application/json")
+    assert resp.json() == {"detail": "Not Found"}
+
+
+async def test_bare_api_path_returns_404_json_not_spa(client):
+    resp = await client.get("/api")
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "Not Found"}
+
+
+async def test_client_side_route_still_gets_spa_shell(client):
+    resp = await client.get("/games/123")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
