@@ -26,6 +26,16 @@ const KNOWN_HOSTS = [
   "images.igdb.com",
   "retroachievements.org",
   "image-ssl.xboxlive.com",
+  // Xbox payload image hosts (see the PSN note above): titlehub images[].url /
+  // displayImage and achievement mediaAssets URLs stored verbatim by the xbox
+  // sync live on the EDS image CDN, not the API hosts.
+  "images-eds-ssl.xboxlive.com",
+  "images-eds.xboxlive.com",
+  // Epic keyImages + achievement unlocked/lockedIconLink (epic sync).
+  "cdn1.epicgames.com",
+  "cdn2.epicgames.com",
+  // GOG boxart/background from gogdb.org product.json (gog sync).
+  "images.gog-statics.com",
   "thumbnails.roblox.com",
   "render.guildwars2.com",
   "wgcdn.co",

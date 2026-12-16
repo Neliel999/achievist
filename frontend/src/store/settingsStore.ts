@@ -67,11 +67,7 @@ export function applyAccent(presetKey: string) {
   root.setProperty("--color-accent", preset.accent);
   root.setProperty("--color-accent-violet", preset.violet);
   root.setProperty("--color-accent-soft", preset.soft);
-  // theme.css aliases --ach-accent/--ach-violet to the --color-* vars, so
-  // they follow automatically. The glow shadow is derived with relative
-  // color syntax so it works for any preset hex.
-  root.setProperty(
-    "--shadow-glow",
-    `0 0 0 1px rgb(from ${preset.accent} r g b / 0.14), 0 12px 32px -12px rgb(from ${preset.accent} r g b / 0.45)`,
-  );
+  // No --shadow-glow override: @theme already derives it from
+  // var(--color-accent) with relative color syntax, so it follows the
+  // preset automatically.
 }

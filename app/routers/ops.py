@@ -6,15 +6,13 @@ background sync mutates those objects in place, so a stale snapshot would
 freeze the progress view.
 """
 
-import asyncio
-
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 
-from app import backup, config, sync
+from app import backup, config, jobs, sync
 from app.db import get_pool
 from app.db.export import get_user_export
 from app.deps import require_admin, require_user
@@ -24,13 +22,23 @@ router = APIRouter()
 
 @router.get("/api/sync/progress")
 async def sync_progress(user: dict = Depends(require_user)):
-    # Not scoped per-user: this reflects whatever background sync is
-    # currently running (which could be another family member's, or the
-    # scheduled all-accounts job), not just this user's. Acceptable for
-    # now — it only exposes platform names and progress counts, not
-    # account data — but a genuinely per-user progress view would need its
-    # own tracking structure rather than this single global dict.
-    return sync.sync_progress()
+    # Scoped per-user: each account entry carries that account's error string,
+    # so serving the whole mapping would show one household member another's
+    # sync failures. Admin sees every account (they own the install-wide view).
+    # running/started_at stay global — they describe the run itself, which
+    # covers every enabled account whoever triggered it.
+    progress = sync.sync_progress()
+    accounts = progress["accounts"]
+    if not user["is_admin"]:
+        accounts = {
+            key: entry for key, entry in accounts.items()
+            if entry.get("user_id") == user["id"]
+        }
+    return {
+        "running": progress["running"],
+        "started_at": progress["started_at"],
+        "accounts": accounts,
+    }
 
 
 @router.get("/api/unlocks/recent")
@@ -50,7 +58,7 @@ async def recent_unlocks(since: str = "", user: dict = Depends(require_user)):
 async def trigger_sync(user: dict = Depends(require_user)):
     if sync._sync_lock.locked():
         raise HTTPException(status_code=409, detail="Sync already in progress")
-    asyncio.create_task(sync.run_sync(user_id=user["id"]))
+    jobs.spawn(sync.run_sync(user_id=user["id"]), name="sync:manual")
     return {"status": "started"}
 
 

@@ -368,8 +368,69 @@ export interface BackupsResponse {
 export interface SyncProgress {
   running: boolean;
   started_at: string | null;
-  platforms: Record<
+  // Keyed per linked account, not per platform: several accounts can share a
+  // platform (a household with two Steam logins), and each keeps its own entry.
+  accounts: Record<
     string,
-    { status: string; games_seen: number; achievements_synced: number; error: string | null }
+    {
+      account_id: number | null;
+      platform: string;
+      display_name: string | null;
+      user_id: number | null;
+      status: string;
+      games_seen: number;
+      achievements_synced: number;
+      error: string | null;
+    }
   >;
+}
+
+export interface ProgressionPoint {
+  month: string;
+  cnt: number;
+  total: number;
+}
+
+export interface OnThisDayEntry {
+  years_ago: number;
+  unlocked_at: string;
+  achievement_name: string;
+  icon_url: string | null;
+  game_name: string;
+  platform: string;
+}
+
+export interface Stats {
+  general: Record<string, number | string | null>;
+  rarity: { tier: string; cnt: number }[];
+  completion_dist: { bracket: string; cnt: number }[];
+  platforms: { platform: string; earned: number }[];
+  progression: ProgressionPoint[];
+  points_progression: ProgressionPoint[];
+  progression_years: number[];
+  on_this_day: OnThisDayEntry[];
+}
+
+// Server-side diagnostics (admin only) — see app/routers/diagnostics.py.
+// `version` is the build reporting itself; "dev" in a checkout.
+export interface Diagnostics {
+  version: string;
+  python: string;
+  platform: string;
+  log_buffer_size: number;
+  log_buffer_capacity: number;
+}
+
+export interface DiagnosticsLogLine {
+  time: string;
+  level: string;
+  logger: string;
+  message: string;
+}
+
+export interface DiagnosticsLogs {
+  lines: DiagnosticsLogLine[];
+  count: number;
+  buffer_size: number;
+  buffer_capacity: number;
 }

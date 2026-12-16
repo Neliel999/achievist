@@ -67,13 +67,13 @@ def _stub_enrichment(monkeypatch):
 def _leave_sync_progress_as_found():
     """_sync_progress is process-global; put it back the way other tests found it."""
     saved = sync._sync_progress.copy()
-    saved_platforms = sync._sync_progress["platforms"]
+    saved_accounts = sync._sync_progress["accounts"]
     try:
         yield
     finally:
         sync._sync_progress.clear()
         sync._sync_progress.update(saved)
-        sync._sync_progress["platforms"] = saved_platforms
+        sync._sync_progress["accounts"] = saved_accounts
 
 
 @pytest.fixture
@@ -143,11 +143,12 @@ async def test_worker_db_error_is_recorded_and_the_next_account_still_syncs(
     assert healthy["last_synced_at"] is not None
     assert [run["status"] for run in await _sync_runs(db_conn, healthy_id)] == ["ok"]
 
-    # Both accounts are visible in the progress feed, and the run is over.
+    # Both accounts are visible in the progress feed, keyed by account rather
+    # than by platform, and the run is over.
     progress = sync.sync_progress()
-    assert progress["platforms"]["ea"]["status"] == "error"
-    assert _MISSING_TABLE in progress["platforms"]["ea"]["error"]
-    assert progress["platforms"]["gog"]["status"] == "done"
+    assert progress["accounts"][str(broken_id)]["status"] == "error"
+    assert _MISSING_TABLE in progress["accounts"][str(broken_id)]["error"]
+    assert progress["accounts"][str(healthy_id)]["status"] == "done"
     assert progress["running"] is False
 
 

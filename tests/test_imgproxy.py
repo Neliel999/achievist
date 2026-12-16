@@ -102,6 +102,32 @@ def test_host_allowed_rejects_psn_lookalikes():
     assert not imgproxy.host_allowed("https://np.community.playstation.net.evil.com/x.png")
 
 
+def test_host_allowed_xbox_epic_gog_payload_image_hosts():
+    # Same gap as the PSN hosts above: the image URLs inside Xbox/Epic/GOG
+    # payloads live on CDNs that a grep for URL bases in app/ never finds,
+    # and the sync modules store them verbatim — so they must be allowlisted
+    # explicitly (issue #88).
+    # Xbox titlehub images[].url / displayImage and achievement mediaAssets:
+    # served from the EDS image CDN (image-ssl.xboxlive.com already covers the
+    # legacy 360 icon path built by app/platforms/xbox.py).
+    assert imgproxy.host_allowed("https://images-eds-ssl.xboxlive.com/image?url=abc123")
+    assert imgproxy.host_allowed("http://images-eds.xboxlive.com/image?url=abc123")
+    # Epic keyImages and achievement unlocked/lockedIconLink.
+    assert imgproxy.host_allowed("https://cdn1.epicgames.com/spt-assets/abc/cat.jpg")
+    assert imgproxy.host_allowed("https://cdn2.epicgames.com/epic/offer/abc.jpg")
+    # GOG boxart/background from gogdb.org product.json.
+    assert imgproxy.host_allowed("https://images.gog-statics.com/abc123.jpg")
+
+
+def test_host_allowed_rejects_xbox_epic_gog_lookalikes():
+    assert not imgproxy.host_allowed("https://evil-images-eds-ssl.xboxlive.com/image?url=x")
+    assert not imgproxy.host_allowed("https://images-eds-ssl.xboxlive.com.evil.com/x.png")
+    assert not imgproxy.host_allowed("https://cdn1.epicgames.com.evil.com/x.png")
+    assert not imgproxy.host_allowed("https://evil-cdn1.epicgames.com/x.png")
+    assert not imgproxy.host_allowed("https://images.gog-statics.com.evil.com/x.jpg")
+    assert not imgproxy.host_allowed("https://gog-statics.com.evil.com/x.jpg")
+
+
 def test_host_allowed_rejects_non_http_scheme_userinfo_and_ports():
     assert not imgproxy.host_allowed("file:///etc/passwd")
     assert not imgproxy.host_allowed("ftp://cdn2.steamgriddb.com/x.png")

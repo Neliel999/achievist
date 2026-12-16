@@ -7,6 +7,8 @@ import type {
   Activity,
   AuthStatus,
   BackupsResponse,
+  Diagnostics,
+  DiagnosticsLogs,
   FamilyActivityResponse,
   GameComparison,
   GameDetail,
@@ -18,6 +20,7 @@ import type {
   SharedGamesResponse,
   RecentUnlocksResponse,
   SgdbSearchResponse,
+  Stats,
   Summary,
   SyncProgress,
   User,
@@ -149,6 +152,7 @@ export const api = {
   deleteUser: (id: number) => send<void>(`/api/users/${id}`, "DELETE"),
 
   summary: () => get<Summary>("/api/summary"),
+  statistics: () => get<Stats>("/api/statistics"),
 
   profile: () => get<Profile>("/api/profile"),
   updateProfile: (p: Profile) =>
@@ -237,6 +241,17 @@ export const api = {
   createBackup: () => send<{ filename: string }>("/api/backups", "POST"),
   deleteBackup: (filename: string) =>
     send<void>(`/api/backups/${encodeURIComponent(filename)}`, "DELETE"),
+
+  // Diagnostics (admin): the server's own view of its recent log. Secret
+  // values are scrubbed server-side before they get here.
+  diagnostics: () => get<Diagnostics>("/api/diagnostics"),
+  diagnosticsLogs: (limit?: number, level?: string) => {
+    const q = new URLSearchParams();
+    if (limit !== undefined) q.set("limit", String(limit));
+    if (level) q.set("level", level);
+    const qs = q.toString();
+    return get<DiagnosticsLogs>(`/api/diagnostics/logs${qs ? `?${qs}` : ""}`);
+  },
 
   // SGDB art search (per-game art overrides below)
   sgdbSearch: (q: string) => get<SgdbSearchResponse>(`/api/sgdb-search?q=${encodeURIComponent(q)}`),
