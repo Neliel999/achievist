@@ -40,6 +40,32 @@ describe("imgUrl", () => {
     }
   });
 
+  it("rewrites Xbox/Epic/GOG payload image hosts stored by sync (issue #88)", () => {
+    for (const u of [
+      // Xbox titlehub images/displayImage + achievement mediaAssets (EDS CDN)
+      "https://images-eds-ssl.xboxlive.com/image?url=abc123",
+      "http://images-eds.xboxlive.com/image?url=abc123",
+      // Epic keyImages + achievement unlocked/lockedIconLink
+      "https://cdn1.epicgames.com/spt-assets/abc/cat.jpg",
+      "https://cdn2.epicgames.com/epic/offer/abc.jpg",
+      // GOG boxart/background from gogdb.org product.json
+      "https://images.gog-statics.com/abc123.jpg",
+    ]) {
+      expect(imgUrl(u)).toBe(`/api/img?url=${encodeURIComponent(u)}`);
+    }
+  });
+
+  it("leaves Xbox/Epic/GOG lookalike hosts direct", () => {
+    for (const u of [
+      "https://evil-images-eds-ssl.xboxlive.com/image?url=x",
+      "https://images-eds-ssl.xboxlive.com.evil.com/x.png",
+      "https://cdn1.epicgames.com.evil.com/x.png",
+      "https://images.gog-statics.com.evil.com/x.jpg",
+    ]) {
+      expect(imgUrl(u)).toBe(u);
+    }
+  });
+
   it("passes unknown absolute hosts through unchanged (direct fetch)", () => {
     expect(imgUrl("https://nextcloud.example.com/s/x.png")).toBe(
       "https://nextcloud.example.com/s/x.png",
