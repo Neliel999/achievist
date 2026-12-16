@@ -2412,7 +2412,7 @@
     },
     "/api/igdb-refresh": {
       "post": {
-        "description": "Re-run IGDB enrichment including previously failed (-1) lookups.\nPass ?platform=xbox to reset and retry only Xbox games.",
+        "description": "Re-run IGDB enrichment across all platforms, including previously\nfailed (-1) lookups. ?platform=xbox only resets that platform's failed\n(-1) IDs back to \"not tried yet\" first \u2014 the retry sweep itself is not\nplatform-scoped.",
         "operationId": "igdb_refresh_api_igdb_refresh_post",
         "parameters": [
           {
