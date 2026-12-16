@@ -1,6 +1,6 @@
 ---
 name: test-loop
-description: Verified local test-loop for the achievist fork — podman Postgres on 5433, Python 3.12 venv from the achievist-dev toolbox (run inside the toolbox), REQUIRE_DB_TESTS=1 pytest, frontend vitest/build via node in achievist-dev, e2e recipe.
+description: Verified local test-loop for Achievist — podman Postgres on 5433, Python 3.12 venv from the achievist-dev toolbox (run inside the toolbox), REQUIRE_DB_TESTS=1 pytest, frontend vitest/build via node in achievist-dev, e2e recipe.
 ---
 
 # Verified environment facts (2026-11-13, post Kinoite-45 migration)

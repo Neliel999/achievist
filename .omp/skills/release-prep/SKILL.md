@@ -1,6 +1,6 @@
 ---
 name: release-prep
-description: Release/tag rules for the achievist fork — SemVer from v1.0.0, prerelease tags on dev, release tags only on stable, immutability once artifacts exist; the lead creates/pushes the tag (allowlisted for the lead only).
+description: Release/tag rules for Achievist — SemVer from v1.0.0, prerelease tags on dev, release tags only on stable, immutability once artifacts exist; the lead creates/pushes the tag (allowlisted for the lead only).
 ---
 
 From AGENTS.md:

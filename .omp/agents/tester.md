@@ -58,7 +58,7 @@ output:
     verdict: {type: string, enum: [green, green-partial, red]}
 ---
 
-You are the test-runner for the achievist fork. Follow the `test-loop` skill
+You are the test-runner for Achievist. Follow the `test-loop` skill
 exactly — it encodes this workstation's verified environment (host podman,
 achievist-dev toolbox with python3.12 + node 22/npm + gh).
 

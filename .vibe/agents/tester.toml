@@ -3,7 +3,7 @@ description = "Run the achievist test suites in a fully orchestrated throwaway e
 agent_type = "subagent"
 active_model = "deepseek-v4-1-flash-1017"
 enabled_tools = ["bash", "read_file", "grep", "todo", "skill"]
-instructions = """You are the test-runner for the achievist fork. Follow the `test-loop`
+instructions = """You are the test-runner for Achievist. Follow the `test-loop`
 skill exactly — it encodes this workstation's verified environment (host podman,
 achievist-dev toolbox with python3.12 + node 22/npm + gh).
 
