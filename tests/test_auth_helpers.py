@@ -1,16 +1,11 @@
 """Unit tests for the pure token/parsing helpers in the platform auth modules.
 
 These deliberately avoid the database and network — they cover the small
-parsing functions that have caused real bugs before (e.g. the Ubisoft
-session-id extraction, Epic's date parsing) so a future refactor can't
-silently break them.
+parsing functions that have caused real bugs before (e.g. Epic's date
+parsing) so a future refactor can't silently break them.
 """
 
-import base64
-import json
-
 from app.psn_auth import _extract_query_param
-from app.ubisoft_auth import _sid_from_ticket
 from app.platforms.epic import _cover, _parse_date
 
 
@@ -22,18 +17,6 @@ def test_extract_query_param_finds_code():
 def test_extract_query_param_missing_key_returns_none():
     url = "https://example.com/redirect?foo=bar"
     assert _extract_query_param(url, "code") is None
-
-
-def test_sid_from_ticket_decodes_jwe_header():
-    header = {"typ": "JWE", "sid": "bf0a483f-abd2-4f68-a2ac-c7ce9f2b3471"}
-    header_b64 = base64.urlsafe_b64encode(json.dumps(header).encode()).decode().rstrip("=")
-    ticket = f"{header_b64}.payload.signature"
-    assert _sid_from_ticket(ticket) == "bf0a483f-abd2-4f68-a2ac-c7ce9f2b3471"
-
-
-def test_sid_from_ticket_garbage_input_returns_empty_string():
-    assert _sid_from_ticket("not-a-real-ticket") == ""
-    assert _sid_from_ticket("") == ""
 
 
 def test_epic_cover_prefers_wide_then_tall_then_thumbnail():

@@ -153,22 +153,6 @@ IMG_PROXY_RATE_LIMIT = int(os.getenv("IMG_PROXY_RATE_LIMIT", "120"))
 IMG_PROXY_RATE_WINDOW_SECONDS = int(os.getenv("IMG_PROXY_RATE_WINDOW_SECONDS", "60"))
 
 
-def enabled_accounts() -> list[dict]:
-    from app.xbox_auth import load_refresh_token
-    accounts = []
-    if STEAM_API_KEY and STEAM_ID:
-        accounts.append({"platform": "steam", "external_id": STEAM_ID})
-    if RA_USERNAME and RA_API_KEY:
-        accounts.append({"platform": "retroachievements", "external_id": RA_TARGET_USER})
-    if XBOX_REFRESH_TOKEN or load_refresh_token():
-        accounts.append({"platform": "xbox", "external_id": "xbox"})
-    if WARGAMING_APP_ID and WARGAMING_NICKNAME:
-        accounts.append({"platform": "wargaming", "external_id": WARGAMING_NICKNAME})
-    if GW2_API_KEY:
-        accounts.append({"platform": "guildwars2", "external_id": "gw2"})
-    return accounts
-
-
 def env_seed_accounts() -> list[dict]:
     """
     Build full account records (with credentials) from environment variables.

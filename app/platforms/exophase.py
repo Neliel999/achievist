@@ -23,10 +23,6 @@ _PAGE_HEADERS = {
     "User-Agent": _BASE_HEADERS["User-Agent"],
 }
 
-_IMG_TAG = re.compile(r'<img[^>]+class="[^"]*award-image[^"]*"[^>]*>', re.DOTALL)
-_TIPPY_NAME = re.compile(r'data-tippy-content=".*?&lt;strong&gt;(.*?)&lt;/strong&gt;', re.DOTALL)
-_SRC = re.compile(r'\bsrc="(https://m\.exophase\.com/[^"?]+)')
-
 
 # Shared connect-form fields for every platform that rides on Exophase
 # (EA/Ubisoft/GOG/Google Play) — optional, since each user can instead rely
@@ -220,27 +216,6 @@ async def fetch_earned(master_playerid: int, game_id: int) -> dict[str, dict]:
     return earned
 
 
-async def fetch_game_page_icons(exo_slug: str, page_type: str = "achievements") -> dict[str, str]:
-    """Scrape the Exophase game achievements/challenges page for all icons (earned + locked)."""
-    url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
-    async with make_client(timeout=30, follow_redirects=True) as client:
-        resp = await client.get(url, headers=_PAGE_HEADERS)
-    if resp.status_code != 200:
-        log.warning("Exophase game page HTTP %d for %s", resp.status_code, exo_slug)
-        return {}
-
-    icons: dict[str, str] = {}
-    for m in _IMG_TAG.finditer(resp.text):
-        tag = m.group(0)
-        name_m = _TIPPY_NAME.search(tag)
-        src_m = _SRC.search(tag)
-        if name_m and src_m:
-            icons[_to_slug(name_m.group(1))] = src_m.group(1)
-
-    log.info("Exophase page scrape %s: %d icons", exo_slug, len(icons))
-    return icons
-
-
 def _id_segment(path: str | None) -> str | None:
     """
     Last path segment of an achievement URL/endpoint, e.g.
@@ -345,9 +320,7 @@ class _AwardsPageParser(HTMLParser):
 async def fetch_game_page_awards(exo_slug: str, page_type: str = "achievements") -> list[dict]:
     """
     Scrape the Exophase game achievements/challenges page for every award
-    (locked and unlocked), with name/description/points/rarity_pct/icon —
-    much richer than fetch_game_page_icons(), which only recovers icons and
-    silently returns nothing at all on pages like EA's (see _AwardsPageParser).
+    (locked and unlocked), with name/description/points/rarity_pct/icon.
     """
     url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
     async with make_client(timeout=30, follow_redirects=True) as client:

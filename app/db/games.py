@@ -134,12 +134,6 @@ async def set_igdb_aliases(conn, igdb_id: int, names: list[str]) -> None:
     )
 
 
-async def set_store_id(conn, platform_game_id: int, store_id: str) -> None:
-    await conn.execute(
-        "UPDATE platform_games SET store_id = %s WHERE id = %s",
-        (store_id, platform_game_id),
-    )
-
 
 async def set_gog_client_id(conn, platform_game_id: int, client_id: str) -> None:
     """Cache the per-game GOG client id so gogdb.org is only queried on first sight."""

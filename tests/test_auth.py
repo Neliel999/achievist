@@ -232,10 +232,10 @@ async def test_migrate_single_user_to_admin_reapplies_env_password_on_restart(db
 
     # Admin changed the password in the UI; a restart with ADMIN_PASSWORD
     # still set re-applies the env value.
-    from app.db.users import update_user_password
-
-    await update_user_password(db_conn, (await get_user_by_username(db_conn, "admin"))["id"],
-                               auth.hash_password("changed-in-ui"))
+    await db_conn.execute(
+        "UPDATE users SET password_hash = %s WHERE id = %s",
+        (auth.hash_password("changed-in-ui"), (await get_user_by_username(db_conn, "admin"))["id"]),
+    )
     await db_conn.commit()
 
     supplied = "env-password-again-99"

@@ -25,10 +25,6 @@ async def get_user_by_username(conn, username: str) -> dict | None:
     return await _fetchrow(conn, "SELECT * FROM users WHERE username = %s", username)
 
 
-async def get_user_by_id(conn, user_id: int) -> dict | None:
-    return await _fetchrow(conn, "SELECT * FROM users WHERE id = %s", user_id)
-
-
 async def list_users(conn) -> list[dict]:
     return await _fetch(
         conn,
@@ -53,10 +49,6 @@ async def update_user_profile(
         "UPDATE users SET display_name = %s, avatar_url = %s, share_stats = %s, background_url = %s WHERE id = %s",
         (display_name, avatar_url, share_stats, background_url, user_id),
     )
-
-
-async def update_user_password(conn, user_id: int, password_hash: str) -> None:
-    await conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (password_hash, user_id))
 
 
 async def delete_user(conn, user_id: int) -> None:

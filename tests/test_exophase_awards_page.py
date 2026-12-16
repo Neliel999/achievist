@@ -1,8 +1,8 @@
 """
 Tests for app.platforms.exophase._AwardsPageParser / fetch_game_page_awards,
-using a real HTML fragment captured from a live EA achievements page (via
-the temporary /api/exophase-page-debug endpoint) — EA's tooltip attribute
-contains unescaped inner HTML, which broke a naive regex-based scraper.
+using a real HTML fragment captured from a live EA achievements page —
+EA's tooltip attribute contains unescaped inner HTML, which broke a naive
+regex-based scraper.
 """
 
 import httpx
