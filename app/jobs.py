@@ -1,12 +1,14 @@
 """Background enrichment jobs and the scheduler that runs them.
 
 DB- and HTTP-facing only: nothing here takes a FastAPI request object, so these
-run the same whether they are scheduled at boot, fired by asyncio.create_task()
-from a sync run, or triggered by an admin route.
+run the same whether they are scheduled at boot, fired by spawn() from a sync
+run, or triggered by an admin route.
 """
 
 import asyncio
 import logging
+
+from collections.abc import Awaitable, Callable
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
@@ -290,6 +292,74 @@ async def _purge_expired_sessions() -> None:
         # A failed sweep must never take the scheduler down with it; the rows
         # are inert either way and the next run will pick them up.
         log.warning("Expired-session purge failed: %s", e)
+
+
+# ── Task supervisor ─────────────────────────────────────────────────────────
+# asyncio.create_task() keeps no reference to the task: Python may garbage-collect
+# a pending task mid-run, and a failed task only surfaces as "Task exception was
+# never retrieved". spawn() keeps every task referenced until it completes and
+# logs its exception, so every fire-and-forget site in app/ goes through here.
+
+_tasks: set[asyncio.Task] = set()
+
+
+def spawn(coro, *, name: str) -> asyncio.Task:
+    """Run `coro` as a supervised background task, kept referenced until done."""
+    task = asyncio.create_task(coro, name=name)
+    _tasks.add(task)
+    task.add_done_callback(_on_task_done)
+    return task
+
+
+def _on_task_done(task: asyncio.Task) -> None:
+    _tasks.discard(task)
+    if task.cancelled():
+        return
+    exc = task.exception()  # also marks the exception retrieved
+    if exc is not None:
+        log.error("Background task %r failed", task.get_name(), exc_info=exc)
+
+
+# ── Enrichment jobs ──────────────────────────────────────────────────────────
+# One lock per job: a kick that arrives while the job is still running is
+# skipped instead of starting a duplicate pass over the same rows (boot and
+# post-sync kicks used to overlap exactly like this).
+
+_ENRICHMENT_JOBS: dict[str, Callable[[], Awaitable[None]]] = {
+    "hltb": _enrich_hltb,
+    "igdb": _enrich_igdb,
+    "igdb_aliases": _enrich_igdb_aliases,
+    "sgdb": _enrich_sgdb,
+    "exophase_360_icons": _enrich_exophase_360_icons,
+}
+_enrichment_locks: dict[str, asyncio.Lock] = {name: asyncio.Lock() for name in _ENRICHMENT_JOBS}
+
+
+async def _run_guarded(name: str, job: Callable[[], Awaitable[None]]) -> None:
+    lock = _enrichment_locks[name]
+    # No await between the locked() check and acquire(): on an unlocked lock
+    # acquire() completes without suspending, so check-and-acquire is atomic
+    # with respect to other tasks and two concurrent kicks can't both run the
+    # job. The coroutine is only created once the lock is ours, so a skipped
+    # kick never leaves an un-awaited coroutine behind.
+    if lock.locked():
+        log.info("Enrichment job '%s' already running; skipping duplicate kick", name)
+        return
+    async with lock:
+        await job()
+
+
+def kick_job(name: str, job: Callable[[], Awaitable[None]]) -> None:
+    """Kick a single enrichment job under its per-job lock (admin re-runs)."""
+    if name not in _enrichment_locks:
+        raise ValueError(f"unknown enrichment job: {name!r}")
+    spawn(_run_guarded(name, job), name=f"enrich:{name}")
+
+
+def kick_enrichment() -> None:
+    """Kick every enrichment job once; a job already running is skipped."""
+    for name, job in _ENRICHMENT_JOBS.items():
+        kick_job(name, job)
 
 
 def schedule_jobs(scheduler) -> None:

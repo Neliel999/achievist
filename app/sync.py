@@ -227,8 +227,6 @@ async def run_sync(account_id: int | None = None, user_id: int | None = None) ->
             # finish.
             _sync_progress["running"] = False
 
-        asyncio.create_task(jobs._enrich_hltb())
-        asyncio.create_task(jobs._enrich_igdb())
-        asyncio.create_task(jobs._enrich_igdb_aliases())
-        asyncio.create_task(jobs._enrich_sgdb())
-        asyncio.create_task(jobs._enrich_exophase_360_icons())
+        # The one place enrichment is kicked at boot (main.py spawns run_sync
+        # and nothing else); per-job locks inside skip anything already running.
+        jobs.kick_enrichment()

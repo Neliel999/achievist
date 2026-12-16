@@ -6,7 +6,6 @@ bottom. Every route lives in app/routers/, so this module stays small and
 conflict-free; tests/test_route_inventory.py freezes the surface it mounts.
 """
 
-import asyncio
 import logging
 import os
 
@@ -20,12 +19,6 @@ from app import config, db, jobs, logbuf, redact
 from app.db.accounts import account_exists, upsert_account
 from app.db.repair import cleanup_legacy_xbox_achievement_data
 from app.db.users import get_first_admin_id
-from app.jobs import (
-    _enrich_hltb,
-    _enrich_igdb,
-    _enrich_igdb_aliases,
-    _enrich_sgdb,
-)
 from app.routers import (
     accounts as accounts_routes,
     admin as admin_routes,
@@ -185,11 +178,10 @@ async def lifespan(app: FastAPI):
     if any(cleanup_counts.values()):
         log.info("Xbox 360 achievement data cleanup: %s", cleanup_counts)
 
-    asyncio.create_task(run_sync())
-    asyncio.create_task(_enrich_hltb())
-    asyncio.create_task(_enrich_igdb())
-    asyncio.create_task(_enrich_igdb_aliases())
-    asyncio.create_task(_enrich_sgdb())
+    # Boot sync only — its post-sync pass kicks the enrichment jobs
+    # (jobs.kick_enrichment() at the end of run_sync), so kicking them here
+    # too would run every enrichment job twice at boot.
+    jobs.spawn(run_sync(), name="sync:boot")
 
     await jobs.register_jobs()
 
