@@ -1,11 +1,10 @@
-# Achievist fork agent guide
+# Achievist agent guide
 
 ## Context
 
-This is a maintained thin-patch fork of mayberts/achievist (dormant upstream,
-last commit 2026-09-19). Goal: carry a minimal, rebaseable patch set on top of
-upstream main, with versioned releases. The fork is designed to shrink to zero
-diff if upstream revives.
+Achievist is its own project. It still tracks the upstream remote
+mayberts/achievist (last upstream commit 2026-09-19) so upstream changes can be
+synced in via the rebase-stable procedure when they are relevant.
 
 ## Repo topology (invariant)
 
@@ -18,7 +17,7 @@ diff if upstream revives.
 - Tags (SemVer: v1.0.0, v1.0.1, v1.1.0 …): prereleases `vX.Y.Z-beta.N` are cut
   on dev; release tags `vX.Y.Z` only on stable (placement enforced in
   release.yml).
-- Remotes: origin (fork), upstream (mayberts), fernando (FernandoOMelo).
+- Remotes: origin (this repo), upstream (mayberts/achievist), fernando (FernandoOMelo).
   The `fernando` remote can be removed once its patch is carried on dev.
 
 ## Workflow rules
@@ -35,13 +34,19 @@ diff if upstream revives.
   `~/Projects/achievist` is only a symlink to the main clone.
 - Patch discipline: one fix = one small commit, conventional-commit style
   (`fix(psn): ...`). Never squash divergent changes into one commit.
-- Git add/commit only in worktrees. The lead may push branches to origin and create
-  and update PRs. Merges, closes, tags and releases are the human gate: the Vibe deny
-  layer (`.vibe/config.toml` at the repo root) makes `gh pr merge`, `gh pr close`, any `git tag` verb,
-  `gh release` mutations, pushes to `upstream`/`fernando`, `--tags` and refspec-deletion
-  pushes NEVER for the agent — prepare the tag plan or merge note and say so; the user
-  runs it. Worker subagents are additionally denied pushes and PR creation/updates.
-  (Vibe burn-in 2026-12; branches-and-PRs agent-executed, merges-and-tags user-gated.)
+- Git add/commit only in worktrees. The lead may push branches to origin, create and
+  update PRs, and create/push release tags plus `gh release create/edit` — those are
+  allowlisted for the lead only in `.vibe/config.toml` (`[tools.bash] allowlist_extra`;
+  every worker profile in `.vibe/agents/` keeps `git tag`, `git push` and
+  `gh release` in its own denylist, and subagent rules can only narrow the session's).
+  Merges and closes are the human gate: the Vibe deny layer (`.vibe/config.toml` at the
+  repo root) makes `gh pr merge`, `gh pr close`, tag deletion/force (`git tag -d/-f`),
+  destructive release mutations (`gh release delete/upload`), pushes to
+  `upstream`/`fernando`, `--tags` and refspec-deletion pushes NEVER for anyone —
+  prepare the merge note and say so; the user runs those. Worker subagents are
+  additionally denied pushes and PR creation/updates.
+  (Vibe burn-in 2026-12, amended: branches, PRs, tags and releases lead-executed,
+  merges and closes user-gated.)
 - dev is PR-ONLY: every change lands via a pull request (base dev) with green
   required checks (backend, frontend, e2e, lockfiles) — never merge into dev
   locally. Enforced by branch protection on origin/dev.
@@ -133,8 +138,8 @@ Workstation facts the skills encode: `gh`, `python3.12` and node/npm live in
 the `achievist-dev` toolbox on the Kinoite workstation (`toolbox run -c
 achievist-dev ...`; human setup docs in the README Development section);
 podman runs on the host — in-toolbox podman is force-wrapped to remote mode;
-the fork has issues disabled, so intake is PRs on Neliel999/achievist plus
-issues/PRs on mayberts/achievist.
+intake is issues + PRs on this repo (Neliel999/achievist) plus issues/PRs on
+upstream mayberts/achievist.
 
 Vibe CLI config is tracked at the repo root `.vibe/`
 (`config.toml`, `agents/`, `skills/`); it is
