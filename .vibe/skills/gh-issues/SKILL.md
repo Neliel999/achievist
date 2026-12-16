@@ -1,6 +1,6 @@
 ---
 name: gh-issues
-description: Read GitHub issues/PRs for the achievist fork (issues re-enabled 2026-11-10) and upstream mayberts/achievist. Host gh is a static binary at ~/.local/bin/gh; toolbox achievist-dev also has gh 2.97.0.
+description: Read GitHub issues/PRs for Achievist (issues enabled) and upstream mayberts/achievist. Host gh is a static binary at ~/.local/bin/gh; toolbox achievist-dev also has gh 2.97.0.
 ---
 
 # Where gh lives (verified on this workstation, 2026-11-10)
@@ -12,8 +12,7 @@ description: Read GitHub issues/PRs for the achievist fork (issues re-enabled 20
   HANGS from an agent's process tree — do not use that pattern).
 
 # What to read
-- Fork `Neliel999/achievist` (issues re-enabled via repo Settings UI,
-  2026-11-10; `hasIssuesEnabled=true`):
+- This repo, `Neliel999/achievist` (issues enabled since 2026-11-10; `hasIssuesEnabled=true`):
   `gh issue list -R Neliel999/achievist --state open --json number,title,labels,body`
   `gh pr list -R Neliel999/achievist --state open --json number,title,labels,body,author`
   Recognize and do not dispatch: PR #298 "Fix PlayStation Network trophy sync"
@@ -27,8 +26,8 @@ description: Read GitHub issues/PRs for the achievist fork (issues re-enabled 20
 # upstream-sync
 - Label `upstream-sync` = rebase signal → run the `rebase-stable` skill; never
   dispatch it as feature work.
-- `.github/workflows/upstream-watch.yml` creates that issue on the fork — works
-  now that fork issues are re-enabled. Regardless of the notification, detect
+- `.github/workflows/upstream-watch.yml` creates that issue on this repo — issues
+  are enabled. Regardless of the notification, detect
   upstream movement directly:
   `git fetch upstream main && git rev-list --count origin/main..upstream/main`
   (nonzero ⇒ rebase).
