@@ -5,8 +5,9 @@ enrichment passes) and app/platforms/ (the scrapers); this module only exposes
 the manual re-run triggers and the raw-response diagnostics used to debug them.
 """
 
-import asyncio
 import logging
+
+from functools import partial
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -35,6 +36,7 @@ from app.jobs import (
     _enrich_hltb,
     _enrich_igdb,
     _enrich_sgdb,
+    kick_job,
 )
 
 log = logging.getLogger(__name__)
@@ -197,7 +199,7 @@ async def exophase_refresh(admin: dict = Depends(require_admin)):
     pool = await get_pool()
     async with pool.connection() as conn:
         await clear_exophase_icons(conn)
-    asyncio.create_task(_enrich_exophase_360_icons())
+    kick_job("exophase_360_icons", _enrich_exophase_360_icons)
     return {"status": "started"}
 
 
@@ -287,7 +289,7 @@ async def hltb_refresh(admin: dict = Depends(require_admin)):
     pool = await get_pool()
     async with pool.connection() as conn:
         await clear_hltb(conn)
-    asyncio.create_task(_enrich_hltb())
+    kick_job("hltb", _enrich_hltb)
     return {"status": "started"}
 
 
@@ -300,7 +302,7 @@ async def igdb_refresh(platform: str | None = None, *, admin: dict = Depends(req
         async with pool.connection() as conn:
             await reset_failed_igdb_ids(conn, platform)
         log.info("Reset failed IGDB lookups for platform=%s", platform)
-    asyncio.create_task(_enrich_igdb(retry_failed=True))
+    kick_job("igdb", partial(_enrich_igdb, retry_failed=True))
     return {"status": "started"}
 
 
@@ -311,7 +313,7 @@ async def sgdb_refresh(force: bool = False, *, admin: dict = Depends(require_adm
     have a cover yet; pass ?force=true to re-fetch every cover from scratch
     (e.g. after a change to which SGDB asset type is preferred).
     """
-    asyncio.create_task(_enrich_sgdb(retry_failed=True, force=force))
+    kick_job("sgdb", partial(_enrich_sgdb, retry_failed=True, force=force))
     return {"status": "started"}
 
 

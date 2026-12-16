@@ -373,3 +373,29 @@ export interface SyncProgress {
     { status: string; games_seen: number; achievements_synced: number; error: string | null }
   >;
 }
+
+export interface ProgressionPoint {
+  month: string;
+  cnt: number;
+  total: number;
+}
+
+export interface OnThisDayEntry {
+  years_ago: number;
+  unlocked_at: string;
+  achievement_name: string;
+  icon_url: string | null;
+  game_name: string;
+  platform: string;
+}
+
+export interface Stats {
+  general: Record<string, number | string | null>;
+  rarity: { tier: string; cnt: number }[];
+  completion_dist: { bracket: string; cnt: number }[];
+  platforms: { platform: string; earned: number }[];
+  progression: ProgressionPoint[];
+  points_progression: ProgressionPoint[];
+  progression_years: number[];
+  on_this_day: OnThisDayEntry[];
+}
