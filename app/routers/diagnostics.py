@@ -11,6 +11,8 @@ import sys
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import config, logbuf
+from app.db import get_pool
+from app.db.accounts import list_all_accounts
 from app.deps import require_admin
 
 router = APIRouter()
@@ -36,9 +38,23 @@ async def diagnostics_logs(
     ),
     user: dict = Depends(require_admin),
 ):
-    """The last `limit` buffered log lines, oldest first, secrets scrubbed."""
+    """The last `limit` buffered log lines, oldest first, secrets scrubbed.
+
+    Every stored account credential (multi-user UI included) is scrubbed by
+    value, so a secret that reaches a log line without a recognizable field
+    name still never leaves the server.
+    """
     try:
-        lines = logbuf.read(level=level, limit=limit)
+        pool = await get_pool()
+        async with pool.connection() as conn:
+            accounts = await list_all_accounts(conn)
+        extra_secrets = [
+            value
+            for row in accounts
+            for value in (row.get("credentials") or {}).values()
+            if isinstance(value, str)
+        ]
+        lines = logbuf.read(level=level, limit=limit, extra_secrets=extra_secrets)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return {

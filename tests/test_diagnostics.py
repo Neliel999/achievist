@@ -210,6 +210,88 @@ def test_plain_words_containing_a_keyword_are_not_redacted():
         assert logbuf.redact(line) == line
 
 
+def test_basic_auth_credential_is_fully_redacted():
+    """The scheme word alone used to be hidden, leaving the base64 credential
+    ("Basic dXNlcjpwYXNz") in the clear."""
+    import base64
+
+    cred = base64.b64encode(b"user:hunter2").decode()
+    line = f"Authorization: Basic {cred}"
+    out = logbuf.redact(line)
+    assert cred not in out
+    assert "hunter2" not in out
+    assert PLACEHOLDER in out
+
+
+def test_single_quoted_and_multi_segment_keys_are_redacted():
+    """Python-repr shapes ('steam_web_api_key': '...') and longer key names
+    (not_a_key=, user_session_token=) used to pass through untouched."""
+    line = (
+        "creds {'steam_web_api_key': 'STUBKEY123456', 'not_a_key': 'STUBVAL99', "
+        "'user_session_token': 'STUBTOK77'}"
+    )
+    out = logbuf.redact(line)
+    for leaked in ("STUBKEY123456", "STUBVAL99", "STUBTOK77"):
+        assert leaked not in out
+    assert out.count(PLACEHOLDER) == 3
+
+
+def test_quoted_value_with_spaces_is_fully_redacted():
+    out = logbuf.redact("login failed password: 'my secret pass 42' for admin")
+    assert "my secret pass 42" not in out
+    assert "password: <redacted>" in out
+
+
+def test_status_word_values_are_not_redacted():
+    """"refreshing token: done" is a status line, not a credential."""
+    line = "refreshing token: done"
+    assert logbuf.redact(line) == line
+
+
+def test_token_file_secret_is_redacted_by_value(monkeypatch):
+    """The Xbox/PSN/Ubisoft token files hold secrets that can reach a log line
+    with no recognizable field name — they are scrubbed by exact value."""
+    from app import xbox_auth
+
+    stub_token = "stub-xbox-refresh-token-8f3d"
+    monkeypatch.setattr(xbox_auth, "load_refresh_token", lambda: stub_token)
+    line = f"xbox auth failed, token was {stub_token} (see /data)"
+    assert stub_token not in logbuf.redact(line)
+
+
+def test_install_attaches_the_buffer_to_the_uvicorn_loggers():
+    """uvicorn's loggers run with propagate=False, so without this the buffer
+    never sees "Exception in ASGI application" — the crash tracebacks the
+    panel exists for."""
+    handler = logbuf.RingBufferHandler(maxlen=10)
+    uvicorn = logging.getLogger("uvicorn")
+    access = logging.getLogger("uvicorn.access")
+    old_prop_uv, old_prop_acc = uvicorn.propagate, access.propagate
+    old_handlers_uv = list(uvicorn.handlers)
+    old_handlers_acc = list(access.handlers)
+    try:
+        logbuf.install(handler)
+        assert handler in logging.getLogger().handlers
+        assert handler in uvicorn.handlers
+        assert handler in access.handlers
+        assert uvicorn.propagate is False and access.propagate is False
+
+        # A record logged on uvicorn.error propagates to "uvicorn" and lands
+        # in the buffer exactly once.
+        logging.getLogger("uvicorn.error").error("Exception in ASGI application probe")
+        messages = [e["message"] for e in handler.read()]
+        assert messages.count("Exception in ASGI application probe") == 1
+    finally:
+        uvicorn.propagate, access.propagate = old_prop_uv, old_prop_acc
+        for h in list(uvicorn.handlers):
+            if h not in old_handlers_uv:
+                uvicorn.removeHandler(h)
+        for h in list(access.handlers):
+            if h not in old_handlers_acc:
+                access.removeHandler(h)
+        logging.getLogger().removeHandler(handler)
+
+
 def test_prefixed_credential_params_keep_sync_coverage():
     """Sync's old pattern also caught one-prefix names (`site_key=`); the union
     keeps that. The prefix must end in a separator, which is what still keeps
@@ -236,6 +318,35 @@ async def test_planted_secret_is_redacted_in_the_response(db_conn, client, monke
     assert resp.status_code == 200
     assert planted not in resp.text
     assert f"Steam sync failed with key {PLACEHOLDER}" in resp.text
+
+
+@requires_db
+async def test_stored_account_credential_is_redacted_in_the_response(db_conn, client):
+    """A credential entered in the multi-user UI lives in
+    linked_accounts.credentials; if it ever reaches a log line with no
+    recognizable field name, the endpoint must still scrub it by value."""
+    await _login(client, db_conn, "parent", is_admin=True)
+
+    from app.db.accounts import upsert_linked_account
+    from app.db.users import get_user_by_username
+    from psycopg.types.json import Jsonb
+
+    parent = await get_user_by_username(db_conn, "parent")
+    account_id = await upsert_linked_account(db_conn, parent["id"], "steam", "111")
+    planted = "stub-ui-entered-api-key-6c2e"
+    await db_conn.execute(
+        "UPDATE linked_accounts SET credentials = %s WHERE id = %s",
+        (Jsonb({"api_key": planted}), account_id),
+    )
+    await db_conn.commit()
+
+    logging.getLogger("tests.diagnostics.uicred").warning(
+        "sync error mentioning %s in passing", planted
+    )
+
+    resp = await client.get("/api/diagnostics/logs?limit=1000")
+    assert resp.status_code == 200
+    assert planted not in resp.text
 
 
 @requires_db

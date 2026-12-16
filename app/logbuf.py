@@ -58,7 +58,11 @@ _SECRET_ATTRS = CONFIG_SECRET_ATTRS
 
 
 def _secret_values() -> list[str]:
-    return config_secret_values()
+    from app.redact import runtime_secret_values
+
+    # Configured secrets plus the server-side token files (Xbox/PSN/Ubisoft),
+    # so a token logged without any recognizable field name is still caught.
+    return config_secret_values() + runtime_secret_values()
 
 
 def redact(line: str) -> str:
@@ -114,8 +118,14 @@ class RingBufferHandler(logging.Handler):
         with self._lock:
             return len(self._records)
 
-    def read(self, level: str | None = None, limit: int = 200) -> list[dict]:
+    def read(
+        self, level: str | None = None, limit: int = 200, extra_secrets=()
+    ) -> list[dict]:
         """Oldest-first, at most `limit` lines, every secret scrubbed.
+
+        `extra_secrets` are caller-supplied values to scrub as well (the
+        diagnostics route passes every stored account credential, so a
+        UI-entered secret is caught even with no recognizable field name).
 
         Raises ValueError for an unknown level name so callers can answer 400
         rather than silently returning the wrong selection.
@@ -129,7 +139,9 @@ class RingBufferHandler(logging.Handler):
             snapshot = snapshot[-limit:]
         # One config snapshot per read, so every returned line is scrubbed
         # against the same secrets.
-        secrets = _secret_values()
+        secrets = _secret_values() + [
+            s for s in extra_secrets if isinstance(s, str)
+        ]
         lines = []
         for e in snapshot:
             message = scrub(e["message"], *secrets)
@@ -146,22 +158,39 @@ class RingBufferHandler(logging.Handler):
         return lines
 
 
-# The process-wide buffer. app/main.py attaches it to the root logger in its
+# The process-wide buffer. app/main.py attaches it to the loggers in its
 # logging setup; the diagnostics routes read it.
 _handler = RingBufferHandler()
 
+# uvicorn's own loggers ("uvicorn", "uvicorn.access") run with propagate=False
+# in uvicorn's default logging config, so records such as "Exception in ASGI
+# application" (logged on "uvicorn.error", which propagates up to "uvicorn")
+# never reach the root logger — attach there as well, or the panel misses
+# exactly the crashes it exists to capture. propagate is set to match
+# uvicorn's config so a record is not buffered twice via root.
+_ATTACH_LOGGERS = ("", "uvicorn", "uvicorn.access")
+
 
 def install(handler: RingBufferHandler | None = None) -> RingBufferHandler:
-    """Attach the buffer to the root logger. Idempotent."""
+    """Attach the buffer to the root and uvicorn loggers. Idempotent.
+
+    app/main.py calls this again from the lifespan startup: uvicorn's
+    dictConfig replaces the handlers of the loggers it configures, so a
+    handler attached at import time on "uvicorn" would be wiped before the
+    first request when the server is started via uvicorn.run().
+    """
     handler = handler or _handler
-    root = logging.getLogger()
-    if handler not in root.handlers:
-        root.addHandler(handler)
+    for name in _ATTACH_LOGGERS:
+        logger = logging.getLogger(name)
+        if name:
+            logger.propagate = False
+        if handler not in logger.handlers:
+            logger.addHandler(handler)
     return handler
 
 
-def read(level: str | None = None, limit: int = 200) -> list[dict]:
-    return _handler.read(level=level, limit=limit)
+def read(level: str | None = None, limit: int = 200, extra_secrets=()) -> list[dict]:
+    return _handler.read(level=level, limit=limit, extra_secrets=extra_secrets)
 
 
 def size() -> int:

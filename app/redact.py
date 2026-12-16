@@ -8,21 +8,28 @@ Two callers share it:
 * app/logbuf.py — the recent-log ring served by ``GET /api/diagnostics/logs``,
   which is meant to be copied into a bug report.
 
-Three layers, applied in this order:
+Four layers, applied in this order:
 
-1. **Known values** — the caller's own secrets (an account's credentials) plus
-   every configured secret in app/config.py, replaced literally. This is the
-   layer that matters most, because parameter *names* are not reliable:
+1. **Known values** — the caller's own secrets (an account's credentials), every
+   configured secret in app/config.py, and the server-side token files
+   (Xbox/PSN/Ubisoft, see `runtime_secret_values`), replaced literally. This is
+   the layer that matters most, because parameter *names* are not reliable:
    RetroAchievements sends its key as ``?y=``, Guild Wars 2 as ``?access_token=``,
-   Steam as ``?key=``.
-2. **Bearer headers** — before the field-shaped rule, which would otherwise
-   consume the scheme word and leave the token itself in place
+   Steam as ``?key=`` — and UI-entered credentials can appear in a log line
+   with no field name at all.
+2. **Auth-scheme headers** — ``Bearer``/``Basic``/``Digest``/``Token`` followed
+   by the credential, before the field-shaped rule, which would otherwise
+   consume the scheme word and leave the credential itself in place
    (``Authorization: <redacted> eyJhbGci...``).
-3. **Field-shaped text** — ``name=value`` / ``name: value`` for a union of the
-   credential-looking names both callers knew about, including a bare ``key``.
-   The leading ``\\b`` is load-bearing: it keeps ordinary words that merely
-   contain a keyword (``monkey=banana``) out of the scrubber. ``code`` is
-   deliberately absent — it is usually not a credential.
+3. **Field-shaped text** — ``name=value`` / ``name: value`` (quotes optional,
+   single or double) for a union of the credential-looking names both
+   callers knew about, including a bare ``key``. Multi-segment names
+   (``steam_web_api_key``, ``user_session_token``, ``not_a_key``) match too:
+   every prefix segment must end in a separator, which is also what keeps
+   ordinary words that merely contain a keyword (``monkey=banana``) out of
+   the scrubber. ``code`` is deliberately absent — it is usually not a
+   credential. Values that are plain status words (``token: done``) pass
+   through; see `_SAFE_VALUES`.
 4. **URL userinfo** — ``scheme://user:password@host``, which carries no field
    name at all.
 
@@ -64,13 +71,14 @@ MIN_SECRET_LEN = 6
 # Credential-looking parameter names: the union of what app/sync.py used to
 # scrub from error URLs and what app/logbuf.py scrubbed from log lines, plus
 # the camelCase spellings. Longer/more specific names come first so the match
-# consumes the whole name ("api_key", not the bare "key" inside it). The
-# optional `prefix_` keeps sync's coverage of names like "not_a_key="; because
-# it must end in a separator, plain words that merely contain a keyword
+# consumes the whole name ("api_key", not the bare "key" inside it). Any
+# number of `prefix_` segments is allowed — that is what catches multi-segment
+# names like "steam_web_api_key=" or "not_a_key="; because every prefix segment
+# must end in a separator, plain words that merely contain a keyword
 # ("monkey=") still do not match. "code" is deliberately absent — it is usually
 # not a credential.
 _FIELD_NAMES = (
-    r"(?:[a-z0-9]+[_-])?"
+    r"(?:[a-z0-9]+[_-])*"
     r"(?:client[_-]?secret"
     r"|id[_-]?token"
     r"|access[_-]?token"
@@ -81,12 +89,31 @@ _FIELD_NAMES = (
     r"|secret|token|key"
     r"|npsso|ticket|cookie|session|authorization)"
 )
-_FIELD_RE = re.compile(
-    # name, separator (optionally quoted, JSON-style), opening quote if any
-    rf"(?i)\b((?:{_FIELD_NAMES})\"?\s*[:=]\s*\"?)[^\s,;&\"'}}\]]+"
-)
-# "Authorization: Bearer eyJ..." — the scheme carries no field name.
-_BEARER_RE = re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{6,}")
+# name + separator; the name may be quoted (Python-repr / JSON style) and the
+# value may be quoted, in which case it can contain spaces.
+_FIELD_HEAD = rf"(?i)\b((?:{_FIELD_NAMES})[\"']?\s*[:=]\s*)"
+_FIELD_RE = re.compile(rf"{_FIELD_HEAD}(?:([\"'])(.*?)\2|([^\s,;&\"'}}\]]+))")
+
+# Values that are status words, not credentials: "refreshing token: done" must
+# not become "refreshing token: <redacted>".
+_SAFE_VALUES = frozenset({
+    "done", "ok", "none", "null", "true", "false", "yes", "no",
+    "success", "succeeded", "failed", "failure", "error", "pending",
+    "started", "finished", "new", "redacted", "<redacted>",
+})
+
+
+def _redact_field(match: re.Match) -> str:
+    value = match.group(3) if match.group(2) is not None else match.group(4)
+    if value and value.strip().lower() in _SAFE_VALUES:
+        return match.group(0)
+    return match.group(1) + PLACEHOLDER
+
+
+# "Authorization: Bearer eyJ..." / "Basic dXNlcjpwYXNz" — the scheme carries no
+# field name, and the field rule would otherwise eat the scheme word and leave
+# the credential itself in place ("Authorization: <redacted> eyJhbGci...").
+_SCHEME_RE = re.compile(r"(?i)\b((?:bearer|basic|digest|token)\s+)[A-Za-z0-9._~+/=-]{8,}")
 # Credentials embedded in a URL: scheme://user:password@host.
 _URL_CRED_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)([^/\s:@]+):[^/\s@]+@")
 
@@ -112,6 +139,36 @@ def config_secret_values() -> list[str]:
     )
 
 
+def runtime_secret_values() -> list[str]:
+    """Secrets that live outside app.config: the server-side platform token
+    files under /data (Xbox/PSN refresh tokens, Ubisoft remember-me). Loaded
+    lazily and failure-tolerant — a missing or unreadable token file must never
+    break redaction. Credentials stored per-account in the multi-user UI are
+    not here; the diagnostics route reads them from the DB and passes them as
+    extra values, because app/redact.py must stay DB-free.
+    """
+    values: list[str] = []
+    try:
+        from app import xbox_auth
+
+        values.append(xbox_auth.load_refresh_token() or "")
+    except Exception:
+        pass
+    try:
+        from app import psn_auth
+
+        values.append(psn_auth.load_refresh_token() or "")
+    except Exception:
+        pass
+    try:
+        from app import ubisoft_auth
+
+        values.append(ubisoft_auth.load_remember_me() or "")
+    except Exception:
+        pass
+    return values
+
+
 def _values(*extra_values: str) -> list[str]:
     values = [v for v in extra_values if isinstance(v, str)]
     values.extend(config_secret_values())
@@ -133,8 +190,8 @@ def scrub(text: str, *extra_values: str) -> str:
     for value in _values(*extra_values):
         if value in text:
             text = text.replace(value, PLACEHOLDER)
-    # Bearer first: the field rule would otherwise eat the scheme word and
-    # leave the token itself in place ("Authorization: <redacted> eyJhbGci...").
-    text = _BEARER_RE.sub(rf"\1{PLACEHOLDER}", text)
-    text = _FIELD_RE.sub(rf"\g<1>{PLACEHOLDER}", text)
+    # Scheme first: the field rule would otherwise eat the scheme word and
+    # leave the credential itself in place ("Authorization: <redacted> eyJhbGci...").
+    text = _SCHEME_RE.sub(rf"\1{PLACEHOLDER}", text)
+    text = _FIELD_RE.sub(_redact_field, text)
     return _URL_CRED_RE.sub(rf"\1\2:{PLACEHOLDER}@", text)
