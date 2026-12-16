@@ -8,11 +8,12 @@ from app.db import get_pool
 from app.db.leaderboard import get_game_comparison, get_leaderboard, get_shared_games
 from app.deps import require_user
 from app.guide_links import _maybe_schedule_guide_refresh
+from app.schemas.leaderboard import GameComparison, LeaderboardResponse, SharedGamesResponse
 
 router = APIRouter()
 
 
-@router.get("/api/leaderboard")
+@router.get("/api/leaderboard", response_model=LeaderboardResponse)
 async def leaderboard(
     platform: str | None = None,
     window: str | None = None,
@@ -36,7 +37,7 @@ async def leaderboard(
     return {"entries": rows, "you_share": user["share_stats"]}
 
 
-@router.get("/api/leaderboard/games")
+@router.get("/api/leaderboard/games", response_model=SharedGamesResponse)
 async def leaderboard_games(platform: str | None = None, user: dict = Depends(require_user)):
     pool = await get_pool()
     async with pool.connection() as conn:
@@ -44,7 +45,7 @@ async def leaderboard_games(platform: str | None = None, user: dict = Depends(re
     return {"games": rows, "you_share": user["share_stats"]}
 
 
-@router.get("/api/leaderboard/games/{platform_game_id}/compare")
+@router.get("/api/leaderboard/games/{platform_game_id}/compare", response_model=GameComparison)
 async def compare_game_achievements(platform_game_id: int, user: dict = Depends(require_user)):
     pool = await get_pool()
     async with pool.connection() as conn:
