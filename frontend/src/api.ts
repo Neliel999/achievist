@@ -18,6 +18,7 @@ import type {
   SharedGamesResponse,
   RecentUnlocksResponse,
   SgdbSearchResponse,
+  Stats,
   Summary,
   SyncProgress,
   User,
@@ -120,6 +121,7 @@ export const api = {
   deleteUser: (id: number) => send<void>(`/api/users/${id}`, "DELETE"),
 
   summary: () => get<Summary>("/api/summary"),
+  statistics: () => get<Stats>("/api/statistics"),
 
   profile: () => get<Profile>("/api/profile"),
   updateProfile: (p: Profile) =>
