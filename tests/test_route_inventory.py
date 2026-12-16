@@ -25,6 +25,7 @@ in the same PR that changes the routes.
 """
 
 from fastapi.routing import APIRoute
+from pydantic import BaseModel
 
 from app.main import app
 
@@ -123,6 +124,16 @@ STATIC_BEFORE_PARAMETER: list[tuple[str, str, str]] = [
 ]
 
 
+# Routers already converted to typed contracts (#96 — one router per PR):
+# every listed route must declare a Pydantic response_model. Grow this list
+# as routers are converted; the end state is every /api/* route in
+# EXPECTED_ROUTES (the SPA catch-all stays response_model-less on purpose —
+# it serves HTML, not JSON).
+CONTRACTED_ROUTES: list[tuple[str, str]] = [
+    ("/api/summary", "GET"),
+]
+
+
 def _inventory() -> list[tuple[str, str, str]]:
     return [
         (r.path, ",".join(sorted(r.methods)), r.name)
@@ -153,3 +164,20 @@ def test_route_inventory_is_unchanged():
             f"{method} {static_path} must be registered before "
             f"{parameterized_path}, which matches it"
         )
+
+
+def test_contracted_routes_declare_a_pydantic_response_model():
+    for path, method in CONTRACTED_ROUTES:
+        routes = [
+            r
+            for r in app.routes
+            if isinstance(r, APIRoute) and r.path == path and method in r.methods
+        ]
+        assert routes, f"{method} {path} is not registered"
+        for r in routes:
+            assert r.response_model is not None, (
+                f"{method} {path} ({r.name}) is in CONTRACTED_ROUTES but declares no response_model"
+            )
+            assert isinstance(r.response_model, type) and issubclass(r.response_model, BaseModel), (
+                f"{method} {path} ({r.name}) response_model is not a Pydantic model"
+            )
