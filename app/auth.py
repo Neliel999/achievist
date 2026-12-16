@@ -5,6 +5,8 @@ import os
 import secrets
 import tempfile
 
+from pathlib import Path
+
 log = logging.getLogger(__name__)
 
 # Stdlib PBKDF2 rather than adding bcrypt/argon2 as a new dependency — this
@@ -63,6 +65,83 @@ def restrict_secret_file(path) -> None:
         os.chmod(os.fspath(path), 0o600)
     except OSError as e:
         log.warning("Could not set 0600 permissions on %s: %s", path, e)
+
+
+# The generated admin password for the legacy single-user migration
+# (app.db.migrate_single_user_to_admin) is handed over the same way the
+# platform tokens are: as a 0600 file in the container's state dir (like
+# _TOKEN_FILE in app/xbox_auth.py / app/psn_auth.py). Never in a log line —
+# journald/docker logs are readable by anyone with host access and get pasted
+# into bug reports verbatim.
+ADMIN_PASSWORD_FILE = Path("/data/admin_initial_password.txt")
+
+
+def admin_password_file_loader() -> list[str]:
+    """The generated admin password, if its 0600 file still exists, as a scrub
+    target: the value must never reach a log line that leaves the process."""
+    try:
+        return [ADMIN_PASSWORD_FILE.read_text().strip()]
+    except OSError:
+        return []
+
+
+def write_admin_password_file(password: str) -> bool:
+    """Write the generated admin password 0600. False if that failed.
+
+    0600 before the first byte: O_CREAT's mode only applies to a file this
+    call creates, and an existing wider-mode file must not hold the plaintext
+    even momentarily, so the descriptor is fchmod'ed before the write.
+    O_NOFOLLOW refuses a symlink planted at the path (the open fails with
+    ELOOP) rather than following it to somewhere we cannot chmod.
+    """
+    try:
+        ADMIN_PASSWORD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(
+            ADMIN_PASSWORD_FILE,
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+            0o600,
+        )
+        try:
+            os.fchmod(fd, 0o600)  # the mode that matters, before any write
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+        except OSError:
+            os.close(fd)
+            raise
+        with handle:
+            handle.write(password + "\n")
+        # Belt and braces: fchmod above is what guarantees the pre-write mode,
+        # this re-asserts it on the path (and would catch a replacement).
+        os.chmod(ADMIN_PASSWORD_FILE, 0o600)
+        return True
+    except OSError as e:
+        log.error(
+            "Could not write the generated admin password to %s: %s",
+            ADMIN_PASSWORD_FILE, e,
+        )
+        return False
+
+
+def announce_admin_migration(*, password_from_env: bool, generated: str | None = None) -> None:
+    """Tell the operator an admin account was created — never with the password."""
+    log.warning("=" * 60)
+    log.warning("Migrated existing data to a new admin account (username: admin).")
+    if password_from_env:
+        log.warning("Password: the value of ADMIN_PASSWORD from the environment.")
+    elif generated and (ADMIN_PASSWORD_FILE.exists() or write_admin_password_file(generated)):
+        # The migration already delivered it via the deliver_password callback;
+        # the write here is only a fallback for callers that passed none.
+        log.warning(
+            "Password written to %s (permissions 0600) — delete it after "
+            "changing the password.", ADMIN_PASSWORD_FILE,
+        )
+    else:
+        log.warning(
+            "No password was logged, and it could not be written to %s. Set "
+            "ADMIN_PASSWORD and restart, or reset the admin password in the database.",
+            ADMIN_PASSWORD_FILE,
+        )
+    log.warning("Log in and change this password from Account Settings.")
+    log.warning("=" * 60)
 
 
 # A real hash of a value nobody can log in with, so a login attempt for an

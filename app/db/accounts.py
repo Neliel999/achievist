@@ -37,8 +37,10 @@ async def list_accounts(conn, user_id: int) -> list[dict]:
 async def list_all_accounts(conn) -> list[dict]:
     """
     Every connected account across every user, including which user owns
-    it — used only by the background sync job (scheduled + "sync all"),
-    never by a request handler acting on behalf of one logged-in user.
+    it — used by the background sync job (scheduled + "sync all") and by the
+    admin diagnostics route, which reads credentials only as scrub inputs for
+    the log buffer, never to return them. Never used by a request handler
+    acting on behalf of one logged-in user.
     """
     return await _fetch(
         conn,

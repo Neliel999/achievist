@@ -6,11 +6,9 @@ order, and the parameterized route would otherwise swallow them (asserted in
 tests/test_route_inventory.py).
 """
 
-import asyncio
-
 from fastapi import APIRouter, Depends, HTTPException
 
-from app import config, sync
+from app import config, jobs, sync
 from app.db import get_pool
 from app.db.accounts import (
     delete_account,
@@ -140,7 +138,7 @@ async def sync_account(account_id: int, user: dict = Depends(require_user)):
         acct = await get_account(conn, account_id, user["id"])
     if not acct:
         raise HTTPException(status_code=404, detail="Account not found")
-    asyncio.create_task(sync.run_sync(account_id=account_id))
+    jobs.spawn(sync.run_sync(account_id=account_id), name="sync:account")
     return {"status": "started"}
 
 
