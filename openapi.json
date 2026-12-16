@@ -1,0 +1,3954 @@
+{
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "PlatformSummary": {
+        "properties": {
+          "earned": {
+            "title": "Earned",
+            "type": "integer"
+          },
+          "games": {
+            "title": "Games",
+            "type": "integer"
+          },
+          "last_sync": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync"
+          },
+          "most_played": {
+            "title": "Most Played",
+            "type": "boolean"
+          },
+          "pct": {
+            "title": "Pct",
+            "type": "number"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "possible": {
+            "title": "Possible",
+            "type": "integer"
+          },
+          "total_playtime_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Playtime Minutes"
+          }
+        },
+        "required": [
+          "platform",
+          "games",
+          "earned",
+          "possible",
+          "pct",
+          "most_played"
+        ],
+        "title": "PlatformSummary",
+        "type": "object"
+      },
+      "Summary": {
+        "properties": {
+          "by_platform": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformSummary"
+            },
+            "title": "By Platform",
+            "type": "array"
+          },
+          "overall_pct": {
+            "title": "Overall Pct",
+            "type": "number"
+          },
+          "perfect_games": {
+            "title": "Perfect Games",
+            "type": "integer"
+          },
+          "total_earned": {
+            "title": "Total Earned",
+            "type": "integer"
+          },
+          "total_games": {
+            "title": "Total Games",
+            "type": "integer"
+          },
+          "total_possible": {
+            "title": "Total Possible",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_games",
+          "total_earned",
+          "total_possible",
+          "overall_pct",
+          "perfect_games",
+          "by_platform"
+        ],
+        "title": "Summary",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Achievist",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/accounts": {
+      "get": {
+        "operationId": "list_accounts_api_accounts_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Accounts"
+      },
+      "post": {
+        "description": "Connect (or update) an account for the logged-in user.\nBody: {\"platform\": \"steam\", \"external_id\": \"...\", \"credentials\": {...}}\nFor fixed-identity platforms (gw2, xbox, ubisoft) external_id is optional.",
+        "operationId": "connect_account_api_accounts_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect Account"
+      }
+    },
+    "/api/accounts/{account_id}": {
+      "delete": {
+        "operationId": "disconnect_account_api_accounts__account_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disconnect Account"
+      }
+    },
+    "/api/accounts/{account_id}/sync": {
+      "post": {
+        "operationId": "sync_account_api_accounts__account_id__sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Account"
+      }
+    },
+    "/api/achievements/search": {
+      "get": {
+        "description": "Search achievements across the whole library, not just within one game.",
+        "operationId": "achievements_search_api_achievements_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rarity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(Legendary|Epic|Rare|Uncommon|Common)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rarity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unlocked",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(true|false)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unlocked"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "rarity",
+              "pattern": "^(rarity|name|points|unlocked_at)$",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Achievements Search"
+      }
+    },
+    "/api/activity": {
+      "get": {
+        "description": "Unlock heatmap, streaks, total playtime, and a recent-activity feed.",
+        "operationId": "activity_api_activity_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activity"
+      }
+    },
+    "/api/activity/family": {
+      "get": {
+        "description": "Like /api/unlocks/recent, but across every family member who has opted\nin via share_stats (plus the requester themself, always) \u2014 same\nprivacy gate as the leaderboard endpoints. Each event is annotated\nwith who unlocked it so the frontend can render \"Kiddo just unlocked\u2026\"\nalongside your own unlocks.",
+        "operationId": "family_activity_api_activity_family_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Since",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Family Activity"
+      }
+    },
+    "/api/art-set": {
+      "post": {
+        "description": "Set or reset a per-game art override: field is 'cover', 'portrait' or 'icon'.\nAn empty url resets to the automatic default (cover keeps the historic ''\nmarker; portrait/icon store NULL so the COALESCE read fallback applies).\nSame pattern as /api/sgdb-set, generalized to all three art fields.",
+        "operationId": "art_set_api_art_set_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform_game_id",
+            "required": true,
+            "schema": {
+              "title": "Platform Game Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "field",
+            "required": true,
+            "schema": {
+              "title": "Field",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "title": "Url",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Art Set"
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "operationId": "auth_login_api_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auth Login"
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "auth_logout_api_auth_logout_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auth Logout"
+      }
+    },
+    "/api/auth/setup": {
+      "post": {
+        "description": "Create the first (admin) account. Only allowed while no users exist.",
+        "operationId": "auth_setup_api_auth_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auth Setup"
+      }
+    },
+    "/api/auth/status": {
+      "get": {
+        "operationId": "auth_status_api_auth_status_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auth Status"
+      }
+    },
+    "/api/backups": {
+      "get": {
+        "operationId": "get_backups_api_backups_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Backups"
+      },
+      "post": {
+        "operationId": "create_backup_now_api_backups_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Backup Now"
+      }
+    },
+    "/api/backups/{filename}": {
+      "delete": {
+        "operationId": "remove_backup_api_backups__filename__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Backup"
+      },
+      "get": {
+        "operationId": "download_backup_api_backups__filename__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Backup"
+      }
+    },
+    "/api/chase-list": {
+      "get": {
+        "description": "The rarest achievements still locked in whatever you've been playing.\n\nThis started life in the browser: fetch the recent games, then fetch every\nachievement of each one and whittle them down client-side. That meant the\nlanding page downloaded a game's entire achievement list \u2014 hundreds of\nkilobytes for a big title, and megabytes across a few of them \u2014 to show\neight rows. Ranking and capping in SQL returns only the rows displayed.",
+        "operationId": "chase_list_api_chase_list_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Chase List"
+      }
+    },
+    "/api/diagnostics": {
+      "get": {
+        "description": "Install-level facts for a bug report, none of them user data.",
+        "operationId": "diagnostics_api_diagnostics_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diagnostics"
+      }
+    },
+    "/api/diagnostics/logs": {
+      "get": {
+        "description": "The last `limit` buffered log lines, oldest first, secrets scrubbed.\n\nEvery stored account credential (multi-user UI included) is scrubbed by\nvalue, so a secret that reaches a log line without a recognizable field\nname still never leaves the server.",
+        "operationId": "diagnostics_logs_api_diagnostics_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Minimum level to include: DEBUG, INFO, WARNING, ERROR, CRITICAL",
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Minimum level to include: DEBUG, INFO, WARNING, ERROR, CRITICAL",
+              "title": "Level"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diagnostics Logs"
+      }
+    },
+    "/api/exophase-debug": {
+      "get": {
+        "description": "Debug Exophase integration: show games list fetch result and sample icon lookup.",
+        "operationId": "exophase_debug_api_exophase_debug_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exophase Debug"
+      }
+    },
+    "/api/exophase-import-icons": {
+      "post": {
+        "description": "Accept a JSON body {game_name: str, icons: {achievement_name: icon_url}}\nand update matching achievements in the DB.",
+        "operationId": "exophase_import_icons_api_exophase_import_icons_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exophase Import Icons"
+      }
+    },
+    "/api/exophase-match-debug": {
+      "get": {
+        "description": "Temporary diagnostic: some unlocked achievements aren't showing as\nunlocked after the HTML-parser rewrite, meaning the earned-feed's slug\ndoesn't always line up with the achievements page's href-derived slug.\nThis reports both slug sets and exactly which earned slugs have no\nmatching page award, so the mismatch pattern can be seen directly\ninstead of guessed at.",
+        "operationId": "exophase_match_debug_api_exophase_match_debug_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "exo_slug",
+            "required": true,
+            "schema": {
+              "title": "Exo Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_type",
+            "required": false,
+            "schema": {
+              "default": "achievements",
+              "title": "Page Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "master_playerid",
+            "required": true,
+            "schema": {
+              "title": "Master Playerid",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "master_id",
+            "required": true,
+            "schema": {
+              "title": "Master Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exophase Match Debug"
+      }
+    },
+    "/api/exophase-origin-debug": {
+      "get": {
+        "description": "Temporary diagnostic: dumps Exophase's raw public API response for a\ngiven environment (e.g. \"origin\" for EA, \"uplay\" for Ubisoft), using the\nalready-configured Exophase session (EXOPHASE_PLAYER_ID/EXOPHASE_ACCESS_TOKEN\n\u2014 the same ones the Xbox 360 icon-enrichment feature uses).\n\nWith no game_id/player_id: dumps the raw games list for `environment`.\nWith ?game_id=&player_id=: dumps the raw \"earned achievements\" response\nfor that game (player_id here is Exophase's per-game master_playerid,\nfound in the games-list dump, not our own EXOPHASE_PLAYER_ID).",
+        "operationId": "exophase_origin_debug_api_exophase_origin_debug_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "player_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Player Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "origin",
+              "title": "Environment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exophase Origin Debug"
+      }
+    },
+    "/api/exophase-page-debug": {
+      "get": {
+        "description": "Temporary diagnostic: fetches an Exophase game achievements/challenges\npage and reports what the real scraper (fetch_game_page_awards, the\nHTML-parser-based one actually used by sync) finds, plus a raw HTML\nsnippet \u2014 to check whether the page renders the achievement grid as\nstatic HTML at all for a given environment/game.",
+        "operationId": "exophase_page_debug_api_exophase_page_debug_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "exo_slug",
+            "required": true,
+            "schema": {
+              "title": "Exo Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_type",
+            "required": false,
+            "schema": {
+              "default": "achievements",
+              "title": "Page Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exophase Page Debug"
+      }
+    },
+    "/api/exophase-refresh": {
+      "post": {
+        "description": "Clear all Exophase-sourced icons and re-enrich from scratch.",
+        "operationId": "exophase_refresh_api_exophase_refresh_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exophase Refresh"
+      }
+    },
+    "/api/export": {
+      "get": {
+        "operationId": "export_my_data_api_export_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export My Data"
+      }
+    },
+    "/api/games": {
+      "get": {
+        "operationId": "games_api_games_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "recent",
+              "pattern": "^(completion|recent|playtime|name|fastest)$",
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            }
+          },
+          {
+            "in": "query",
+            "name": "console",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Console"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "completion",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(completed|in_progress|not_started)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Completion"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Games"
+      }
+    },
+    "/api/games/group": {
+      "post": {
+        "description": "Link platform entries into one canonical game (one deck in the library).",
+        "operationId": "group_games_endpoint_api_games_group_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Ids",
+              "type": "array"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Group Games Endpoint"
+      }
+    },
+    "/api/games/grouping-suggestions": {
+      "get": {
+        "description": "Clusters of the user's platform entries that look like the same game.",
+        "operationId": "grouping_suggestions_api_games_grouping_suggestions_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Grouping Suggestions"
+      }
+    },
+    "/api/games/grouping-suggestions/dismiss": {
+      "post": {
+        "description": "Remember, for this user, that these entries are not the same game.",
+        "operationId": "dismiss_grouping_suggestion_api_games_grouping_suggestions_dismiss_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Ids",
+              "type": "array"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Grouping Suggestion"
+      }
+    },
+    "/api/games/ungroup": {
+      "post": {
+        "description": "Detach platform entries from their canonical game.",
+        "operationId": "ungroup_games_endpoint_api_games_ungroup_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Ids",
+              "type": "array"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ungroup Games Endpoint"
+      }
+    },
+    "/api/games/{platform_game_id}": {
+      "get": {
+        "operationId": "game_detail_api_games__platform_game_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform_game_id",
+            "required": true,
+            "schema": {
+              "title": "Platform Game Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Game Detail"
+      }
+    },
+    "/api/games/{platform_game_id}/achievements": {
+      "get": {
+        "operationId": "game_achievements_api_games__platform_game_id__achievements_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform_game_id",
+            "required": true,
+            "schema": {
+              "title": "Platform Game Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Game Achievements"
+      }
+    },
+    "/api/games/{platform_game_id}/import-exophase-catalog": {
+      "post": {
+        "description": "Backfill the full locked+unlocked achievement catalog (with icons) for\none Xbox 360 game, scraped directly from Exophase's public game page.\n\nXbox's legacy v1 achievements API has no \"list everything, locked or\nnot\" call, so native sync only ever creates a row for an achievement\nit's confirmed earned \u2014 a title can be stuck showing only a handful of\nachievements out of its real total until this runs. Optional body\n{\"alt_title\": str} \u2014 the game's own name is tried first; pass this if\nthat doesn't match Exophase's listing for it (e.g. a name that differs\nslightly from Xbox's own).",
+        "operationId": "import_exophase_catalog_api_games__platform_game_id__import_exophase_catalog_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform_game_id",
+            "required": true,
+            "schema": {
+              "title": "Platform Game Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Exophase Catalog"
+      }
+    },
+    "/api/games/{platform_game_id}/refresh-guide-links": {
+      "post": {
+        "description": "Force an immediate re-scrape, bypassing the 30-day cache \u2014 for when a\nslug override/fix ships after a game was already marked checked (see\nclear_guide_links), or the site's page has visibly changed. Runs\nsynchronously (unlike the passive on-view scrape) since this is an\nexplicit user action expecting a result.",
+        "operationId": "refresh_guide_links_api_games__platform_game_id__refresh_guide_links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform_game_id",
+            "required": true,
+            "schema": {
+              "title": "Platform Game Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Guide Links"
+      }
+    },
+    "/api/gog-setup": {
+      "get": {
+        "description": "Start GOG sign-in: returns the GOG authorize URL to open in a browser.\n\nGOG's public Galaxy client has a fixed redirect_uri\n(embed.gog.com/on_login_success?origin=client) and no device-code flow, so\nafter logging in the user lands on a GOG page whose URL contains ?code=...\n\u2014 they paste that code/URL back via POST /api/gog-setup.",
+        "operationId": "gog_setup_api_gog_setup_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gog Setup"
+      },
+      "post": {
+        "description": "Exchange a pasted GOG authorization code for tokens and connect the account.\nBody: {\"code\": \"<code or full on_login_success URL>\"}\nThe account is keyed by the numeric GOG user id; tokens are stored in its\ncredentials JSON (masked in API responses via SECRET_CRED_KEYS).",
+        "operationId": "gog_setup_submit_api_gog_setup_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gog Setup Submit"
+      }
+    },
+    "/api/hltb-refresh": {
+      "post": {
+        "description": "Reset all HLTB data and re-enrich from scratch.",
+        "operationId": "hltb_refresh_api_hltb_refresh_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hltb Refresh"
+      }
+    },
+    "/api/hltb-test": {
+      "get": {
+        "description": "Test HLTB search for a game name. Use to verify the library works.",
+        "operationId": "hltb_test_api_hltb_test_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hltb Test"
+      }
+    },
+    "/api/igdb-refresh": {
+      "post": {
+        "description": "Re-run IGDB enrichment including previously failed (-1) lookups.\nPass ?platform=xbox to reset and retry only Xbox games.",
+        "operationId": "igdb_refresh_api_igdb_refresh_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Igdb Refresh"
+      }
+    },
+    "/api/img": {
+      "get": {
+        "description": "Proxy a remote image through the backend (allowlist + disk cache in\napp/imgproxy.py), so clients that cannot reach the CDN directly still\nsee covers/icons. Non-allowlisted hosts are rejected with 400, and the\nper-IP budget in imgproxy.allow_request keeps the public endpoint from\nbeing used to hammer upstream hosts.",
+        "operationId": "proxy_image_api_img_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "maxLength": 2048,
+              "title": "Url",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Proxy Image"
+      }
+    },
+    "/api/leaderboard": {
+      "get": {
+        "description": "`window`: \"week\" or \"month\" scopes achievist_points/achievements_unlocked\nto unlocks in that trailing period; anything else (including omitted)\nmeans all-time. games_played/games_completed are always all-time (see\nget_leaderboard's docstring).",
+        "operationId": "leaderboard_api_leaderboard_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Window"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Leaderboard"
+      }
+    },
+    "/api/leaderboard/games": {
+      "get": {
+        "operationId": "leaderboard_games_api_leaderboard_games_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Leaderboard Games"
+      }
+    },
+    "/api/leaderboard/games/{platform_game_id}/compare": {
+      "get": {
+        "operationId": "compare_game_achievements_api_leaderboard_games__platform_game_id__compare_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform_game_id",
+            "required": true,
+            "schema": {
+              "title": "Platform Game Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Game Achievements"
+      }
+    },
+    "/api/milestones": {
+      "get": {
+        "description": "Round-number landmarks in a user's history \u2014 their 1000th achievement,\ntheir 10th mastered game \u2014 plus how far off the next one is.\n\nWhich milestones count as reached is decided by the same totals the\nStatistics tiles show (the platform-reported per-game counters), so the\ntwo panels can't contradict each other. Naming the *specific* achievement\nor game that crossed a milestone is a separate, best-effort lookup: it can\nonly order unlocks that carry a timestamp, and some platforms don't give\none. A milestone with no nameable crossing point is still reported as\nreached, just without the detail \u2014 better a bare \"1000 achievements\" than\nsilently pretending it never happened.",
+        "operationId": "milestones_api_milestones_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Milestones"
+      }
+    },
+    "/api/platforms": {
+      "get": {
+        "description": "Connection schemas for every supported platform (drives the Settings UI).",
+        "operationId": "list_platforms_api_platforms_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Platforms"
+      }
+    },
+    "/api/profile": {
+      "get": {
+        "operationId": "get_profile_api_profile_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Profile"
+      },
+      "put": {
+        "operationId": "update_profile_api_profile_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Profile"
+      }
+    },
+    "/api/psn-service-status": {
+      "get": {
+        "description": "Whether the backend PlayStation session is present and still valid.",
+        "operationId": "psn_service_status_api_psn_service_status_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Psn Service Status"
+      }
+    },
+    "/api/psn-service-ticket": {
+      "post": {
+        "description": "Store the backend PlayStation credential from an npsso token.\nBody: {\"npsso\": \"<64-char token from ca.account.sony.com/api/v1/ssocookie>\"}\n\nAdmin-only: this overwrites the install-wide /data/psn_refresh_token.txt\nthat every account's PSN sync reads, so any signed-in family member could\notherwise re-point the household's PlayStation sign-in at their account.",
+        "operationId": "psn_service_ticket_api_psn_service_ticket_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Psn Service Ticket"
+      }
+    },
+    "/api/psn/consoles": {
+      "get": {
+        "description": "Distinct individual PSN console tokens (PS5/PS4/PSVITA/PS3) across the user's games.",
+        "operationId": "psn_consoles_api_psn_consoles_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Psn Consoles"
+      }
+    },
+    "/api/sgdb-refresh": {
+      "post": {
+        "description": "Re-run SteamGridDB enrichment. By default only fills in games that don't\nhave a cover yet; pass ?force=true to re-fetch every cover from scratch\n(e.g. after a change to which SGDB asset type is preferred).",
+        "operationId": "sgdb_refresh_api_sgdb_refresh_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Force",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sgdb Refresh"
+      }
+    },
+    "/api/sgdb-search": {
+      "get": {
+        "description": "Search SteamGridDB by name or numeric game ID. Returns Heroes (wide banner\nart, no logo \u2014 best for full-bleed covers), landscape Grids, vertical\n600x900 Grids (portrait thumbs) and Icons (square game icons), so the UI\ncan offer per-field art pickers.",
+        "operationId": "sgdb_search_api_sgdb_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sgdb Search"
+      }
+    },
+    "/api/sgdb-set": {
+      "post": {
+        "description": "Manually set the SGDB cover URL for a game.",
+        "operationId": "sgdb_set_api_sgdb_set_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform_game_id",
+            "required": true,
+            "schema": {
+              "title": "Platform Game Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "title": "Url",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sgdb Set"
+      }
+    },
+    "/api/statistics": {
+      "get": {
+        "operationId": "statistics_api_statistics_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Statistics"
+      }
+    },
+    "/api/statistics/platform/{platform}": {
+      "get": {
+        "description": "Top games by completion for a platform, for the drilldown modal.",
+        "operationId": "statistics_platform_api_statistics_platform__platform__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "title": "Platform",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Statistics Platform"
+      }
+    },
+    "/api/summary": {
+      "get": {
+        "operationId": "summary_api_summary_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Summary"
+      }
+    },
+    "/api/sync": {
+      "post": {
+        "operationId": "trigger_sync_api_sync_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trigger Sync"
+      }
+    },
+    "/api/sync/progress": {
+      "get": {
+        "operationId": "sync_progress_api_sync_progress_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Progress"
+      }
+    },
+    "/api/unlocks/recent": {
+      "get": {
+        "description": "Achievement-unlock events collected during syncs, for the frontend to\npoll and toast. Pass `since` back as the `unlocked_at` of the last event\nyou've already shown; omit it to get the most recent handful.",
+        "operationId": "recent_unlocks_api_unlocks_recent_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Since",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recent Unlocks"
+      }
+    },
+    "/api/users": {
+      "get": {
+        "operationId": "list_users_api_users_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Users"
+      },
+      "post": {
+        "description": "Admin-only: create an account for a family member (e.g. a child).",
+        "operationId": "create_user_account_api_users_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Payload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create User Account"
+      }
+    },
+    "/api/users/{user_id}": {
+      "delete": {
+        "operationId": "delete_user_account_api_users__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete User Account"
+      }
+    },
+    "/api/xbox-360-debug": {
+      "get": {
+        "description": "Return raw contract v1/v2 achievement API responses for a 360 game (use\nthe Achievist game_id from /game/<id> URL).\n\nAlways querying tokens.xuid (the backend's signed-in account) used to be\na real trap here: \"one backend Xbox sign-in authorizes all lookups, then\nindividual accounts get added by gamertag\" means the game's actual owner\ncan easily be a *different* xuid than the signed-in one. Querying the\nwrong xuid returns a perfectly well-formed 200 with an empty achievement\nlist \u2014 indistinguishable from \"this account genuinely has nothing here\"\nunless you know to doubt it. linked_accounts.external_id *is* the xuid\nfor xbox (every account is keyed by xuid, gamertag or not \u2014 see\nXboxPlatform.sync), so the right one can be looked up instead of assumed.\nPass ?xuid= explicitly to check a specific account anyway (e.g. one that\ndoesn't currently have a user_games row for this title).",
+        "operationId": "xbox_360_debug_api_xbox_360_debug_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "xuid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Xuid"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Xbox 360 Debug"
+      }
+    },
+    "/api/xbox-dedup": {
+      "post": {
+        "description": "Consolidate this user's duplicate Xbox accounts: keep the linked account\nwith the most stored games and delete the others (removes duplicate\nlibrary entries).",
+        "operationId": "xbox_dedup_api_xbox_dedup_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Xbox Dedup"
+      }
+    },
+    "/api/xbox-dedup-games": {
+      "post": {
+        "description": "Merge duplicate Xbox games: Xbox's titleHistory returns a separate titleId\nper platform release of the same game (e.g. console vs PC/Game Pass), which\nshow up as visual duplicates. For each set of platform_games sharing the\nsame (lowercased) name, keep the one with the most achievements earned and\ndelete the rest.",
+        "operationId": "xbox_dedup_games_api_xbox_dedup_games_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Xbox Dedup Games"
+      }
+    },
+    "/api/xbox-service-status": {
+      "get": {
+        "description": "Whether a backend Xbox sign-in exists (so gamertag lookups can work).",
+        "operationId": "xbox_service_status_api_xbox_service_status_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Xbox Service Status"
+      }
+    },
+    "/api/xbox-setup": {
+      "get": {
+        "description": "Start device code flow. Returns a user_code to enter at microsoft.com/devicelogin.\n\nAdmin-only: the token this flow ends up storing is the install-wide\n/data/xbox_refresh_token.txt that every account's Xbox sync reads, so\nwhoever starts the flow re-points the household's sign-in.",
+        "operationId": "xbox_setup_api_xbox_setup_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Xbox Setup"
+      }
+    },
+    "/api/xbox-setup-poll": {
+      "get": {
+        "description": "Poll for device code flow completion. Call repeatedly until status=done.\n\nAdmin-only for the same reason as /api/xbox-setup, and because the done\nresponse echoes the fresh refresh token back (env_hint).",
+        "operationId": "xbox_setup_poll_api_xbox_setup_poll_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "device_code",
+            "required": true,
+            "schema": {
+              "title": "Device Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "achievist_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Achievist Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Xbox Setup Poll"
+      }
+    }
+  }
+}
