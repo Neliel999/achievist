@@ -71,9 +71,11 @@ describe("CommandPalette", () => {
   });
 
   it("returns focus to the trigger after it has been opened and closed", async () => {
+    // Opened by clicking the trigger, so the trigger is the opener useModal
+    // hands focus back to on close.
     const user = userEvent.setup();
     setup();
-    await user.keyboard("{Control>}k{/Control}");
+    await user.click(screen.getByRole("button", { name: /search games and achievements/i }));
     await user.keyboard("{Escape}");
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: /search games and achievements/i }),
@@ -96,7 +98,7 @@ describe("CommandPalette", () => {
     const user = userEvent.setup();
     setup();
     await user.click(screen.getByRole("button", { name: /search games and achievements/i }));
-    await user.type(screen.getByRole("textbox"), "hollow");
+    await user.type(screen.getByRole("combobox"), "hollow");
 
     await waitFor(() => expect(screen.getByText("Hollow Knight")).toBeTruthy());
     expect(screen.getByText("Hollow Victory")).toBeTruthy();
@@ -108,7 +110,7 @@ describe("CommandPalette", () => {
     const user = userEvent.setup();
     setup();
     await user.keyboard("{Control>}k{/Control}");
-    await user.type(screen.getByRole("textbox"), "h");
+    await user.type(screen.getByRole("combobox"), "h");
     await new Promise((r) => setTimeout(r, 350));
     expect(games).not.toHaveBeenCalled();
   });
@@ -117,7 +119,7 @@ describe("CommandPalette", () => {
     const user = userEvent.setup();
     setup();
     await user.keyboard("{Control>}k{/Control}");
-    await user.type(screen.getByRole("textbox"), "hollow");
+    await user.type(screen.getByRole("combobox"), "hollow");
     await waitFor(() => expect(screen.getByText("Hollow Knight")).toBeTruthy());
 
     await user.keyboard("{Enter}");
@@ -128,12 +130,68 @@ describe("CommandPalette", () => {
     const user = userEvent.setup();
     setup();
     await user.keyboard("{Control>}k{/Control}");
-    await user.type(screen.getByRole("textbox"), "hollow");
+    await user.type(screen.getByRole("combobox"), "hollow");
     await waitFor(() => expect(screen.getByText("Hollow Victory")).toBeTruthy());
 
     await user.keyboard("{ArrowDown}{Enter}");
     // the achievement's own game, not the game result above it
     expect(navigate).toHaveBeenCalledWith("/games/9");
+  });
+
+  it("keeps Tab inside the dialog and never lands on an option", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(screen.getByRole("combobox"), "hollow");
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+
+    const dialog = screen.getByRole("dialog");
+    const seen = new Set<Element>();
+    for (let i = 0; i < 5; i++) {
+      await user.keyboard("{Tab}");
+      const el = document.activeElement as Element;
+      expect(dialog.contains(el)).toBe(true);
+      seen.add(el);
+    }
+    // options are tabindex=-1: they are reached via arrow keys, not Tab
+    expect(screen.getAllByRole("option").some((o) => seen.has(o))).toBe(false);
+  });
+
+  it("closes on Escape no matter which element inside the dialog has focus", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.keyboard("{Control>}k{/Control}");
+    // move focus off the input, onto the close button
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /close search/i }));
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("wires the combobox to its listbox and tracks aria-activedescendant with the arrow keys", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.keyboard("{Control>}k{/Control}");
+    const input = screen.getByRole("combobox");
+    await user.type(input, "hollow");
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+
+    const listbox = screen.getByRole("listbox");
+    const [first, second] = screen.getAllByRole("option");
+    expect(input.getAttribute("aria-controls")).toBe(listbox.id);
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+    expect(input.getAttribute("aria-activedescendant")).toBe(first.id);
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(first.tabIndex).toBe(-1);
+
+    await user.keyboard("{ArrowDown}");
+    expect(input.getAttribute("aria-activedescendant")).toBe(second.id);
+    expect(second.getAttribute("aria-selected")).toBe("true");
+    expect(first.getAttribute("aria-selected")).toBe("false");
+
+    await user.keyboard("{ArrowUp}");
+    expect(input.getAttribute("aria-activedescendant")).toBe(first.id);
   });
 });
 

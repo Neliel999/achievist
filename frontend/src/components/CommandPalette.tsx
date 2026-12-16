@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Gamepad2, Search, Trophy, X } from "lucide-react";
 import { api } from "../api";
 import { platformLabel } from "../lib/platforms";
 import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
 import { imgUrl, imgUrlFallback } from "../lib/imgUrl";
+import { useModal } from "../lib/useModal";
 import type { AchievementSearchResult, Game } from "../types";
 import { Surface } from "./ui";
 
@@ -84,12 +85,13 @@ export function CommandPalette() {
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(0);
   const navigate = useNavigate();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const hasOpened = useRef(false);
   // Bumped per keystroke so a slow early request can't overwrite the results
   // of a later, more specific one.
   const seq = useRef(0);
+  const close = useCallback(() => setOpen(false), []);
+  // Clicking the trigger focuses it, so useModal captures it as the opener
+  // and hands focus back to it when the palette closes.
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -105,22 +107,14 @@ export function CommandPalette() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Reset the query whenever the palette closes — via Escape, the backdrop,
+  // Ctrl+K again or picking a result. Focus restore is useModal's job: it
+  // hands focus back to whatever had it before the dialog opened.
   useEffect(() => {
-    if (open) {
-      hasOpened.current = true;
-      inputRef.current?.focus();
-    } else {
+    if (!open) {
       setQ("");
       setResults([]);
       setActive(0);
-      // Hand focus back to the trigger rather than dropping it on <body>,
-      // which would send the next Tab to the top of the page.
-      //
-      // Only once it has actually been opened. This effect also runs on
-      // mount, where `open` is already false — restoring unconditionally
-      // grabbed focus on every page load, so the first Tab landed past the
-      // skip link and the browser test caught it.
-      if (hasOpened.current) triggerRef.current?.focus();
     }
   }, [open]);
 
@@ -154,22 +148,6 @@ export function CommandPalette() {
     [navigate],
   );
 
-  function onInputKey(e: React.KeyboardEvent) {
-    if (e.key === "Escape") setOpen(false);
-    else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActive((i) => (results.length ? (i + 1) % results.length : 0));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive((i) => (results.length ? (i - 1 + results.length) % results.length : 0));
-    } else if (e.key === "Enter" && results[active]) {
-      e.preventDefault();
-      choose(results[active]);
-    }
-  }
-
-  const term = q.trim();
-
   return (
     <>
       <button
@@ -186,103 +164,181 @@ export function CommandPalette() {
       </button>
 
       {open && (
-        <div
-          className="fixed inset-0 z-[70] flex items-start justify-center bg-black/70 p-4 pt-[10vh]"
-          onClick={() => setOpen(false)}
-        >
-          <Surface 
-            role="dialog"
-            aria-modal="true"
-            aria-label="Search games and achievements" className="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-2 border-b border-line px-3">
-              <Search size={16} className="shrink-0 text-faint" />
-              <input
-                ref={inputRef}
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                onKeyDown={onInputKey}
-                placeholder="Search games and achievements…"
-                aria-label="Search games and achievements"
-                className="flex-1 bg-transparent py-3 text-sm text-slate-100 outline-none placeholder:text-faint"
-              />
-              <button
-                onClick={() => setOpen(false)}
-                aria-label="Close search"
-                className="rounded-lg p-1.5 text-muted transition hover:bg-ink-800 hover:text-slate-200"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="overflow-y-auto">
-              {term.length < 2 ? (
-                <div className="px-4 py-6 text-center text-sm text-faint">
-                  Type at least two characters. Press <Kbd>Esc</Kbd> to close.
-                </div>
-              ) : loading ? (
-                <div className="px-4 py-6 text-center text-sm text-faint">Searching…</div>
-              ) : results.length === 0 ? (
-                <div className="px-4 py-6 text-center text-sm text-muted">
-                  Nothing matching “{term}”.
-                </div>
-              ) : (
-                <ul role="listbox" aria-label="Search results" className="p-2">
-                  {results.map((r, i) => (
-                    <li key={`${r.kind}-${r.id}`}>
-                      <button
-                        role="option"
-                        aria-selected={i === active}
-                        onMouseEnter={() => setActive(i)}
-                        onClick={() => choose(r)}
-                        className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition ${
-                          i === active ? "bg-ink-700" : "hover:bg-ink-800"
-                        }`}
-                      >
-                        {r.icon ? (
-                          <img src={r.icon} onError={imgUrlFallback} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
-                        ) : (
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-ink-800 text-faint">
-                            {r.kind === "game" ? <Gamepad2 size={14} /> : <Trophy size={14} />}
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-medium text-slate-100">{r.name}</div>
-                          <div className="truncate text-xs text-muted">
-                            {r.kind === "game"
-                              ? `Game · ${platformLabel(r.platform)}`
-                              : `${r.gameName} · ${platformLabel(r.platform)}`}
-                          </div>
-                        </div>
-                        <div className="shrink-0 text-xs font-semibold tabular-nums">
-                          {r.kind === "game" ? (
-                            <span className="text-muted">{Math.round(r.pct)}%</span>
-                          ) : r.rarity !== null ? (
-                            <span className={RARITY_TIER_CLASS[rarityTier(r.rarity)]}>{r.rarity}%</span>
-                          ) : null}
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="flex items-center gap-3 border-t border-line px-3 py-2 text-[11px] text-faint">
-              <span>
-                <Kbd>↑</Kbd> <Kbd>↓</Kbd> to move
-              </span>
-              <span>
-                <Kbd>Enter</Kbd> to open
-              </span>
-              <span>
-                <Kbd>Esc</Kbd> to close
-              </span>
-            </div>
-          </Surface>
-        </div>
+        <PaletteDialog
+          q={q}
+          setQ={setQ}
+          results={results}
+          loading={loading}
+          active={active}
+          setActive={setActive}
+          onChoose={choose}
+          onClose={close}
+        />
       )}
     </>
+  );
+}
+
+/**
+ * The open palette. Rendered only while open, so useModal's focus trap and
+ * Escape handling are live exactly for that time — spreading dialogProps onto
+ * the dialog gives it the trap, the aria wiring and focus restore.
+ */
+function PaletteDialog({
+  q,
+  setQ,
+  results,
+  loading,
+  active,
+  setActive,
+  onChoose,
+  onClose,
+}: {
+  q: string;
+  setQ: (v: string) => void;
+  results: Result[];
+  loading: boolean;
+  active: number;
+  setActive: React.Dispatch<React.SetStateAction<number>>;
+  onChoose: (r: Result) => void;
+  onClose: () => void;
+}) {
+  const { titleId, dialogProps } = useModal(onClose);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // DOM ids for the combobox -> listbox wiring; useId keeps them unique even
+  // if a second palette is ever mounted.
+  const uid = useId().replace(/:/g, "");
+  const listboxId = `${uid}-listbox`;
+  const optionId = (i: number) => `${uid}-option-${i}`;
+
+  // useModal focuses the dialog itself on mount so its name is announced;
+  // move focus into the search field right after so typing works at once.
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  function onInputKey(e: React.KeyboardEvent) {
+    // Escape is handled by useModal at the document level, so it closes the
+    // palette no matter which element inside the dialog has focus.
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActive((i) => (results.length ? (i + 1) % results.length : 0));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive((i) => (results.length ? (i - 1 + results.length) % results.length : 0));
+    } else if (e.key === "Enter" && results[active]) {
+      e.preventDefault();
+      onChoose(results[active]);
+    }
+  }
+
+  const term = q.trim();
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-start justify-center bg-black/70 p-4 pt-[10vh]"
+      onClick={onClose}
+    >
+      <Surface
+        {...dialogProps}
+        className="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id={titleId} className="sr-only">
+          Search games and achievements
+        </h2>
+        <div className="flex items-center gap-2 border-b border-line px-3">
+          <Search size={16} className="shrink-0 text-faint" />
+          <input
+            ref={inputRef}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={onInputKey}
+            placeholder="Search games and achievements…"
+            role="combobox"
+            aria-expanded={results.length > 0}
+            aria-controls={listboxId}
+            aria-activedescendant={results.length > 0 ? optionId(active) : undefined}
+            aria-label="Search games and achievements"
+            className="flex-1 bg-transparent py-3 text-sm text-slate-100 outline-none placeholder:text-faint"
+          />
+          <button
+            onClick={onClose}
+            aria-label="Close search"
+            className="rounded-lg p-1.5 text-muted transition hover:bg-ink-800 hover:text-slate-200"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto">
+          {term.length < 2 ? (
+            <div className="px-4 py-6 text-center text-sm text-faint">
+              Type at least two characters. Press <Kbd>Esc</Kbd> to close.
+            </div>
+          ) : loading ? (
+            <div className="px-4 py-6 text-center text-sm text-faint">Searching…</div>
+          ) : results.length === 0 ? (
+            <div className="px-4 py-6 text-center text-sm text-muted">
+              Nothing matching “{term}”.
+            </div>
+          ) : (
+            <ul role="listbox" id={listboxId} aria-label="Search results" className="p-2">
+              {results.map((r, i) => (
+                <li key={`${r.kind}-${r.id}`}>
+                  <button
+                    id={optionId(i)}
+                    role="option"
+                    aria-selected={i === active}
+                    tabIndex={-1}
+                    onMouseEnter={() => setActive(i)}
+                    onClick={() => onChoose(r)}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition ${
+                      i === active ? "bg-ink-700" : "hover:bg-ink-800"
+                    }`}
+                  >
+                    {r.icon ? (
+                      <img src={r.icon} onError={imgUrlFallback} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
+                    ) : (
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-ink-800 text-faint">
+                        {r.kind === "game" ? <Gamepad2 size={14} /> : <Trophy size={14} />}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-slate-100">{r.name}</div>
+                      <div className="truncate text-xs text-muted">
+                        {r.kind === "game"
+                          ? `Game · ${platformLabel(r.platform)}`
+                          : `${r.gameName} · ${platformLabel(r.platform)}`}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-xs font-semibold tabular-nums">
+                      {r.kind === "game" ? (
+                        <span className="text-muted">{Math.round(r.pct)}%</span>
+                      ) : r.rarity !== null ? (
+                        <span className={RARITY_TIER_CLASS[rarityTier(r.rarity)]}>{r.rarity}%</span>
+                      ) : null}
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 border-t border-line px-3 py-2 text-[11px] text-faint">
+          <span>
+            <Kbd>↑</Kbd> <Kbd>↓</Kbd> to move
+          </span>
+          <span>
+            <Kbd>Enter</Kbd> to open
+          </span>
+          <span>
+            <Kbd>Esc</Kbd> to close
+          </span>
+        </div>
+      </Surface>
+    </div>
   );
 }
 

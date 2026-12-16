@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Search, Trophy, Lock, Gamepad2 } from "lucide-react";
 import { api } from "../../api";
 import { useDebounce } from "../../hooks/useDebounce";
@@ -22,7 +22,6 @@ const SORTS = [
 const PAGE_SIZE = 30;
 
 export function AchievementsPage() {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get("q") || "";
   const rarity = searchParams.get("rarity") || "";
@@ -171,14 +170,11 @@ export function AchievementsPage() {
             const art = imgUrl(a.sgdb_cover_url || a.game_icon_url);
             return (
               <li key={`${a.platform_game_id}-${a.platform_ach_id}`}>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => navigate(`/games/${a.platform_game_id}`)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") navigate(`/games/${a.platform_game_id}`);
-                  }}
-                  className={`flex w-full cursor-pointer items-center gap-3 rounded-lg border border-line bg-ink-850 p-2.5 text-left transition hover:border-ink-600 hover:bg-ink-800 ${isUnlocked ? "" : "opacity-70"}`}
+                {/* A real link: middle-click / open-in-new-tab work, screen
+                    readers announce a link, and Space no longer scrolls. */}
+                <Link
+                  to={`/games/${a.platform_game_id}`}
+                  className={`flex w-full items-center gap-3 rounded-lg border border-line bg-ink-850 p-2.5 text-left transition hover:border-ink-600 hover:bg-ink-800 ${isUnlocked ? "" : "opacity-70"}`}
                 >
                   <div className="relative h-11 w-11 flex-shrink-0 overflow-hidden rounded-md bg-ink-900">
                     {a.icon_url ? (
@@ -236,7 +232,7 @@ export function AchievementsPage() {
                       onClick={(e) => e.stopPropagation()}
                     />
                   )}
-                </div>
+                </Link>
               </li>
             );
           })}

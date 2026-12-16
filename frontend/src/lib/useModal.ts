@@ -35,7 +35,10 @@ export function useModal(onClose: () => void) {
 
     function focusable(): HTMLElement[] {
       if (!node) return [];
-      // The selector already excludes disabled and tabindex="-1" controls.
+      // Disabled controls are excluded by the selector; tabindex="-1" ones
+      // (e.g. combobox options, reached via aria-activedescendant rather than
+      // Tab) by the filter — the selector's button clause alone still matches
+      // them.
       // Deliberately no offsetParent check on top of it: offsetParent is null
       // for anything inside a position:fixed ancestor — which every modal
       // here is — so it would filter out the whole dialog.
@@ -43,7 +46,7 @@ export function useModal(onClose: () => void) {
         node.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
         ),
-      ).filter((el) => !el.hasAttribute("hidden"));
+      ).filter((el) => !el.hasAttribute("hidden") && el.getAttribute("tabindex") !== "-1");
     }
 
     function onKey(e: KeyboardEvent) {
