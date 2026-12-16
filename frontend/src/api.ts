@@ -7,6 +7,8 @@ import type {
   Activity,
   AuthStatus,
   BackupsResponse,
+  Diagnostics,
+  DiagnosticsLogs,
   FamilyActivityResponse,
   GameComparison,
   GameDetail,
@@ -134,30 +136,6 @@ export interface AchievementSearchQuery {
   sort?: string;
   page?: number;
   page_size?: number;
-}
-
-// Server-side diagnostics (admin only) — see app/routers/diagnostics.py.
-// `version` is the build reporting itself; "dev" in a checkout.
-export interface Diagnostics {
-  version: string;
-  python: string;
-  platform: string;
-  log_buffer_size: number;
-  log_buffer_capacity: number;
-}
-
-export interface DiagnosticsLogLine {
-  time: string;
-  level: string;
-  logger: string;
-  message: string;
-}
-
-export interface DiagnosticsLogs {
-  lines: DiagnosticsLogLine[];
-  count: number;
-  buffer_size: number;
-  buffer_capacity: number;
 }
 
 export const api = {

@@ -399,3 +399,27 @@ export interface Stats {
   progression_years: number[];
   on_this_day: OnThisDayEntry[];
 }
+
+// Server-side diagnostics (admin only) — see app/routers/diagnostics.py.
+// `version` is the build reporting itself; "dev" in a checkout.
+export interface Diagnostics {
+  version: string;
+  python: string;
+  platform: string;
+  log_buffer_size: number;
+  log_buffer_capacity: number;
+}
+
+export interface DiagnosticsLogLine {
+  time: string;
+  level: string;
+  logger: string;
+  message: string;
+}
+
+export interface DiagnosticsLogs {
+  lines: DiagnosticsLogLine[];
+  count: number;
+  buffer_size: number;
+  buffer_capacity: number;
+}

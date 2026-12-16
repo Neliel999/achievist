@@ -12,8 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "../../api";
-import type { Diagnostics, DiagnosticsLogLine } from "../../api";
-import type { BackupInfo, User } from "../../types";
+import type { BackupInfo, Diagnostics, DiagnosticsLogLine, User } from "../../types";
 import { fmtBytes, fmtRelative } from "../../lib/format";
 import { useToast } from "../../lib/toast";
 import { Surface } from "../../components/ui";
