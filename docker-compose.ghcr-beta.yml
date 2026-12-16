@@ -39,6 +39,13 @@ services:
       REQUEST_DELAY_SECONDS: ${REQUEST_DELAY_SECONDS:-0.4}
       BACKUP_KEEP_COUNT: ${BACKUP_KEEP_COUNT:-14}
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      # Credentials at rest (optional, recommended). Point KEY_FILE at a
+      # file on the mounted /data volume so the key stays out of the
+      # container environment; CREDENTIALS_ENCRYPTION_KEY is the inline
+      # alternative, and _PREV is the pre-rotation key (decrypt only).
+      CREDENTIALS_KEY_FILE: ${CREDENTIALS_KEY_FILE:-}
+      CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY:-}
+      CREDENTIALS_ENCRYPTION_KEY_PREV: ${CREDENTIALS_ENCRYPTION_KEY_PREV:-}
     volumes:
       - /mnt/user/appdata/achievist-beta/data:/data
       - /mnt/user/appdata/achievist-beta/backups:/backups

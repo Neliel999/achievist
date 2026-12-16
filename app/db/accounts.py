@@ -1,8 +1,32 @@
-"""Linked platform accounts: credentials, status and sync_run rows."""
+"""Linked platform accounts: credentials, status and sync_run rows.
+
+``credentials`` is the one column here that must never be read or written
+loosely: it holds live platform secrets. It is stored as an ``enc:v1:`` Fernet
+envelope whenever a key is configured (see app/crypto.py) and this module is
+the *only* place that seals or opens it — every read below decrypts, so
+callers (platforms, sync, API serialization) keep seeing a plain dict exactly
+as before. A row written by a pre-encryption install is plain JSON and still
+reads back unchanged.
+"""
 
 from psycopg.types.json import Jsonb
 
+from app.crypto import decrypt_credentials, encrypt_credentials
 from app.db import _fetch, _fetchrow
+
+
+def _opened(row: dict | None) -> dict | None:
+    """Decrypt one row's credentials in place; None passes through untouched."""
+    if row is not None:
+        row["credentials"] = decrypt_credentials(row.get("credentials"))
+    return row
+
+
+def _opened_all(rows: list[dict]) -> list[dict]:
+    """Decrypt every row's credentials in place."""
+    for row in rows:
+        row["credentials"] = decrypt_credentials(row.get("credentials"))
+    return rows
 
 
 async def upsert_linked_account(conn, user_id: int, platform: str, external_id: str) -> int:
@@ -21,7 +45,7 @@ async def upsert_linked_account(conn, user_id: int, platform: str, external_id: 
 
 async def list_accounts(conn, user_id: int) -> list[dict]:
     """Return this user's connected accounts with their credentials and status."""
-    return await _fetch(
+    rows = await _fetch(
         conn,
         """
         SELECT id, platform, external_id, display_name, enabled,
@@ -32,6 +56,7 @@ async def list_accounts(conn, user_id: int) -> list[dict]:
         """,
         user_id,
     )
+    return _opened_all(rows)
 
 
 async def list_all_accounts(conn) -> list[dict]:
@@ -40,7 +65,7 @@ async def list_all_accounts(conn) -> list[dict]:
     it — used only by the background sync job (scheduled + "sync all"),
     never by a request handler acting on behalf of one logged-in user.
     """
-    return await _fetch(
+    rows = await _fetch(
         conn,
         """
         SELECT id, user_id, platform, external_id, display_name, enabled,
@@ -49,11 +74,12 @@ async def list_all_accounts(conn) -> list[dict]:
         ORDER BY platform, id
         """,
     )
+    return _opened_all(rows)
 
 
 async def get_account(conn, account_id: int, user_id: int) -> dict | None:
     """user_id is required so one user can't fetch/act on another's account by guessing its id."""
-    return await _fetchrow(
+    return _opened(await _fetchrow(
         conn,
         """
         SELECT id, platform, external_id, display_name, enabled,
@@ -61,21 +87,25 @@ async def get_account(conn, account_id: int, user_id: int) -> dict | None:
         FROM linked_accounts WHERE id = %s AND user_id = %s
         """,
         account_id, user_id,
-    )
+    ))
 
 
 async def get_account_by_key(conn, user_id: int, platform: str, external_id: str) -> dict | None:
-    return await _fetchrow(
+    return _opened(await _fetchrow(
         conn,
         "SELECT id, platform, external_id, credentials FROM linked_accounts "
         "WHERE user_id = %s AND platform = %s AND external_id = %s",
         user_id, platform, external_id,
-    )
+    ))
 
 
 async def upsert_account(conn, user_id: int, platform: str, external_id: str,
                          credentials: dict, display_name: str | None = None) -> int:
-    """Create or update a connected account, storing credentials as JSONB."""
+    """Create or update a connected account, storing credentials as JSONB.
+
+    The value is sealed first (app/crypto.py); without a configured key it is
+    stored as the plain JSON object it always was.
+    """
     row = await _fetchrow(
         conn,
         """
@@ -89,7 +119,8 @@ async def upsert_account(conn, user_id: int, platform: str, external_id: str,
                 last_error   = NULL
         RETURNING id
         """,
-        user_id, platform, external_id, display_name or external_id, Jsonb(credentials),
+        user_id, platform, external_id, display_name or external_id,
+        Jsonb(encrypt_credentials(credentials)),
     )
     return row["id"]
 
@@ -139,7 +170,7 @@ async def set_account_credentials(conn, account_id: int, credentials: dict) -> N
     """Replace the stored credentials JSONB (e.g. a rotated OAuth refresh token)."""
     await conn.execute(
         "UPDATE linked_accounts SET credentials = %s WHERE id = %s",
-        (Jsonb(credentials), account_id),
+        (Jsonb(encrypt_credentials(credentials)), account_id),
     )
 
 
