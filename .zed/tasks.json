@@ -117,13 +117,13 @@
   },
   {
     "label": "worktree: seed .env from main clone",
-    "command": "cp \"$ZED_MAIN_GIT_WORKTREE/.env\" \"$ZED_WORKTREE_ROOT/.env\" 2>/dev/null || touch \"$ZED_WORKTREE_ROOT/.env\"",
+    "command": "cp \"$HOME/Projects/Achievist/achievist/.env\" \"$ZED_WORKTREE_ROOT/.env\" 2>/dev/null || cp \"$ZED_MAIN_GIT_WORKTREE/.env\" \"$ZED_WORKTREE_ROOT/.env\" 2>/dev/null || touch \"$ZED_WORKTREE_ROOT/.env\"",
     "cwd": "$ZED_WORKTREE_ROOT",
     "hide": "on_success"
   },
   {
     "label": "hook: seed .env in Zed-created worktree",
-    "command": "cp \"$ZED_MAIN_GIT_WORKTREE/.env\" \"$ZED_WORKTREE_ROOT/.env\" 2>/dev/null || touch \"$ZED_WORKTREE_ROOT/.env\"",
+    "command": "cp \"$HOME/Projects/Achievist/achievist/.env\" \"$ZED_WORKTREE_ROOT/.env\" 2>/dev/null || cp \"$ZED_MAIN_GIT_WORKTREE/.env\" \"$ZED_WORKTREE_ROOT/.env\" 2>/dev/null || touch \"$ZED_WORKTREE_ROOT/.env\"",
     "hooks": ["create_worktree"],
     "reveal": "no_focus",
     "hide": "on_success"

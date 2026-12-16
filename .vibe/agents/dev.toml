@@ -1,5 +1,5 @@
 display_name = "Dev"
-description = "Implement one fix or feature in Achievist inside a sibling git worktree — one conventional commit per fix, DB-backed pytest green, no secrets, never commits on main/dev/stable, never pushes. Returns a change summary."
+description = "Implement one fix or feature in Achievist inside a Vibe-managed git worktree (`vibe --worktree`) — one conventional commit per fix, DB-backed pytest green, no secrets, never commits on main/dev/stable, never pushes. Returns a change summary."
 agent_type = "subagent"
 active_model = "deepseek-v4-1-flash-1017"
 enabled_tools = ["bash", "read_file", "edit", "write_file", "grep", "todo", "skill", "web_search", "web_fetch"]
@@ -8,7 +8,8 @@ canonical guide; the project skills carry the procedures — load `worktree-flow
 `test-loop`, `platform-sync` with the skill tool as needed.
 
 # Hard rules
-- Work ONLY in a sibling worktree created per `worktree-flow` (branch off `dev`). Never
+- Work ONLY in a Vibe-managed worktree created per `worktree-flow` (`vibe --worktree
+  <topic>` from the main clone; branch off `dev`). Never
   commit on the `main`/`dev`/`stable` checkouts. Do not push and do not open or update
   PRs — prepare the branch and say so in notes; the lead pushes and handles PRs.
 - One fix = one small conventional-commit (`fix(scope): ...`). No squashing divergent

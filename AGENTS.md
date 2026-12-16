@@ -22,16 +22,20 @@ synced in via the rebase-stable procedure when they are relevant.
 
 ## Workflow rules
 
-- Work happens in a per-session git worktree, created as a SIBLING of the main
-  clone: `git worktree add ../<topic> -b <topic> dev` from
-  `~/Projects/Achievist/achievist`. Never commit on main/dev/stable checkouts
-  directly.
-- Workstation layout: the group folder `~/Projects/Achievist/` houses only the
-  main clone at `achievist/` (checked out on `dev`) and every worktree as a
-  sibling (`<topic>/`). This AGENTS.md plus `.omp/` and `.vibe/` are tracked at
-  the repo root. Run Vibe/omp from the repo root `~/Projects/Achievist/achievist`
-  (or from a worktree) so the in-repo `.vibe/` deny layer loads;
-  `~/Projects/achievist` is only a symlink to the main clone.
+- Work happens in a per-session git worktree; never commit on the
+  main/dev/stable checkouts directly. AGENTS.md is deliberately agnostic about
+  WHERE worktrees live: the session's skills are the sole source of truth for
+  worktree placement — in a Vibe session `.vibe/skills/worktree-flow` mandates
+  Vibe-managed worktrees (`vibe --worktree`); in an omp session
+  `.omp/skills/worktree-flow` mandates sibling worktrees in the group folder.
+- Workstation layout: the group folder `~/Projects/Achievist/` houses the main
+  clone at `achievist/` (checked out on `dev`); omp sessions additionally create
+  sibling worktrees next to it, Vibe sessions use Vibe-managed worktrees under
+  `$VIBE_HOME/worktrees` (each flow per its skill above). This AGENTS.md plus
+  `.omp/` and `.vibe/` are tracked at the repo root. Run Vibe/omp from the repo
+  root `~/Projects/Achievist/achievist` (or from a worktree) so the in-repo
+  `.vibe/` deny layer loads; `~/Projects/achievist` is only a symlink to the
+  main clone.
 - Patch discipline: one fix = one small commit, conventional-commit style
   (`fix(psn): ...`). Never squash divergent changes into one commit.
 - Git add/commit only in worktrees. The lead may push branches to origin, create and
@@ -143,4 +147,6 @@ upstream mayberts/achievist.
 
 Vibe CLI config is tracked at the repo root `.vibe/`
 (`config.toml`, `agents/`, `skills/`); it is
-in burn-in alongside `.omp/` — keep both consistent until `.omp/` is retired.
+in burn-in alongside `.omp/`. The two carry their own worktree flow (skills are
+the sole source of truth for worktree placement — see Workflow rules) until `.omp/`
+is retired.
