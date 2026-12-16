@@ -65,6 +65,20 @@ async def test_motion_preference_sets_data_motion_on_html_and_gates_css(page, ba
     )
     assert await _ambient_animation_name(page) == "ach-ambient-breathe"
 
+    # An OS-level change mid-session is picked up live even with the in-app
+    # preference at "full": the attribute appears/disappears with the media
+    # query and the ambient gate follows.
+    await page.emulate_media(reduced_motion="reduce")
+    await page.wait_for_function(
+        "() => document.documentElement.getAttribute('data-motion') === 'reduced'"
+    )
+    assert await _ambient_animation_name(page) == "none"
+    await page.emulate_media(reduced_motion="no-preference")
+    await page.wait_for_function(
+        "() => document.documentElement.getAttribute('data-motion') === null"
+    )
+    assert await _ambient_animation_name(page) == "ach-ambient-breathe"
+
 
 @pytest_asyncio.fixture
 async def page_os_reduced(base_url):
@@ -98,8 +112,9 @@ async def page_os_reduced(base_url):
 
 async def test_os_reduced_motion_disables_ambient_without_in_app_preference(page_os_reduced):
     page = page_os_reduced
-    # The emulation is really on, the in-app preference is still "full"
-    # (no data-motion attribute) — the OS media query is what must gate here.
+    # The emulation is really on and the in-app preference is still "full";
+    # the OS media query folds into data-motion="reduced" on <html>, which is
+    # what gates the ambient animation here.
     assert await page.evaluate("() => matchMedia('(prefers-reduced-motion: reduce)').matches") is True
-    assert await _data_motion(page) is None
+    assert await _data_motion(page) == "reduced"
     assert await _ambient_animation_name(page) == "none"

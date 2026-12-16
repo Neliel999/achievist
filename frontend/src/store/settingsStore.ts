@@ -47,13 +47,17 @@ export const useSettings = create<Settings>()(
 );
 
 /**
- * Applies the motion preference as data-motion on <html>: theme.css selects
- * :root[data-motion=...]. "full" removes the attribute so no rule matches.
+ * Applies the effective motion preference as data-motion on <html>:
+ * theme.css selects :root[data-motion=...]. "reduced"/"off" set the attribute;
+ * "full" defers to the OS, so an OS-level prefers-reduced-motion maps to
+ * "reduced" — keeping the OS setting and the in-app setting consistent.
+ * With neither, the attribute is removed and no rule matches.
  */
-export function applyMotion(pref: MotionPref) {
+export function applyMotion(pref: MotionPref, osReduced = false) {
+  const effective: MotionPref = pref !== "full" ? pref : osReduced ? "reduced" : "full";
   const root = document.documentElement;
-  if (pref === "full") root.removeAttribute("data-motion");
-  else root.setAttribute("data-motion", pref);
+  if (effective === "full") root.removeAttribute("data-motion");
+  else root.setAttribute("data-motion", effective);
 }
 
 /** Applies the accent preset as CSS vars (TW4 utilities reference the vars). */

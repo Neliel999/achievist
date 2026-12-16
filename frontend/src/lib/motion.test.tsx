@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useMotionReduced } from "./motion";
 import { useSettings, type MotionPref } from "../store/settingsStore";
 
-// motion's useReducedMotion caches the OS prefers-reduced-motion query in a
-// module-level singleton, initialized on first use and afterwards updated
-// only via change events — so the mock must be live (a getter) and the
-// captured change listeners fired whenever the simulated OS setting flips.
+// The OS prefers-reduced-motion query is simulated with a live mock (a
+// getter), and change callbacks are captured from BOTH subscription APIs —
+// addEventListener and the legacy addListener — so flipping the simulated OS
+// setting updates every consumer regardless of which API it subscribed with.
 let osReduced = false;
 const changeListeners: Array<() => void> = [];
 
@@ -18,7 +18,9 @@ beforeEach(() => {
       },
       media: query,
       onchange: null,
-      addListener() {},
+      addListener(cb: () => void) {
+        changeListeners.push(cb);
+      },
       removeListener() {},
       addEventListener(_type: string, cb: () => void) {
         changeListeners.push(cb);
@@ -37,9 +39,11 @@ afterEach(() => {
 
 const setOsReduced = (v: boolean) => {
   osReduced = v;
-  // Fire without removing: initPrefersReducedMotion registers its listener
-  // exactly once, so the captured callbacks stay valid for the whole file.
-  for (const cb of changeListeners) cb();
+  // Fire without removing: listeners register once per matchMedia consumer
+  // and stay valid for the whole file.
+  act(() => {
+    for (const cb of changeListeners) cb();
+  });
 };
 
 const setPref = (motion: MotionPref) => act(() => useSettings.getState().set({ motion }));
@@ -64,5 +68,16 @@ describe("useMotionReduced", () => {
     setPref("full");
     const { result } = renderHook(() => useMotionReduced());
     expect(result.current).toBe(false);
+  });
+
+  it("follows the OS setting when it changes mid-session", async () => {
+    setOsReduced(false);
+    setPref("full");
+    const { result } = renderHook(() => useMotionReduced());
+    expect(result.current).toBe(false);
+    setOsReduced(true);
+    await waitFor(() => expect(result.current).toBe(true));
+    setOsReduced(false);
+    await waitFor(() => expect(result.current).toBe(false));
   });
 });

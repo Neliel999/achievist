@@ -212,4 +212,21 @@ describe("motion preference attribute on <html>", () => {
     act(() => useSettings.getState().set({ motion: "full" }));
     expect(document.documentElement.getAttribute("data-motion")).toBeNull();
   });
+
+  it('sets data-motion="reduced" on <html> when only the OS requests reduced motion', () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) =>
+      ({
+        matches: query.includes("prefers-reduced-motion"),
+        media: query,
+        onchange: null,
+        addListener() {},
+        removeListener() {},
+        addEventListener() {},
+        removeEventListener() {},
+        dispatchEvent: () => false,
+      }) as unknown as MediaQueryList,
+    );
+    renderApp("/");
+    expect(document.documentElement.getAttribute("data-motion")).toBe("reduced");
+  });
 });
