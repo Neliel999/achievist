@@ -52,11 +52,26 @@ function notifyProfileUpdated(p: Profile) {
   profileUpdatedHandlers.forEach((h) => h(p));
 }
 
+// The API explains failures in a `detail` string ("Device code expired. Start
+// the flow again."). Surface that instead of the JSON envelope or a bare
+// status, and fall back to the status only when the body says nothing useful.
+async function errorMessage(r: Response): Promise<string> {
+  const raw = await r.text();
+  try {
+    const detail = JSON.parse(raw).detail;
+    // FastAPI sends a list of objects for 422s; the raw body reads better.
+    if (typeof detail === "string" && detail) return detail;
+  } catch {
+    /* not JSON: the body is already the message */
+  }
+  return raw || `${r.status}`;
+}
+
 async function get<T>(url: string): Promise<T> {
   const r = await fetch(url);
   if (!r.ok) {
     reportIfUnauthorized(url, r.status);
-    throw new Error(`${r.status} ${await r.text()}`);
+    throw new Error(await errorMessage(r));
   }
   return r.json() as Promise<T>;
 }
@@ -69,13 +84,7 @@ async function send<T>(url: string, method: string, body?: unknown): Promise<T> 
   });
   if (!r.ok) {
     reportIfUnauthorized(url, r.status);
-    let detail = await r.text();
-    try {
-      detail = JSON.parse(detail).detail ?? detail;
-    } catch {
-      /* keep raw text */
-    }
-    throw new Error(detail || `${r.status}`);
+    throw new Error(await errorMessage(r));
   }
   if (r.status === 204) return undefined as T;
   return r.json().catch(() => undefined) as Promise<T>;
@@ -94,6 +103,26 @@ export interface GamesQuery {
   completion?: string;
   page?: number;
   page_size?: number;
+}
+
+// GET /api/xbox-setup: what the user has to type at microsoft.com/devicelogin.
+export interface XboxSetupResponse {
+  user_code: string;
+  verification_uri: string;
+  device_code: string;
+  expires_in_seconds?: number | null;
+  interval?: number;
+  instructions?: string;
+}
+
+export interface XboxSetupPollResponse {
+  // "pending" while the user is still signing in, "done" once the refresh
+  // token is stored. Deliberately a plain string, not a union: the poll loop
+  // must treat any other value as terminal instead of polling forever.
+  status: string;
+  xuid?: string;
+  message?: string;
+  env_hint?: string;
 }
 
 export interface AchievementSearchQuery {
@@ -182,6 +211,11 @@ export const api = {
 
   // Xbox backend sign-in (used to look up public profiles by gamertag)
   xboxServiceStatus: () => get<{ signed_in: boolean }>("/api/xbox-service-status"),
+  // Admin-only device-code sign-in: it re-points the install-wide refresh
+  // token. device_code carries '+'/'='/'/' characters, so it must be encoded.
+  xboxSetup: () => get<XboxSetupResponse>("/api/xbox-setup"),
+  xboxSetupPoll: (deviceCode: string) =>
+    get<XboxSetupPollResponse>(`/api/xbox-setup-poll?device_code=${encodeURIComponent(deviceCode)}`),
 
   // PlayStation backend service credential (used to look up public trophies by Online ID)
   psnServiceStatus: () => get<{ signed_in: boolean }>("/api/psn-service-status"),
