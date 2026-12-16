@@ -1,10 +1,10 @@
 import { Link } from "react-router-dom";
-import { motion } from "motion/react";
 import { Trophy, Clock, Calendar, Hourglass, CheckCircle2 } from "lucide-react";
 import type { Game, GameDeck } from "../../types";
 import { fmtPlaytime, fmtDate, fmtHours } from "../../lib/format";
-import { imgUrl, imgUrlFallback, useProxiedBgUrl } from "../../lib/imgUrl";
+import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { platformLabel } from "../../lib/platforms";
+import { CardArt } from "../../components/CardArt.tsx";
 import { PlatformBadge } from "../../components/PlatformBadge.tsx";
 import { ProgressBar, Surface, Tag } from "../../components/ui.tsx";
 
@@ -13,7 +13,7 @@ import { ProgressBar, Surface, Tag } from "../../components/ui.tsx";
 // (portrait box art) and icon_url is a small square Steam icon — center-cropping
 // either of those to fill a wide card just slices through the artwork/logo.
 function landscapeArt(g: Game): string | null {
-  return imgUrl(g.sgdb_cover_url);
+  return g.sgdb_cover_url;
 }
 
 function fallbackArt(g: Game): string | null {
@@ -57,9 +57,6 @@ export function GameCard({
   const wide = landscapeArt(game);
   const fallbackRaw = !wide ? fallbackArt(game) : null;
   const fallback = imgUrl(fallbackRaw);
-  // The blurred backdrop is a CSS background (no onError) — probe the proxy
-  // and fall back to the direct URL if it fails.
-  const fallbackBg = useProxiedBgUrl(fallbackRaw);
   const artId = artLayoutId === null ? undefined : (artLayoutId ?? `game-art-${game.platform_game_id}`);
   const pct = Math.round(deck?.progress?.pct ?? game.completion_pct ?? 0);
   const playtime = fmtPlaytime(deck?.playtime_minutes ?? game.playtime_minutes);
@@ -82,49 +79,9 @@ export function GameCard({
       className={`group relative flex h-32 w-full overflow-hidden text-left${selected ? " ring-2 ring-accent" : ""}`}
     >
       {selected && <CheckCircle2 size={20} className="absolute left-2 top-2 z-20 text-accent" />}
-      {wide ? (
-        <>
-          {/* full-bleed cover art, sharp — a left-side gradient (in the app's
-              own ink colors) carries the text instead of blurring the art */}
-          {artId === undefined ? (
-            // No shared element on this surface (deck front while expanded):
-            // a plain <img> — swapping element type unmounts the motion.img,
-            // which is what actually frees the layoutId for the fan card.
-            <img
-              src={wide}
-              alt=""
-              onError={imgUrlFallback}
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-              loading="lazy"
-            />
-          ) : (
-            <motion.img
-              src={wide}
-              alt=""
-              layoutId={artId}
-              onError={imgUrlFallback}
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-              loading="lazy"
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-r from-ink-850 from-10% via-ink-850/85 via-45% to-transparent to-[90%]" />
-          <div className="absolute inset-0 bg-gradient-to-t from-ink-850/40 to-transparent" />
-        </>
-      ) : fallback ? (
-        <>
-          {/* no landscape art available — this source is portrait/square, so
-              blur it into a soft ambient backdrop instead of hard-cropping it */}
-          <div
-            className="pointer-events-none absolute inset-0 scale-110 bg-cover bg-center opacity-[0.16] blur-md transition-opacity duration-300 group-hover:opacity-[0.24]"
-            style={{ backgroundImage: `url(${fallbackBg ?? fallback})` }}
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-ink-850 via-ink-850/70 to-ink-850/95" />
-        </>
-      ) : (
-        <div className="absolute inset-0 flex items-center justify-center text-faint">
-          <Trophy size={22} />
-        </div>
-      )}
+      {/* full-bleed landscape art sharp, portrait/square art blurred into a
+          backdrop, icon when there's no art — shared with the series cards */}
+      <CardArt wide={wide} fallback={fallbackRaw} artId={artId} icon={<Trophy size={22} />} />
 
       {/* on the fallback path, show the actual art crisply in a properly-fit
           box instead of only as an unrecognizable blur */}

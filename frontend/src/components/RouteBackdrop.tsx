@@ -27,7 +27,11 @@ interface BackdropArt {
  */
 export function RouteBackdrop() {
   const location = useLocation();
-  const id = matchPath("/games/:id", location.pathname)?.params.id ?? null;
+  const gameId = matchPath("/games/:id", location.pathname)?.params.id ?? null;
+  const seriesSlug = matchPath("/series/:slug", location.pathname)?.params.slug ?? null;
+  // One stable key per art-owning route, so AnimatePresence cross-fades
+  // game → game, series → series, and fades out on any other route.
+  const id = gameId ? `game:${gameId}` : seriesSlug ? `series:${seriesSlug}` : null;
   const backdropTrans = useBackdropTransition();
   const backdropPref = useSettings((s) => s.backdrop);
   const artOpacity = backdropPref === "subtle" ? "opacity-40" : "opacity-70";
@@ -41,8 +45,16 @@ export function RouteBackdrop() {
     let cancelled = false;
     (async () => {
       try {
-        const g = await api.gameDetail(Number(id));
-        const raw = bannerArt(g);
+        // Game pages use the game's banner art; series pages use the explicit
+        // hero, falling back to the first member game's SGDB cover (the same
+        // fallback the /api/series list applies), then the series icon.
+        let raw: string | null;
+        if (gameId) {
+          raw = bannerArt(await api.gameDetail(Number(gameId)));
+        } else {
+          const s = await api.seriesDetail(seriesSlug!);
+          raw = s.hero_url || s.games.find((g) => g.sgdb_cover_url)?.sgdb_cover_url || s.icon_url;
+        }
         if (cancelled) return;
         if (!raw) {
           setCurrent(null);

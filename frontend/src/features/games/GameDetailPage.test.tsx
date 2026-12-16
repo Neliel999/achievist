@@ -63,6 +63,7 @@ const game = (over: Partial<GameDetail> = {}): GameDetail => ({
   ],
   total_points: 1234,
   portrait_cover_url: null,
+  series: [],
   ...over,
 });
 
