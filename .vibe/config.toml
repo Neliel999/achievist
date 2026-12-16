@@ -1,7 +1,10 @@
-# Achievist fork — Vibe CLI 3.2.0 project config. The default agent is the lead
-# (lead, mistral-large-4 thinking high): it pushes branches to origin and creates/
-# updates PRs; merges, tags and releases stay denied. Worker subagents run DeepSeek
-# V4.1 Flash thinking max. Base layer is stock smart-approve: no allow rules added.
+# Achievist — Vibe CLI 3.2.0 project config. The default agent is the lead
+# (lead, mistral-large-4 thinking high): it pushes branches to origin, creates/
+# updates PRs, and creates/pushes release tags and manages releases (allowlisted
+# below); merges and closes stay denied. Worker subagents run DeepSeek
+# V4.1 Flash thinking max and keep their own hard denylists (subagent rules only
+# ever narrow the session's), so tag/release stays lead-only. Base layer is stock
+# smart-approve plus the allowlist_extra below.
 default_agent = "lead"
 default_approval_policy = "smart-approve"
 enable_auto_approve = false # yolo is unavailable in this repo, mechanically
@@ -22,16 +25,32 @@ denylist = [
   "gdb", "pdb", "passwd", "nano", "vim", "vi", "emacs",
   "bash -i", "sh -i", "zsh -i", "fish -i", "dash -i", "screen", "tmux",
   # push: origin branch pushes (new + existing) are the lead's job; everything
-  # else push-shaped stays denied — non-origin remotes, tag pushes, refspec deletions
+  # else push-shaped stays denied — non-origin remotes, bulk --tags, refspec
+  # deletions. Named tag pushes (`git push origin vX.Y.Z...`) are not matched
+  # here; they are allowlisted below for the lead only.
   "git push upstream", "git push fernando",
   "git push --tags", "git push origin --tags", "git push origin tag",
   "git push origin :", "git push --delete", "git push origin --delete",
-  # tags: immutable once release artifacts exist — any tag verb denied (incl. listing)
-  "git tag", "git tag -d", "git tag -f",
+  # tag deletion/force stays denied for everyone — tags are immutable once
+  # release artifacts exist (AGENTS.md); a wrong tag is fixed by the user
+  "git tag -d", "git tag -f",
   # PRs: the lead creates and updates them; merges and closes are the human gate
   "gh pr merge", "gh pr close",
-  # releases are human-initiated via tag push; CI publishes them
-  "gh release create", "gh release edit", "gh release delete", "gh release upload",
+  # destructive release mutations stay denied for everyone; create/edit are
+  # allowlisted below for the lead (CI publishes the release on tag push)
+  "gh release delete", "gh release upload",
+]
+# Lead-only allow rules: tag creation, named tag pushes and release create/edit
+# run without a prompt in the main session (default_agent = "lead"). Workers are
+# unaffected: dev/tester/reviewer keep "git tag", "git push" and "gh release" in
+# their own denylists, and subagent rules can only narrow, never widen, the
+# session's. The push regexes are full-match, so `git push origin v1.2.0 --force`
+# or `--tags` do NOT match and stay denied/ask-gated.
+allowlist_extra = [
+  "git tag -l", "git tag --list",
+  "re:git tag( -a)? v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?( .+)?$",
+  "re:git push origin v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?$",
+  "gh release create", "gh release edit",
 ]
 max_timeout_seconds = 1800 # room for the DB-backed pytest run; per-call still explicit
 default_timeout = 300
