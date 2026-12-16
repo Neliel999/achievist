@@ -3,7 +3,7 @@ import { api } from "../api";
 import type { Summary, SyncProgress } from "../types";
 
 /**
- * App-shell state (Calino-style store). The summary bar, sync progress and
+ * App-shell state. The summary bar, sync progress and
  * the accounts error badge used to be useState + polling effects inside
  * App.tsx; they are app-global, so they live here now. The polling loops
  * themselves are in hooks/useSyncPolling.
