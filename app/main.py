@@ -10,12 +10,11 @@ import logging
 import os
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
-from app import config, db, jobs, logbuf, redact
+from app import auth, config, db, jobs, logbuf, redact
 from app.db.accounts import account_exists, upsert_account
 from app.db.repair import cleanup_legacy_xbox_achievement_data
 from app.db.users import get_first_admin_id
@@ -43,83 +42,9 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logbuf.install()
 log = logging.getLogger(__name__)
 
-# The generated admin password is handed over the same way the platform tokens
-# are: as a 0600 file in the container's state dir (_TOKEN_FILE in
-# app/xbox_auth.py and app/psn_auth.py, and IMG_PROXY_CACHE_DIR). Never in a
-# log line — journald/docker logs are readable by anyone with host access and
-# get pasted into bug reports verbatim.
-_ADMIN_PASSWORD_FILE = Path("/data/admin_initial_password.txt")
-
-
-def _admin_password_file_loader() -> list[str]:
-    """The generated admin password, if its 0600 file still exists, as a scrub
-    target: the value must never reach a log line that leaves the process."""
-    try:
-        return [_ADMIN_PASSWORD_FILE.read_text().strip()]
-    except OSError:
-        return []
-
-
-redact.register_secret_loader(_admin_password_file_loader)
-
-
-def _write_admin_password_file(password: str) -> bool:
-    """Write the generated admin password 0600. False if that failed.
-
-    0600 before the first byte: O_CREAT's mode only applies to a file this
-    call creates, and an existing wider-mode file must not hold the plaintext
-    even momentarily, so the descriptor is fchmod'ed before the write.
-    O_NOFOLLOW refuses a symlink planted at the path (the open fails with
-    ELOOP) rather than following it to somewhere we cannot chmod.
-    """
-    try:
-        _ADMIN_PASSWORD_FILE.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(
-            _ADMIN_PASSWORD_FILE,
-            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
-            0o600,
-        )
-        try:
-            os.fchmod(fd, 0o600)  # the mode that matters, before any write
-            handle = os.fdopen(fd, "w", encoding="utf-8")
-        except OSError:
-            os.close(fd)
-            raise
-        with handle:
-            handle.write(password + "\n")
-        # Belt and braces: fchmod above is what guarantees the pre-write mode,
-        # this re-asserts it on the path (and would catch a replacement).
-        os.chmod(_ADMIN_PASSWORD_FILE, 0o600)
-        return True
-    except OSError as e:
-        log.error(
-            "Could not write the generated admin password to %s: %s",
-            _ADMIN_PASSWORD_FILE, e,
-        )
-        return False
-
-
-def _announce_admin_migration(*, password_from_env: bool, generated: str | None = None) -> None:
-    """Tell the operator an admin account was created — never with the password."""
-    log.warning("=" * 60)
-    log.warning("Migrated existing data to a new admin account (username: admin).")
-    if password_from_env:
-        log.warning("Password: the value of ADMIN_PASSWORD from the environment.")
-    elif generated and (_ADMIN_PASSWORD_FILE.exists() or _write_admin_password_file(generated)):
-        # The migration already delivered it via the deliver_password callback;
-        # the write here is only a fallback for callers that passed none.
-        log.warning(
-            "Password written to %s (permissions 0600) — delete it after "
-            "changing the password.", _ADMIN_PASSWORD_FILE,
-        )
-    else:
-        log.warning(
-            "No password was logged, and it could not be written to %s. Set "
-            "ADMIN_PASSWORD and restart, or reset the admin password in the database.",
-            _ADMIN_PASSWORD_FILE,
-        )
-    log.warning("Log in and change this password from Account Settings.")
-    log.warning("=" * 60)
+# The admin-password file helpers live in app/auth.py next to the other
+# credential-file primitives; the composition root only wires them together.
+redact.register_secret_loader(auth.admin_password_file_loader)
 
 
 @asynccontextmanager
@@ -142,10 +67,10 @@ async def lifespan(app: FastAPI):
     migrated_password = await db.migrate_single_user_to_admin(
         pool,
         password=admin_password,
-        deliver_password=None if admin_password else _write_admin_password_file,
+        deliver_password=None if admin_password else auth.write_admin_password_file,
     )
     if migrated_password:
-        _announce_admin_migration(
+        auth.announce_admin_migration(
             password_from_env=bool(admin_password),
             generated=None if admin_password else migrated_password,
         )

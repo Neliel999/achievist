@@ -12,7 +12,7 @@ import stat
 import httpx
 import pytest
 
-from app import auth
+from app import auth, config
 from app.db import _fetchrow, get_pool, migrate_single_user_to_admin
 from app.db.accounts import upsert_account
 from app.db.users import create_user, get_user_by_username
@@ -296,14 +296,13 @@ async def test_migrate_single_user_to_admin_env_password_without_admin_row_is_an
 def test_admin_migration_announcement_never_logs_the_password(caplog, monkeypatch, tmp_path):
     """The finding this closes: the generated password used to be logged in
     plaintext. It goes to a 0600 file instead, and the log may only name it."""
-    from app import main as app_main
 
     password = "generated-Password-do-not-log-4f9a"
     target = tmp_path / "admin_initial_password.txt"
-    monkeypatch.setattr(app_main, "_ADMIN_PASSWORD_FILE", target)
+    monkeypatch.setattr(auth, "ADMIN_PASSWORD_FILE", target)
 
     with caplog.at_level(logging.WARNING):
-        app_main._announce_admin_migration(password_from_env=False, generated=password)
+        auth.announce_admin_migration(password_from_env=False, generated=password)
 
     assert password not in caplog.text
     assert "admin" in caplog.text
@@ -315,15 +314,14 @@ def test_admin_migration_announcement_never_logs_the_password(caplog, monkeypatc
 
 
 def test_admin_migration_from_env_logs_no_password_and_writes_no_file(caplog, monkeypatch, tmp_path):
-    from app import main as app_main
 
     secret = "env-Admin-Password-do-not-log-1c3e"
-    monkeypatch.setattr(app_main.config, "ADMIN_PASSWORD", secret)
+    monkeypatch.setattr(config, "ADMIN_PASSWORD", secret)
     target = tmp_path / "admin_initial_password.txt"
-    monkeypatch.setattr(app_main, "_ADMIN_PASSWORD_FILE", target)
+    monkeypatch.setattr(auth, "ADMIN_PASSWORD_FILE", target)
 
     with caplog.at_level(logging.WARNING):
-        app_main._announce_admin_migration(password_from_env=True)
+        auth.announce_admin_migration(password_from_env=True)
 
     assert secret not in caplog.text
     assert "ADMIN_PASSWORD" in caplog.text
@@ -336,16 +334,15 @@ def test_admin_migration_announcement_warns_when_the_file_cannot_be_written(
 ):
     """Read-only /data (a dev checkout, a locked-down container): say what to
     do instead — still without the password."""
-    from app import main as app_main
 
     password = "generated-Password-do-not-log-77bd"
     # A file where a directory must be, so mkdir()/open() cannot work.
     blocker = tmp_path / "blocker"
     blocker.write_text("x")
-    monkeypatch.setattr(app_main, "_ADMIN_PASSWORD_FILE", blocker / "admin_initial_password.txt")
+    monkeypatch.setattr(auth, "ADMIN_PASSWORD_FILE", blocker / "admin_initial_password.txt")
 
     with caplog.at_level(logging.WARNING):
-        app_main._announce_admin_migration(password_from_env=False, generated=password)
+        auth.announce_admin_migration(password_from_env=False, generated=password)
 
     assert password not in caplog.text
     assert "ADMIN_PASSWORD" in caplog.text
@@ -356,15 +353,14 @@ def test_admin_password_file_tightens_a_preexisting_wider_mode_file(
 ):
     """A pre-existing 0644 file must not hold the plaintext at 0644 even for
     the duration of one write: the descriptor is fchmod'ed before the write."""
-    from app import main as app_main
 
     password = "generated-Password-do-not-log-0a7c"
     target = tmp_path / "admin_initial_password.txt"
     target.write_text("stale\n")
     os.chmod(target, 0o644)
-    monkeypatch.setattr(app_main, "_ADMIN_PASSWORD_FILE", target)
+    monkeypatch.setattr(auth, "ADMIN_PASSWORD_FILE", target)
 
-    assert app_main._write_admin_password_file(password) is True
+    assert auth.write_admin_password_file(password) is True
 
     assert target.read_text().rstrip("\n") == password
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
@@ -373,17 +369,16 @@ def test_admin_password_file_tightens_a_preexisting_wider_mode_file(
 def test_admin_password_file_refuses_a_symlink(caplog, monkeypatch, tmp_path):
     """O_NOFOLLOW: a symlink at the path is refused rather than followed to a
     file the app cannot chmod — and the password still never reaches the log."""
-    from app import main as app_main
 
     password = "generated-Password-do-not-log-5e21"
     elsewhere = tmp_path / "elsewhere.txt"
     elsewhere.write_text("untouched\n")
     link = tmp_path / "admin_initial_password.txt"
     link.symlink_to(elsewhere)
-    monkeypatch.setattr(app_main, "_ADMIN_PASSWORD_FILE", link)
+    monkeypatch.setattr(auth, "ADMIN_PASSWORD_FILE", link)
 
     with caplog.at_level(logging.WARNING):
-        assert app_main._write_admin_password_file(password) is False
+        assert auth.write_admin_password_file(password) is False
 
     # The link was refused, so neither the target nor a new file got written.
     assert elsewhere.read_text() == "untouched\n"
