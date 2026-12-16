@@ -145,6 +145,29 @@ jobs:
     steps:
       - run: echo "browser e2e passed on chromium and firefox"
 
+  review-verdict-guard:
+    # dev requires every PR to carry a filled reviewer verdict: the agent lead
+    # only opens PRs after a reviewer pass with no unresolved blocking findings
+    # (PR #132 made that a prompt-level gate; this check makes it mechanical).
+    # Add to dev's required checks once merged (AGENTS.md contract).
+    if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+    runs-on: ubuntu-24.04
+    env:
+      PR_BODY: ${{ github.event.pull_request.body }}
+    steps:
+      - name: Require a filled reviewer verdict section
+        run: |
+          set -eu
+          body="$PR_BODY"
+          if ! grep -qi 'Reviewer verdict' <<<"$body"; then
+            echo "::error::PR body is missing the 'Reviewer verdict' section (see the PR template)."
+            exit 1
+          fi
+          if ! grep -qiE 'Reviewer pass completed: ?\[x\]' <<<"$body"; then
+            echo "::error::The reviewer-pass checkbox is not ticked: a reviewer pass with no unresolved blocking findings is required before merge."
+            exit 1
+          fi
+
   stable-pr-guard:
     # stable accepts exactly one kind of PR: the promotion PR from dev.
     # Branch protection cannot restrict PR head branches, so this check

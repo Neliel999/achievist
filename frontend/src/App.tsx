@@ -4,8 +4,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { LogOut, RefreshCw, Trophy } from "lucide-react";
 import { useAuth } from "./lib/auth";
 import { useToast } from "./lib/toast";
-import { PAGE_ENTER, usePageTransition } from "./lib/motion";
-import { useSettings, applyAccent } from "./store/settingsStore";
+import { PAGE_ENTER, usePageTransition, useSystemReduced } from "./lib/motion";
+import { useSettings, applyAccent, applyMotion } from "./store/settingsStore";
 import { useAppStore } from "./store/appStore";
 import { useSyncPolling } from "./hooks/useSyncPolling";
 import { AppBackground } from "./components/AppBackground";
@@ -47,6 +47,7 @@ export default function App() {
   const ambient = useSettings((s) => s.ambient);
   const accent = useSettings((s) => s.accent);
   const motionPref = useSettings((s) => s.motion);
+  const sysReduced = useSystemReduced();
   const navType = useNavigationType();
   const mainRef = useRef<HTMLElement>(null);
 
@@ -79,6 +80,14 @@ export default function App() {
   useEffect(() => {
     applyAccent(accent);
   }, [accent]);
+
+  // The motion preference gates CSS-only animations via :root[data-motion=...]
+  // selectors in theme.css, so the attribute belongs on <html>, not on the
+  // wrapper div (where the selectors never matched). "full" defers to the OS
+  // media query, which applyMotion maps to "reduced".
+  useEffect(() => {
+    applyMotion(motionPref, sysReduced);
+  }, [motionPref, sysReduced]);
   const tab = tabFromPath(location.pathname, user.is_admin);
 
   // App-global state and the polling loops live in the store/hooks now.
@@ -122,7 +131,6 @@ export default function App() {
   return (
     <div
       className={`min-h-screen ${ambient ? "ambient-default" : ""}`}
-      data-motion={motionPref === "full" ? undefined : motionPref}
     >
       {/* Invisible until focused. Without it the first Tab on every page
           walks the header and all eight nav tabs before reaching content. */}

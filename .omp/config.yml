@@ -1,10 +1,13 @@
 # Achievist agent team — model routing.
 # Roles are referenced as @lead / @dev / @test in .omp/agents/*.md frontmatter.
 # Project-layer model roles: re-tier an agent by editing one line here.
-# Policy (2026-11-10): only the orchestrator (lead) runs on mistral-large-4;
-# every worker/subagent runs on DeepSeek V4.1 Flash 1017 (mistral-hosted) to
-# keep fan-outs cheap. If a worker's output quality regresses, bump its role
-# back up here — one line.
+# Policy (2026-11-10, amended 2026-12-16): only the orchestrator (lead) runs on a
+# strong model; every worker/subagent runs on a flash tier to keep fan-outs
+# cheap. EXCEPTION (2026-12-16): the review pair (reviewer, security-reviewer)
+# runs on GLM 5.4 high via @review — review runs once per change, so
+# the cost delta is negligible, and a flash-tier reviewer is the root cause of
+# the glaring issues external strong-model reviews kept finding. If a worker's
+# output quality regresses, bump its role back up here — one line.
 modelRoles:
   # lead: "mistral/mistral-large-4-0:high"
   lead: "zai/glm-5.4:low"
@@ -12,12 +15,15 @@ modelRoles:
   dev: "zai/glm-5.3-flash"
   # test: "mistral/deepseek-v4-1-flash-1017"
   test: "zai/glm-5.3-flash"
-# Bundled agents (task/scout/sonic/reviewer/security-reviewer) have no project
-# frontmatter of ours, so route them to the flash roles here.
+  # review: strong tier for the review pair (once per change, negligible cost)
+  review: "zai/glm-5.4:high"
+# Bundled agents (task/scout/sonic) stay on the flash roles; the review pair is
+# re-tiered to @review here and has project agents in .omp/agents/ so it can
+# autoload the deep-code-review rubric.
 task:
   agentModelOverrides:
     task: "@dev"
     scout: "@test"
     sonic: "@test"
-    reviewer: "@test"
-    security-reviewer: "@test"
+    reviewer: "@review"
+    security-reviewer: "@review"
