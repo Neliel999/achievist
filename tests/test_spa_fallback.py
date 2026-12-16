@@ -13,6 +13,7 @@ DB-free: the handler only touches the filesystem, and the module-level
 depends on a built frontend.
 """
 
+import json
 import os
 
 import pytest
@@ -79,4 +80,25 @@ async def test_index_html_itself_is_still_served_directly(web_root):
 
 async def test_missing_asset_falls_back_to_index(web_root):
     resp = await main_module.spa_fallback("assets/does-not-exist.js")
+    assert _served_path(resp) == os.path.abspath(str(web_root["index"]))
+
+
+async def test_unknown_api_path_returns_404_json_not_spa(web_root):
+    # The catch-all must not answer /api/... with index.html + 200: the
+    # frontend's get<T>() would parse HTML as JSON and hide the route typo.
+    resp = await main_module.spa_fallback("api/does-not-exist")
+    assert resp.status_code == 404
+    assert json.loads(resp.body) == {"detail": "Not Found"}
+
+
+async def test_bare_api_path_returns_404_json_not_spa(web_root):
+    resp = await main_module.spa_fallback("api")
+    assert resp.status_code == 404
+    assert json.loads(resp.body) == {"detail": "Not Found"}
+
+
+async def test_api_prefixed_client_route_still_serves_index(web_root):
+    # The guard is exactly "api" / "api/...": a client route that merely
+    # starts with the same letters is still SPA territory.
+    resp = await main_module.spa_fallback("apiary")
     assert _served_path(resp) == os.path.abspath(str(web_root["index"]))
