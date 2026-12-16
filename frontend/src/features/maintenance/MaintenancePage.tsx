@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Copy,
   DatabaseBackup,
@@ -362,20 +362,25 @@ function DiagnosticsSection() {
   const [loading, setLoading] = useState(false);
   const [copying, setCopying] = useState(false);
   const toast = useToast();
+  // Monotonic request id: flipping the level filter quickly must not let an
+  // older, slower response overwrite the newer selection's lines.
+  const requestId = useRef(0);
 
   async function refresh(nextLevel: string = level) {
+    const id = ++requestId.current;
     setLoading(true);
     try {
       const [details, logs] = await Promise.all([
         api.diagnostics(),
         api.diagnosticsLogs(200, nextLevel),
       ]);
+      if (id !== requestId.current) return;
       setInfo(details);
       setLines(logs.lines);
     } catch (e) {
       toast.error(String(e instanceof Error ? e.message : e));
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }
 
@@ -386,7 +391,9 @@ function DiagnosticsSection() {
   async function copyDiagnostics() {
     setCopying(true);
     try {
-      const logs = await api.diagnosticsLogs(200);
+      // Same level as the panel shows, so the copied bundle matches what the
+      // admin is looking at.
+      const logs = await api.diagnosticsLogs(200, level);
       const bundle = [
         `Achievist diagnostics — ${new Date().toISOString()}`,
         `app version: ${info?.version ?? "unknown"}`,
