@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useSearchParams } from "react-router-dom";
 import { useSettings } from "./store/settingsStore";
+import type { SyncProgress } from "./types";
 
 /**
  * Routing tests for the app shell: tabs are real routes now, so navigation,
@@ -10,13 +11,19 @@ import { useSettings } from "./store/settingsStore";
  * they have their own suites; here we only care which route renders.
  */
 
+// Mutable so one test can put the shell mid-sync: the polling loop reads this
+// on every tick, and every other test sees an idle run with no accounts.
+const syncProgressState = vi.hoisted(() => ({
+  value: { running: false, started_at: null, accounts: {} } as SyncProgress,
+}));
+
 vi.mock("./api", () => ({
   api: new Proxy(
     {},
     {
       get: (_t, prop) => {
         if (prop === "summary") return vi.fn().mockResolvedValue(null);
-        if (prop === "syncProgress") return vi.fn().mockResolvedValue({ running: false, platforms: {} });
+        if (prop === "syncProgress") return vi.fn(() => Promise.resolve(syncProgressState.value));
         if (prop === "familyActivity") return vi.fn().mockResolvedValue({ events: [] });
         if (prop === "gameDetail")
           return vi.fn().mockResolvedValue({
@@ -228,5 +235,34 @@ describe("motion preference attribute on <html>", () => {
     );
     renderApp("/");
     expect(document.documentElement.getAttribute("data-motion")).toBe("reduced");
+  });
+});
+
+describe("App sync progress", () => {
+  const syncingAccount = (accountId: number, gamesSeen: number) => ({
+    account_id: accountId,
+    platform: "steam",
+    user_id: 1,
+    status: "running",
+    games_seen: gamesSeen,
+    achievements_synced: 0,
+    error: null,
+  });
+
+  it("shows one chip per account, labelled by its platform", async () => {
+    // Progress entries are keyed per account now: two Steam logins in one
+    // household keep two chips instead of overwriting each other.
+    syncProgressState.value = {
+      running: true,
+      started_at: "2026-01-02T03:04:05+00:00",
+      accounts: { "11": syncingAccount(11, 3), "12": syncingAccount(12, 1) },
+    };
+    try {
+      renderApp("/");
+      expect(await screen.findByText("steam: running · 3 games")).toBeTruthy();
+      expect(screen.getByText("steam: running · 1 games")).toBeTruthy();
+    } finally {
+      syncProgressState.value = { running: false, started_at: null, accounts: {} };
+    }
   });
 });

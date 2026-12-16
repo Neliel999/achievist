@@ -22,13 +22,23 @@ router = APIRouter()
 
 @router.get("/api/sync/progress")
 async def sync_progress(user: dict = Depends(require_user)):
-    # Not scoped per-user: this reflects whatever background sync is
-    # currently running (which could be another family member's, or the
-    # scheduled all-accounts job), not just this user's. Acceptable for
-    # now — it only exposes platform names and progress counts, not
-    # account data — but a genuinely per-user progress view would need its
-    # own tracking structure rather than this single global dict.
-    return sync.sync_progress()
+    # Scoped per-user: each account entry carries that account's error string,
+    # so serving the whole mapping would show one household member another's
+    # sync failures. Admin sees every account (they own the install-wide view).
+    # running/started_at stay global — they describe the run itself, which
+    # covers every enabled account whoever triggered it.
+    progress = sync.sync_progress()
+    accounts = progress["accounts"]
+    if not user.get("is_admin"):
+        accounts = {
+            key: entry for key, entry in accounts.items()
+            if entry.get("user_id") == user["id"]
+        }
+    return {
+        "running": progress["running"],
+        "started_at": progress["started_at"],
+        "accounts": accounts,
+    }
 
 
 @router.get("/api/unlocks/recent")

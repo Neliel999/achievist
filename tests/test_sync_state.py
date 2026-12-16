@@ -54,7 +54,7 @@ def test_sync_progress_accessor_returns_the_live_dict():
     assert progress is sync.sync_progress(), "accessor must return the same live dict"
 
     try:
-        progress["platforms"]["stub"] = {"status": "running"}
-        assert sync.sync_progress()["platforms"]["stub"] == {"status": "running"}
+        progress["accounts"]["stub"] = {"status": "running"}
+        assert sync.sync_progress()["accounts"]["stub"] == {"status": "running"}
     finally:
-        progress["platforms"].pop("stub", None)
+        progress["accounts"].pop("stub", None)

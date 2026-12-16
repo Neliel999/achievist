@@ -74,10 +74,14 @@ export function useSyncPolling() {
           timer = window.setTimeout(tick, 2000);
         } else {
           if (wasRunning.current) {
-            const errors = Object.entries(p.platforms).filter(([, s]) => s.status === "error");
+            // Entries are per account and labelled with their platform: two
+            // Steam logins can both fail, so the toast names each platform once.
+            const entries = Object.entries(p.accounts);
+            const errors = entries.filter(([, s]) => s.status === "error");
             if (errors.length > 0) {
-              toast.error(`Sync finished with ${errors.length} error${errors.length > 1 ? "s" : ""}: ${errors.map(([plat]) => plat).join(", ")}`);
-            } else if (Object.keys(p.platforms).length > 0) {
+              const plats = [...new Set(errors.map(([, s]) => s.platform))];
+              toast.error(`Sync finished with ${errors.length} error${errors.length > 1 ? "s" : ""}: ${plats.join(", ")}`);
+            } else if (entries.length > 0) {
               toast.success("Sync complete");
             }
             checkUnlocks();

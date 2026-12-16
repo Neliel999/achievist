@@ -368,9 +368,19 @@ export interface BackupsResponse {
 export interface SyncProgress {
   running: boolean;
   started_at: string | null;
-  platforms: Record<
+  // Keyed per linked account, not per platform: several accounts can share a
+  // platform (a household with two Steam logins), and each keeps its own entry.
+  accounts: Record<
     string,
-    { status: string; games_seen: number; achievements_synced: number; error: string | null }
+    {
+      account_id: number | null;
+      platform: string;
+      user_id: number | null;
+      status: string;
+      games_seen: number;
+      achievements_synced: number;
+      error: string | null;
+    }
   >;
 }
 

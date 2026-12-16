@@ -27,11 +27,16 @@ log = logging.getLogger(__name__)
 
 _sync_lock = asyncio.Lock()
 
-# In-memory sync progress tracker
+# In-memory sync progress tracker. Entries are keyed per ACCOUNT, not per
+# platform: a household install can have several Steam/GOG/Xbox accounts, and
+# keying by platform let each one overwrite the previous one's entry — its
+# error along with it.
 _sync_progress: dict = {
     "running": False,
     "started_at": None,
-    "platforms": {},  # platform -> {status, games_seen, achievements_synced, error}
+    # account key -> {account_id, platform, user_id, status, games_seen,
+    #                 achievements_synced, error}
+    "accounts": {},
 }
 
 # In-memory feed of newly-unlocked achievements, for the frontend to poll and
@@ -116,6 +121,17 @@ async def _record_sync_failure(pool, account: dict, plat: str, msg: str) -> None
             await finish_sync_run(conn, run_id, "error", msg)
 
 
+def _progress_key(account: dict) -> str:
+    """The progress entry's key: the account's id, one entry per account.
+
+    Falling back to platform:external_id only covers an account row that has no
+    id yet — every row list_all_accounts() returns carries one.
+    """
+    if account.get("id"):
+        return str(account["id"])
+    return f"{account.get('platform')}:{account.get('external_id')}"
+
+
 async def _sync_one_account(pool, account: dict) -> None:
     """Sync a single connected account, recording status + sync_run rows.
 
@@ -130,17 +146,21 @@ async def _sync_one_account(pool, account: dict) -> None:
         return
     plat = account["platform"]
     log.info("Syncing %s / %s", plat, account["external_id"])
-    _sync_progress["platforms"][plat] = {
+    progress = {
+        "account_id": account.get("id"),
+        "platform": plat,
+        "user_id": account.get("user_id"),
         "status": "running",
         "games_seen": 0,
         "achievements_synced": 0,
         "error": None,
     }
+    _sync_progress["accounts"][_progress_key(account)] = progress
     try:
         async with pool.connection() as conn:
             run_id = await start_sync_run(conn, plat, account.get("id"))
             worker = platform_cls()
-            worker._progress = _sync_progress["platforms"][plat]
+            worker._progress = progress
             await worker.sync(account, conn)
             if run_id:
                 await finish_sync_run(conn, run_id)
@@ -156,15 +176,15 @@ async def _sync_one_account(pool, account: dict) -> None:
                     log.exception("Failed to collect new-unlock events for %s", plat)
             if account.get("id"):
                 await set_account_status(conn, account["id"], "connected")
-        _sync_progress["platforms"][plat]["status"] = "done"
+        progress["status"] = "done"
         log.info("Sync done: %s", plat)
     except Exception as exc:
         msg = _error_message(exc, account)
         # log.error, not log.exception: the traceback would re-embed the
         # request URL (credential included) in the container logs.
         log.error("Sync failed for %s: %s", plat, msg)
-        _sync_progress["platforms"][plat]["status"] = "error"
-        _sync_progress["platforms"][plat]["error"] = msg
+        progress["status"] = "error"
+        progress["error"] = msg
         await _record_sync_failure(pool, account, plat, msg)
 
 
@@ -181,7 +201,7 @@ async def run_sync(account_id: int | None = None, user_id: int | None = None) ->
         from datetime import datetime, timezone
         _sync_progress["running"] = True
         _sync_progress["started_at"] = datetime.now(timezone.utc).isoformat()
-        _sync_progress["platforms"] = {}
+        _sync_progress["accounts"] = {}
 
         try:
             pool = await get_pool()
