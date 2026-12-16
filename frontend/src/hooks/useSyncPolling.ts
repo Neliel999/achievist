@@ -74,10 +74,21 @@ export function useSyncPolling() {
           timer = window.setTimeout(tick, 2000);
         } else {
           if (wasRunning.current) {
-            const errors = Object.entries(p.platforms).filter(([, s]) => s.status === "error");
+            // Entries are per account, so several can share a platform. Group
+            // the failures by platform with their counts, so the number in the
+            // message and the names listed after it always agree.
+            const entries = Object.entries(p.accounts ?? {});
+            const errors = entries.filter(([, s]) => s.status === "error");
             if (errors.length > 0) {
-              toast.error(`Sync finished with ${errors.length} error${errors.length > 1 ? "s" : ""}: ${errors.map(([plat]) => plat).join(", ")}`);
-            } else if (Object.keys(p.platforms).length > 0) {
+              const perPlatform = new Map<string, number>();
+              for (const [, s] of errors) {
+                perPlatform.set(s.platform, (perPlatform.get(s.platform) ?? 0) + 1);
+              }
+              const failed = [...perPlatform]
+                .map(([plat, n]) => (n > 1 ? `${plat} (x${n})` : plat))
+                .join(", ");
+              toast.error(`Sync finished with ${errors.length} error${errors.length > 1 ? "s" : ""}: ${failed}`);
+            } else if (entries.length > 0) {
               toast.success("Sync complete");
             }
             checkUnlocks();

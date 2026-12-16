@@ -4,11 +4,11 @@ A failed sync turns its exception into a message with
 ``msg = str(exc) or type(exc).__name__``, and httpx's error strings embed the
 request URL. Several platforms put their secret in that URL's query string
 (Steam syncs with ``?key=<api key>``), so the raw message used to land in the
-in-memory progress feed served by ``GET /api/sync/progress`` to any signed-in
-user, in ``linked_accounts.last_error``, and in ``sync_runs.detail`` — which
-also travels in database dumps. ``app.redact.scrub`` is the single choke point
-that redacts those values; these are DB-free tests of it and of the sink
-wiring in ``_sync_one_account``.
+in-memory progress feed behind ``GET /api/sync/progress`` — filtered to the
+caller's own accounts, admins seeing all — in ``linked_accounts.last_error``,
+and in ``sync_runs.detail``, which also travels in database dumps.
+``app.redact.scrub`` is the single choke point that redacts those values; these
+are DB-free tests of it and of the sink wiring in ``_sync_one_account``.
 
 Every secret below is a throwaway stub.
 """
@@ -168,7 +168,7 @@ async def test_sync_failure_scrubs_all_three_sinks(monkeypatch):
     monkeypatch.setattr(sync, "set_account_status", fake_set_account_status)
     monkeypatch.setattr(sync, "finish_sync_run", fake_finish_sync_run)
     monkeypatch.setattr(sync, "PLATFORMS", {"steam": _FailingSteam})
-    monkeypatch.setitem(sync._sync_progress, "platforms", {})
+    monkeypatch.setitem(sync._sync_progress, "accounts", {})
     monkeypatch.setitem(sync._sync_progress, "running", True)
 
     account = {
@@ -180,10 +180,11 @@ async def test_sync_failure_scrubs_all_three_sinks(monkeypatch):
     }
     await sync._sync_one_account(_Pool(), account)
 
-    progress_error = sync._sync_progress["platforms"]["steam"]["error"]
+    progress_entry = sync._sync_progress["accounts"]["3"]
+    progress_error = progress_entry["error"]
     assert _STUB_STEAM_KEY not in progress_error
     assert "key=<redacted>" in progress_error
-    assert sync._sync_progress["platforms"]["steam"]["status"] == "error"
+    assert progress_entry["status"] == "error"
 
     assert len(status_calls) == 1
     _, status, last_error = status_calls[0]
