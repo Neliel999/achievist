@@ -100,7 +100,9 @@ def _announce_admin_migration(*, password_from_env: bool, generated: str | None 
     log.warning("Migrated existing data to a new admin account (username: admin).")
     if password_from_env:
         log.warning("Password: the value of ADMIN_PASSWORD from the environment.")
-    elif generated and _write_admin_password_file(generated):
+    elif generated and (_ADMIN_PASSWORD_FILE.exists() or _write_admin_password_file(generated)):
+        # The migration already delivered it via the deliver_password callback;
+        # the write here is only a fallback for callers that passed none.
         log.warning(
             "Password written to %s (permissions 0600) — delete it after "
             "changing the password.", _ADMIN_PASSWORD_FILE,
@@ -117,15 +119,26 @@ def _announce_admin_migration(*, password_from_env: bool, generated: str | None 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Re-attach after uvicorn's own logging config: dictConfig replaces the
+    # handlers of the loggers it configures, so a handler added at import time
+    # on "uvicorn" would be wiped before the first request.
+    logbuf.install()
+
     pool = await db.get_pool()
     await db.apply_schema(pool)
 
     # One-time migration: deployments that predate multi-user support get
     # their existing data attached to a freshly created admin account. The
     # password is never logged: it either came from ADMIN_PASSWORD (so the
-    # operator already has it) or is written to a 0600 file.
+    # operator already has it) or is delivered to a 0600 file BEFORE the
+    # admin row is created — a failed write leaves the migration undone so
+    # the next start retries instead of locking the account out.
     admin_password = config.ADMIN_PASSWORD or None
-    migrated_password = await db.migrate_single_user_to_admin(pool, password=admin_password)
+    migrated_password = await db.migrate_single_user_to_admin(
+        pool,
+        password=admin_password,
+        deliver_password=None if admin_password else _write_admin_password_file,
+    )
     if migrated_password:
         _announce_admin_migration(
             password_from_env=bool(admin_password),

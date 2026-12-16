@@ -178,6 +178,73 @@ async def test_migrate_single_user_to_admin_generates_when_the_password_is_empty
     assert not auth.verify_password("", admin["password_hash"])
 
 
+async def test_migrate_single_user_to_admin_undone_when_delivery_fails(db_conn):
+    """Lockout guard: if the generated password cannot be delivered (0600 file
+    unwritable), NO admin row may be created — otherwise a restart would see
+    a user, skip the migration, and leave nobody able to log in."""
+    await _seed_legacy_row(db_conn)
+    pool = await get_pool()
+
+    calls = []
+
+    def failing_deliver(pw: str) -> bool:
+        calls.append(pw)
+        return False
+
+    assert await migrate_single_user_to_admin(pool, deliver_password=failing_deliver) is None
+    assert len(calls) == 1  # a password was generated and the delivery was attempted
+    assert await get_user_by_username(db_conn, "admin") is None
+
+    # Next start, operator set ADMIN_PASSWORD: migration runs and succeeds.
+    supplied = "recovery-password-from-env"
+    assert await migrate_single_user_to_admin(pool, password=supplied) == supplied
+    admin = await get_user_by_username(db_conn, "admin")
+    assert admin is not None
+    assert auth.verify_password(supplied, admin["password_hash"])
+
+
+async def test_migrate_single_user_to_admin_delivers_before_creating_the_user(db_conn):
+    """On the happy path the deliver callback runs and the admin row exists
+    afterwards; the returned password verifies against the stored hash."""
+    await _seed_legacy_row(db_conn)
+    pool = await get_pool()
+
+    delivered = []
+
+    password = await migrate_single_user_to_admin(
+        pool, deliver_password=lambda pw: delivered.append(pw) or True
+    )
+
+    assert password is not None
+    assert delivered == [password]
+    admin = await get_user_by_username(db_conn, "admin")
+    assert auth.verify_password(password, admin["password_hash"])
+
+
+async def test_migrate_single_user_to_admin_reapplies_env_password_on_restart(db_conn):
+    """Recovery path: users exist (e.g. /data with the password file was lost)
+    and ADMIN_PASSWORD is set — it is re-applied to the admin account instead
+    of being ignored, so the account can never be permanently locked out."""
+    await _seed_legacy_row(db_conn)
+    pool = await get_pool()
+    first = await migrate_single_user_to_admin(pool)
+    assert first is not None
+
+    # Admin changed the password in the UI; a restart with ADMIN_PASSWORD
+    # still set re-applies the env value.
+    from app.db.users import update_user_password
+
+    await update_user_password(db_conn, (await get_user_by_username(db_conn, "admin"))["id"],
+                               auth.hash_password("changed-in-ui"))
+    await db_conn.commit()
+
+    supplied = "env-password-again-99"
+    assert await migrate_single_user_to_admin(pool, password=supplied) == supplied
+    admin = await get_user_by_username(db_conn, "admin")
+    assert auth.verify_password(supplied, admin["password_hash"])
+    assert not auth.verify_password("changed-in-ui", admin["password_hash"])
+
+
 def test_admin_migration_announcement_never_logs_the_password(caplog, monkeypatch, tmp_path):
     """The finding this closes: the generated password used to be logged in
     plaintext. It goes to a 0600 file instead, and the log may only name it."""

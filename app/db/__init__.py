@@ -25,12 +25,16 @@ stays the single source of truth:
     from app.db.games import upsert_platform_game
 """
 
+import logging
+
 from pathlib import Path
 
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
 from app import config
+
+log = logging.getLogger(__name__)
 
 
 _pool: AsyncConnectionPool | None = None
@@ -57,7 +61,9 @@ async def apply_schema(pool: AsyncConnectionPool) -> None:
 
 
 async def migrate_single_user_to_admin(
-    pool: AsyncConnectionPool, password: str | None = None
+    pool: AsyncConnectionPool,
+    password: str | None = None,
+    deliver_password=None,
 ) -> str | None:
     """
     One-time migration for deployments that predate multi-user support: if
@@ -71,6 +77,17 @@ async def migrate_single_user_to_admin(
     `password` is the operator-supplied one (ADMIN_PASSWORD in app/config.py);
     without it a random one is generated here. The value is a credential: the
     caller owns delivering it (a 0600 file, app/main.py) and must never log it.
+
+    Two lockout guards:
+
+    * A generated password is handed to `deliver_password` BEFORE the admin
+      row is inserted. If delivery fails, the migration is left undone and
+      None is returned, so the next start retries instead of stranding an
+      account whose password nobody can receive.
+    * When users already exist, a supplied `password` is re-applied to the
+      admin account (and returned): while ADMIN_PASSWORD stays set it is
+      authoritative for admin — the recovery path when the delivered
+      password was lost (e.g. /data wiped).
     """
     from app.auth import hash_password
     import secrets
@@ -78,6 +95,12 @@ async def migrate_single_user_to_admin(
     async with pool.connection() as conn:
         existing = await _fetchrow(conn, "SELECT COUNT(*) AS n FROM users")
         if existing["n"] > 0:
+            if password:
+                await conn.execute(
+                    "UPDATE users SET password_hash = %s WHERE username = 'admin' AND is_admin",
+                    (hash_password(password),),
+                )
+                return password
             return None
 
         has_data = await _fetchrow(
@@ -90,7 +113,15 @@ async def migrate_single_user_to_admin(
 
         profile_row = await _fetchrow(conn, "SELECT display_name, avatar_url FROM profile WHERE id = 1")
         # An empty ADMIN_PASSWORD means "unset", same as the env default.
-        password = password or secrets.token_urlsafe(12)
+        if not password:
+            generated = secrets.token_urlsafe(12)
+            if deliver_password is not None and not deliver_password(generated):
+                log.error(
+                    "Could not deliver the generated admin password; the migration was "
+                    "left undone. Set ADMIN_PASSWORD and restart."
+                )
+                return None
+            password = generated
         user = await _fetchrow(
             conn,
             "INSERT INTO users (username, password_hash, display_name, avatar_url, is_admin) "
