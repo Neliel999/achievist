@@ -1,28 +1,44 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
+import { MotionConfig } from "motion/react";
 import App from "./App";
 import { ToastProvider } from "./lib/toast";
 import { AuthGate } from "./lib/auth";
-import { applyAccent, useSettings } from "./store/settingsStore";
+import { useMotionReduced } from "./lib/motion";
+import { applyAccent, applyMotion, useSettings } from "./store/settingsStore";
 import "./index.css";
 import "./theme.css";
 import { registerServiceWorker } from "./lib/registerSW";
 
 registerServiceWorker();
 
-// Apply the persisted accent synchronously, before first paint, so a
-// non-default preset doesn't flash the default accent for one frame.
+// Apply the persisted accent and motion preference synchronously, before
+// first paint, so a non-default preset doesn't flash the default styling
+// (or run a frame of ambient animation) on load. The OS media query is
+// folded in so an OS-level prefers-reduced-motion behaves like "reduced".
 applyAccent(useSettings.getState().accent);
+applyMotion(
+  useSettings.getState().motion,
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+);
+
+/** Root MotionConfig: covers the login screen and toasts too, not just App. */
+function MotionProvider({ children }: { children: React.ReactNode }) {
+  const reduced = useMotionReduced();
+  return <MotionConfig reducedMotion={reduced ? "always" : "never"}>{children}</MotionConfig>;
+}
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <ToastProvider>
-        <AuthGate>
-          <App />
-        </AuthGate>
-      </ToastProvider>
-    </BrowserRouter>
+    <MotionProvider>
+      <BrowserRouter>
+        <ToastProvider>
+          <AuthGate>
+            <App />
+          </AuthGate>
+        </ToastProvider>
+      </BrowserRouter>
+    </MotionProvider>
   </React.StrictMode>,
 );

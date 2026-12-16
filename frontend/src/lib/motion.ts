@@ -1,4 +1,5 @@
-import { useReducedMotion, type Variants } from "motion/react";
+import { useEffect, useState } from "react";
+import type { Variants } from "motion/react";
 import { useSettings } from "../store/settingsStore";
 
 /**
@@ -42,7 +43,8 @@ export const FADE_UP: Variants = {
   animate: { opacity: 1, y: 0 },
 };
 
-// useReducedMotion() is boolean | null (null until the media query is read).
+// The *Transition helpers accept boolean | null so callers can pass a
+// not-yet-read media query through; useSystemReduced() always has a boolean.
 export const pageTransition = (reducedMotion: boolean | null) => ({
   duration: reducedMotion ? 0 : DUR.base,
   ease: EASE_OUT,
@@ -53,15 +55,35 @@ export const backdropTransition = (reducedMotion: boolean | null) => ({
   ease: EASE_OUT,
 });
 
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+/**
+ * The OS-level prefers-reduced-motion setting, kept live. motion's own
+ * useReducedMotion() snapshots the media query once at mount and never
+ * re-reads it, so an OS-level change mid-session would go unnoticed — this
+ * subscribes to the query's change events instead.
+ */
+export function useSystemReduced(): boolean {
+  const [reduced, setReduced] = useState(() => window.matchMedia(REDUCED_MOTION_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(REDUCED_MOTION_QUERY);
+    const onChange = () => setReduced(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return reduced;
+}
+
 /**
  * Effective reduced-motion: the user's Preferences setting wins over the OS
  * media query ("reduced"/"off" force it on, "full" defers to the OS).
  */
 export function useMotionReduced(): boolean {
   const pref = useSettings((s) => s.motion);
-  const sysReduced = useReducedMotion();
+  const sysReduced = useSystemReduced();
   if (pref !== "full") return true;
-  return sysReduced ?? false;
+  return sysReduced;
 }
 
 export function usePageTransition() {
