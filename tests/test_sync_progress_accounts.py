@@ -8,7 +8,11 @@ Two halves of the same bug live here:
   keyed per account now; the first test is the regression test for that.
 * ``GET /api/sync/progress`` served that whole mapping to every signed-in user,
   every account's error string included. It is filtered down to the caller's
-  own accounts, admins keeping the install-wide view.
+  own accounts, admins keeping the install-wide view. An entry with no
+  ``user_id`` belongs to nobody, so a non-admin never sees it.
+
+Entries also carry the account's ``display_name``, which is what lets the UI
+tell two accounts on the same platform apart.
 
 Neither half needs a database: the sync path runs against a stub pool and a
 stub platform worker, and the route takes a plain user dict.
@@ -78,12 +82,18 @@ def _stub_account_db(monkeypatch) -> list[tuple]:
     return status_calls
 
 
-def _account(account_id: int, external_id: str, credentials: dict | None = None) -> dict:
+def _account(
+    account_id: int,
+    external_id: str,
+    credentials: dict | None = None,
+    display_name: str | None = None,
+) -> dict:
     return {
         "id": account_id,
         "user_id": 1,
         "platform": "steam",
         "external_id": external_id,
+        "display_name": display_name,
         "credentials": credentials or {},
     }
 
@@ -94,7 +104,9 @@ async def test_two_accounts_on_one_platform_each_keep_their_own_progress(monkeyp
     monkeypatch.setattr(sync, "PLATFORMS", {"steam": _StubSteam})
     monkeypatch.setitem(sync._sync_progress, "accounts", {})
 
-    healthy = _account(11, _HEALTHY_EXTERNAL_ID, {"api_key": "STUBSTEAMKEYHEALTHY0001"})
+    healthy = _account(
+        11, _HEALTHY_EXTERNAL_ID, {"api_key": "STUBSTEAMKEYHEALTHY0001"}, display_name="dad"
+    )
     failing = _account(12, _FAILING_EXTERNAL_ID, {"api_key": _STUB_STEAM_KEY})
 
     await sync._sync_one_account(_Pool(), healthy)
@@ -108,13 +120,19 @@ async def test_two_accounts_on_one_platform_each_keep_their_own_progress(monkeyp
     assert done["games_seen"] == 2
     assert done["achievements_synced"] == 5
     assert done["error"] is None
-    assert (done["account_id"], done["platform"], done["user_id"]) == (11, "steam", 1)
+    assert (
+        done["account_id"], done["platform"], done["display_name"], done["user_id"]
+    ) == (11, "steam", "dad", 1)
 
     failed = accounts["12"]
     assert failed["status"] == "error"
     assert _STUB_STEAM_KEY not in failed["error"]
     assert "key=<redacted>" in failed["error"]
-    assert (failed["account_id"], failed["platform"], failed["user_id"]) == (12, "steam", 1)
+    # An account with no display name carries None, so the UI falls back to
+    # the bare platform label.
+    assert (
+        failed["account_id"], failed["platform"], failed["display_name"], failed["user_id"]
+    ) == (12, "steam", None, 1)
 
     # Both entries survive side by side — that is the fix.
     assert accounts["11"]["status"] == "done"
@@ -133,6 +151,31 @@ def test_progress_key_falls_back_to_platform_and_external_id():
 
 
 _OTHER_USER_ERROR = "stub failure: another household member's account"
+_UNOWNED_ERROR = "stub failure: an account with no owner"
+
+
+def _entry(
+    account_id: int,
+    platform: str,
+    user_id: int | None,
+    *,
+    display_name: str | None = None,
+    status: str = "done",
+    games_seen: int = 0,
+    achievements_synced: int = 0,
+    error: str | None = None,
+) -> dict:
+    """One progress entry in the shape _sync_one_account writes."""
+    return {
+        "account_id": account_id,
+        "platform": platform,
+        "display_name": display_name,
+        "user_id": user_id,
+        "status": status,
+        "games_seen": games_seen,
+        "achievements_synced": achievements_synced,
+        "error": error,
+    }
 
 
 def _seed_progress(monkeypatch) -> None:
@@ -142,33 +185,13 @@ def _seed_progress(monkeypatch) -> None:
         sync._sync_progress,
         "accounts",
         {
-            "11": {
-                "account_id": 11,
-                "platform": "steam",
-                "user_id": 1,
-                "status": "done",
-                "games_seen": 2,
-                "achievements_synced": 5,
-                "error": None,
-            },
-            "12": {
-                "account_id": 12,
-                "platform": "gog",
-                "user_id": 1,
-                "status": "error",
-                "games_seen": 0,
-                "achievements_synced": 0,
-                "error": "stub failure: my own account",
-            },
-            "21": {
-                "account_id": 21,
-                "platform": "steam",
-                "user_id": 2,
-                "status": "error",
-                "games_seen": 0,
-                "achievements_synced": 0,
-                "error": _OTHER_USER_ERROR,
-            },
+            "11": _entry(11, "steam", 1, display_name="dad", games_seen=2, achievements_synced=5),
+            "12": _entry(12, "gog", 1, status="error", error="stub failure: my own account"),
+            # Another household member's account, error string and all.
+            "21": _entry(21, "steam", 2, display_name="roomie", status="error", error=_OTHER_USER_ERROR),
+            # No owner at all (a pre-multi-user row, say): nobody's account, so
+            # a non-admin must not see it either — fail closed.
+            "31": _entry(31, "xbox", None, status="error", error=_UNOWNED_ERROR),
         },
     )
 
@@ -179,9 +202,14 @@ async def test_progress_route_hides_another_users_accounts_and_errors(monkeypatc
     body = await ops.sync_progress(user={"id": 1, "is_admin": False})
 
     assert set(body["accounts"]) == {"11", "12"}
+    assert body["accounts"]["11"]["display_name"] == "dad"
     assert body["accounts"]["12"]["error"] == "stub failure: my own account"
-    assert _OTHER_USER_ERROR not in str(body)
+    # Neither the other member's account nor the unowned one is served.
     assert "21" not in body["accounts"]
+    assert "31" not in body["accounts"]
+    assert _OTHER_USER_ERROR not in str(body)
+    assert _UNOWNED_ERROR not in str(body)
+    assert "roomie" not in str(body)
     # The run itself is install-wide, so its state stays global.
     assert body["running"] is False
     assert body["started_at"] == "2026-01-02T03:04:05+00:00"
@@ -193,5 +221,8 @@ async def test_progress_route_shows_every_account_to_an_admin(monkeypatch):
 
     body = await ops.sync_progress(user={"id": 1, "is_admin": True})
 
-    assert set(body["accounts"]) == {"11", "12", "21"}
+    assert set(body["accounts"]) == {"11", "12", "21", "31"}
+    assert body["accounts"]["21"]["display_name"] == "roomie"
     assert body["accounts"]["21"]["error"] == _OTHER_USER_ERROR
+    assert body["accounts"]["31"]["user_id"] is None
+    assert body["accounts"]["31"]["error"] == _UNOWNED_ERROR

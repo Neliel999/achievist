@@ -34,8 +34,8 @@ _sync_lock = asyncio.Lock()
 _sync_progress: dict = {
     "running": False,
     "started_at": None,
-    # account key -> {account_id, platform, user_id, status, games_seen,
-    #                 achievements_synced, error}
+    # account key -> {account_id, platform, display_name, user_id, status,
+    #                 games_seen, achievements_synced, error}
     "accounts": {},
 }
 
@@ -149,6 +149,7 @@ async def _sync_one_account(pool, account: dict) -> None:
     progress = {
         "account_id": account.get("id"),
         "platform": plat,
+        "display_name": account.get("display_name"),
         "user_id": account.get("user_id"),
         "status": "running",
         "games_seen": 0,

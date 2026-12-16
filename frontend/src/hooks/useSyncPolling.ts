@@ -74,13 +74,20 @@ export function useSyncPolling() {
           timer = window.setTimeout(tick, 2000);
         } else {
           if (wasRunning.current) {
-            // Entries are per account and labelled with their platform: two
-            // Steam logins can both fail, so the toast names each platform once.
-            const entries = Object.entries(p.accounts);
+            // Entries are per account, so several can share a platform. Group
+            // the failures by platform with their counts, so the number in the
+            // message and the names listed after it always agree.
+            const entries = Object.entries(p.accounts ?? {});
             const errors = entries.filter(([, s]) => s.status === "error");
             if (errors.length > 0) {
-              const plats = [...new Set(errors.map(([, s]) => s.platform))];
-              toast.error(`Sync finished with ${errors.length} error${errors.length > 1 ? "s" : ""}: ${plats.join(", ")}`);
+              const perPlatform = new Map<string, number>();
+              for (const [, s] of errors) {
+                perPlatform.set(s.platform, (perPlatform.get(s.platform) ?? 0) + 1);
+              }
+              const failed = [...perPlatform]
+                .map(([plat, n]) => (n > 1 ? `${plat} (x${n})` : plat))
+                .join(", ");
+              toast.error(`Sync finished with ${errors.length} error${errors.length > 1 ? "s" : ""}: ${failed}`);
             } else if (entries.length > 0) {
               toast.success("Sync complete");
             }

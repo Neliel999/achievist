@@ -29,7 +29,7 @@ async def sync_progress(user: dict = Depends(require_user)):
     # covers every enabled account whoever triggered it.
     progress = sync.sync_progress()
     accounts = progress["accounts"]
-    if not user.get("is_admin"):
+    if not user["is_admin"]:
         accounts = {
             key: entry for key, entry in accounts.items()
             if entry.get("user_id") == user["id"]

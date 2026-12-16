@@ -239,9 +239,10 @@ describe("motion preference attribute on <html>", () => {
 });
 
 describe("App sync progress", () => {
-  const syncingAccount = (accountId: number, gamesSeen: number) => ({
+  const syncingAccount = (accountId: number, gamesSeen: number, displayName: string | null) => ({
     account_id: accountId,
     platform: "steam",
+    display_name: displayName,
     user_id: 1,
     status: "running",
     games_seen: gamesSeen,
@@ -249,18 +250,33 @@ describe("App sync progress", () => {
     error: null,
   });
 
-  it("shows one chip per account, labelled by its platform", async () => {
+  it("shows one chip per account, disambiguated by display name", async () => {
     // Progress entries are keyed per account now: two Steam logins in one
-    // household keep two chips instead of overwriting each other.
+    // household keep two chips instead of overwriting each other, and the
+    // display name tells them apart.
     syncProgressState.value = {
       running: true,
       started_at: "2026-01-02T03:04:05+00:00",
-      accounts: { "11": syncingAccount(11, 3), "12": syncingAccount(12, 1) },
+      accounts: { "11": syncingAccount(11, 3, "dad"), "12": syncingAccount(12, 1, "kid") },
     };
     try {
       renderApp("/");
-      expect(await screen.findByText("steam: running · 3 games")).toBeTruthy();
-      expect(screen.getByText("steam: running · 1 games")).toBeTruthy();
+      expect(await screen.findByText("steam (dad): running · 3 games")).toBeTruthy();
+      expect(screen.getByText("steam (kid): running · 1 games")).toBeTruthy();
+    } finally {
+      syncProgressState.value = { running: false, started_at: null, accounts: {} };
+    }
+  });
+
+  it("falls back to the bare platform label for an account with no display name", async () => {
+    syncProgressState.value = {
+      running: true,
+      started_at: "2026-01-02T03:04:05+00:00",
+      accounts: { "21": syncingAccount(21, 2, null) },
+    };
+    try {
+      renderApp("/");
+      expect(await screen.findByText("steam: running · 2 games")).toBeTruthy();
     } finally {
       syncProgressState.value = { running: false, started_at: null, accounts: {} };
     }

@@ -375,6 +375,7 @@ export interface SyncProgress {
     {
       account_id: number | null;
       platform: string;
+      display_name: string | null;
       user_id: number | null;
       status: string;
       games_seen: number;

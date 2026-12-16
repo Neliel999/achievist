@@ -195,11 +195,12 @@ export default function App() {
 
         {running && progress && (
           <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted">
-            {/* One chip per syncing account, labelled by its platform: several
-                accounts on the same platform each keep their own progress. */}
-            {Object.entries(progress.accounts).map(([key, s]) => (
+            {/* One chip per syncing account, labelled by its platform — with the
+                account's display name when it has one, so two Steam logins in
+                one household are told apart instead of reading identically. */}
+            {Object.entries(progress.accounts ?? {}).map(([key, s]) => (
               <span key={key} className="rounded-md bg-ink-850 px-2 py-1">
-                {s.platform}: {s.status}
+                {s.display_name ? `${s.platform} (${s.display_name}): ${s.status}` : `${s.platform}: ${s.status}`}
                 {s.games_seen ? ` · ${s.games_seen} games` : ""}
               </span>
             ))}

@@ -4,11 +4,11 @@ A failed sync turns its exception into a message with
 ``msg = str(exc) or type(exc).__name__``, and httpx's error strings embed the
 request URL. Several platforms put their secret in that URL's query string
 (Steam syncs with ``?key=<api key>``), so the raw message used to land in the
-in-memory progress feed served by ``GET /api/sync/progress`` to any signed-in
-user, in ``linked_accounts.last_error``, and in ``sync_runs.detail`` — which
-also travels in database dumps. ``app.redact.scrub`` is the single choke point
-that redacts those values; these are DB-free tests of it and of the sink
-wiring in ``_sync_one_account``.
+in-memory progress feed behind ``GET /api/sync/progress`` — filtered to the
+caller's own accounts, admins seeing all — in ``linked_accounts.last_error``,
+and in ``sync_runs.detail``, which also travels in database dumps.
+``app.redact.scrub`` is the single choke point that redacts those values; these
+are DB-free tests of it and of the sink wiring in ``_sync_one_account``.
 
 Every secret below is a throwaway stub.
 """
