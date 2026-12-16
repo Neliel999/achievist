@@ -89,9 +89,6 @@ export function CommandPalette() {
   // of a later, more specific one.
   const seq = useRef(0);
   const close = useCallback(() => setOpen(false), []);
-  // Clicking the trigger focuses it, so useModal captures it as the opener
-  // and hands focus back to it when the palette closes.
-  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -151,7 +148,6 @@ export function CommandPalette() {
   return (
     <>
       <button
-        ref={triggerRef}
         onClick={() => setOpen(true)}
         aria-label="Search games and achievements"
         className="inline-flex items-center gap-2 rounded-lg border border-line/40 bg-ink-900/40 px-2.5 py-1.5 text-xs font-medium text-muted backdrop-blur-sm transition hover:bg-ink-800/60 hover:text-slate-200"

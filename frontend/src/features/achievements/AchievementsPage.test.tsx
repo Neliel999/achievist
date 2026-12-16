@@ -49,4 +49,27 @@ describe("AchievementsPage", () => {
     expect(row.tagName).toBe("A");
     expect(row.getAttribute("href")).toBe("/games/9");
   });
+
+  it("keeps the guide chip outside the row link on locked achievements", async () => {
+    // locked, so the GuideLink chip renders too — it must be a sibling of
+    // the row link, never nested inside it (<a> cannot descend from <a>)
+    vi.mocked(api.searchAchievements).mockResolvedValue({
+      total: 1,
+      page: 1,
+      achievements: [{ ...ACH, unlocked: false, unlocked_at: null }],
+    } as never);
+    render(
+      <MemoryRouter>
+        <AchievementsPage />
+      </MemoryRouter>,
+    );
+
+    // the row's accessible name carries the description; the guide's doesn't
+    const row = await screen.findByRole("link", { name: /win once/i });
+    expect(row.getAttribute("href")).toBe("/games/9");
+    const guide = screen.getByRole("link", { name: /guide for hollow victory/i });
+    expect(row.contains(guide)).toBe(false);
+    expect(row.closest("li")!.contains(guide)).toBe(true);
+    expect(guide.getAttribute("target")).toBe("_blank");
+  });
 });

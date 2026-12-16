@@ -170,58 +170,65 @@ export function AchievementsPage() {
             const art = imgUrl(a.sgdb_cover_url || a.game_icon_url);
             return (
               <li key={`${a.platform_game_id}-${a.platform_ach_id}`}>
-                {/* A real link: middle-click / open-in-new-tab work, screen
-                    readers announce a link, and Space no longer scrolls. */}
-                <Link
-                  to={`/games/${a.platform_game_id}`}
-                  className={`flex w-full items-center gap-3 rounded-lg border border-line bg-ink-850 p-2.5 text-left transition hover:border-ink-600 hover:bg-ink-800 ${isUnlocked ? "" : "opacity-70"}`}
+                {/* The row chrome lives on the wrapper so the guide chip can
+                    sit next to the link — an <a> can never nest inside the
+                    row's own <a>. The Link is the main area: middle-click /
+                    open-in-new-tab work, screen readers announce a link, and
+                    Space no longer scrolls the page. */}
+                <div
+                  className={`flex w-full items-center gap-3 rounded-lg border border-line bg-ink-850 p-2.5 transition hover:border-ink-600 hover:bg-ink-800 ${isUnlocked ? "" : "opacity-70"}`}
                 >
-                  <div className="relative h-11 w-11 flex-shrink-0 overflow-hidden rounded-md bg-ink-900">
-                    {a.icon_url ? (
-                      <img
-                        src={imgUrl(a.icon_url)} onError={imgUrlFallback}
-                        alt=""
-                        className={`h-full w-full object-cover ${isUnlocked ? "" : "grayscale"}`}
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-faint">
-                        <Trophy size={16} />
-                      </div>
-                    )}
-                    {!isUnlocked && (
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                        <Lock size={13} className="text-slate-300" />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-slate-100">{a.name || a.platform_ach_id}</div>
-                    {a.description && <div className="truncate text-xs text-muted">{a.description}</div>}
-                    <div className="mt-1 flex items-center gap-1.5 text-xs text-faint">
-                      <div className="h-4 w-4 flex-shrink-0 overflow-hidden rounded bg-ink-900">
-                        {art ? (
-                          <img src={art} onError={imgUrlFallback} alt="" className="h-full w-full object-cover" loading="lazy" />
-                        ) : (
-                          <Gamepad2 size={10} className="m-auto" />
-                        )}
-                      </div>
-                      <span className="truncate">{a.game_name}</span>
-                      <PlatformBadge platform={a.platform} />
+                  <Link
+                    to={`/games/${a.platform_game_id}`}
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left"
+                  >
+                    <div className="relative h-11 w-11 flex-shrink-0 overflow-hidden rounded-md bg-ink-900">
+                      {a.icon_url ? (
+                        <img
+                          src={imgUrl(a.icon_url)} onError={imgUrlFallback}
+                          alt=""
+                          className={`h-full w-full object-cover ${isUnlocked ? "" : "grayscale"}`}
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-faint">
+                          <Trophy size={16} />
+                        </div>
+                      )}
+                      {!isUnlocked && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                          <Lock size={13} className="text-slate-300" />
+                        </div>
+                      )}
                     </div>
-                  </div>
 
-                  <div className="flex-shrink-0 text-right">
-                    {a.rarity_pct != null && (
-                      <div className={`text-xs font-semibold ${RARITY_TIER_CLASS[rarityTier(a.rarity_pct)]}`}>
-                        {a.rarity_pct}%
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-slate-100">{a.name || a.platform_ach_id}</div>
+                      {a.description && <div className="truncate text-xs text-muted">{a.description}</div>}
+                      <div className="mt-1 flex items-center gap-1.5 text-xs text-faint">
+                        <div className="h-4 w-4 flex-shrink-0 overflow-hidden rounded bg-ink-900">
+                          {art ? (
+                            <img src={art} onError={imgUrlFallback} alt="" className="h-full w-full object-cover" loading="lazy" />
+                          ) : (
+                            <Gamepad2 size={10} className="m-auto" />
+                          )}
+                        </div>
+                        <span className="truncate">{a.game_name}</span>
+                        <PlatformBadge platform={a.platform} />
                       </div>
-                    )}
-                    {isUnlocked && fmtDate(a.unlocked_at) && (
-                      <div className="text-[11px] text-faint">{fmtDate(a.unlocked_at)}</div>
-                    )}
-                  </div>
+                    </div>
+
+                    <div className="flex-shrink-0 text-right">
+                      {a.rarity_pct != null && (
+                        <div className={`text-xs font-semibold ${RARITY_TIER_CLASS[rarityTier(a.rarity_pct)]}`}>
+                          {a.rarity_pct}%
+                        </div>
+                      )}
+                      {isUnlocked && fmtDate(a.unlocked_at) && (
+                        <div className="text-[11px] text-faint">{fmtDate(a.unlocked_at)}</div>
+                      )}
+                    </div>
+                  </Link>
 
                   {!isUnlocked && (
                     <GuideLink
@@ -229,10 +236,9 @@ export function AchievementsPage() {
                       gameName={a.game_name}
                       achievementName={a.name}
                       achievementGuideUrl={a.guide_url}
-                      onClick={(e) => e.stopPropagation()}
                     />
                   )}
-                </Link>
+                </div>
               </li>
             );
           })}
