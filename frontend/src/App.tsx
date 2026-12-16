@@ -142,7 +142,9 @@ export default function App() {
           className="pointer-events-none fixed inset-x-0 top-0 -z-5 h-48 bg-gradient-to-b from-ink-950 via-ink-950/75 to-transparent"
         />
       )}
-      <div className="mx-auto max-w-6xl px-3 py-4 sm:px-4 sm:py-6">
+      {/* pb-24 below sm is the clearance for the fixed bottom tab bar (Nav
+          becomes one there); sm:py-6 restores the desktop box exactly. */}
+      <div className="mx-auto max-w-6xl px-3 pt-4 pb-24 sm:px-4 sm:py-6">
         <div className="mb-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Trophy
@@ -154,31 +156,57 @@ export default function App() {
             </span>
           </div>
           <div className="flex items-center gap-2">
-          <CommandPalette />
-          <button
-            onClick={logout}
-            title={`Log out (${user.username})`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-line/40 bg-ink-900/40 px-2.5 py-1.5 text-xs font-medium text-muted backdrop-blur-sm transition hover:bg-ink-800/60 hover:text-slate-200"
-          >
-            <LogOut size={13} />
-            {user.username}
-          </button>
+            <CommandPalette />
+            {/* On a phone the sync action is this icon instead of the full
+                width button that sits under the summary at sm+: the first
+                screenful belongs to the tab content, not to a button row.
+                sm:hidden, not a conditional render, so the labelled button and
+                this one are never both in the accessibility tree. */}
+            <button
+              onClick={syncAll}
+              disabled={running}
+              aria-label="Sync all"
+              title="Sync all"
+              data-testid="sync-all-icon"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line/40 bg-ink-900/40 text-muted backdrop-blur-sm transition hover:bg-ink-800/60 hover:text-slate-200 disabled:opacity-60 sm:hidden"
+            >
+              <RefreshCw size={14} className={running ? "animate-spin" : ""} />
+            </button>
+            {/* aria-label as well as title: below sm the username span is
+                display:none, which would leave this an unnamed icon button. */}
+            <button
+              onClick={logout}
+              title={`Log out (${user.username})`}
+              aria-label={`Log out (${user.username})`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line/40 bg-ink-900/40 px-2.5 py-1.5 text-xs font-medium text-muted backdrop-blur-sm transition hover:bg-ink-800/60 hover:text-slate-200"
+            >
+              <LogOut size={13} />
+              {/* The username is what a 390px header drops first: the icon and
+                  the title still say what the button does. */}
+              <span className="hidden sm:inline">{user.username}</span>
+            </button>
           </div>
         </div>
 
         {summary && <SummaryBar summary={summary} />}
 
-        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {/* Below sm both children leave the flow — Nav is the fixed bottom tab
+            bar and this labelled button is an icon in the header — so the row
+            collapses to zero height on a phone and sm:mt-5 restores the
+            desktop spacing. */}
+        <div className="flex flex-col gap-3 sm:mt-5 sm:flex-row sm:items-center sm:justify-between">
           <Nav tab={tab} accountErrors={accountErrors} isAdmin={user.is_admin} />
           {/* shrink-0/nowrap/min-w: the tab bar is wide enough — and grew by a
               tab when Home landed — that on a mid-width viewport flex would
               otherwise squeeze this button until "Sync all" wrapped; the
               min-width keeps "Sync all" and "Syncing…" the same size so the
-              nav row doesn't reflow while a sync runs. */}
+              nav row doesn't reflow while a sync runs. max-sm:hidden (not
+              `hidden sm:inline-flex`): the skin already sets display, and this
+              way no desktop rule is ever emitted for it. */}
           <Button
             onClick={syncAll}
             disabled={running}
-            className="w-full min-w-28 shrink-0 whitespace-nowrap sm:w-auto"
+            className="max-sm:hidden w-full min-w-28 shrink-0 whitespace-nowrap sm:w-auto"
           >
             <RefreshCw size={15} className={running ? "animate-spin" : ""} />
             {running ? "Syncing…" : "Sync all"}
@@ -202,7 +230,8 @@ export default function App() {
             a transform now: the game backdrop moved to the shell-level
             RouteBackdrop, so there is no fixed layer left inside <main> for a
             transform to trap: a transformed ancestor becomes the containing
-            block for fixed descendants. */}
+            block for fixed descendants. The bottom tab bar above and
+            BackToTop below stay out here for that same reason. */}
         <AnimatePresence mode="wait">
           <motion.main
             ref={mainRef}

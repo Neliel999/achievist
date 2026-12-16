@@ -42,12 +42,26 @@ export function useToast() {
   return toastApi;
 }
 
-/** Mount once at the root (main.tsx). sonner's Toaster region is aria-live polite. */
+/**
+ * Mount once at the root (main.tsx). sonner's Toaster region is aria-live polite.
+ *
+ * mobileOffset below 600px (sonner's own mobile query, not our `sm`): the
+ * bottom tab bar is fixed to the viewport bottom on a phone, so a bottom-center
+ * toast would sit on top of the nav — hiding the tabs for every "Sync started"
+ * and for the 7s achievement toast. 3.5rem clears the 48px bar with a small
+ * gap, and the env() term keeps it clear of the home indicator. Desktop
+ * position and offset stay exactly as they were: --offset is untouched.
+ */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
-      <Toaster theme="dark" position="bottom-center" closeButton />
+      <Toaster
+        theme="dark"
+        position="bottom-center"
+        mobileOffset={{ bottom: "calc(3.5rem + env(safe-area-inset-bottom))" }}
+        closeButton
+      />
     </>
   );
 }

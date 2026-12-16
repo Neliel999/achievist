@@ -17,6 +17,12 @@ from urllib.parse import urljoin
 # wrapping regression showed up, and a roomy one.
 VIEWPORTS = [(1024, 900), (1280, 900), (1600, 900)]
 
+# The phone the mobile chrome is drawn for. Every mobile-only rule is gated
+# behind `sm` (640px), so checking this width and a desktop one together also
+# checks the gate itself.
+PHONE = (390, 844)
+DESKTOP = (1024, 900)
+
 # Counts the lines an element's text is laid out across. A Range over a text
 # node returns one client rect per line box, so a wrapped label reports more
 # than one — precisely the signal jsdom cannot give us.
@@ -81,6 +87,158 @@ async def test_header_labels_stay_on_one_line(page):
             tab = tabs.nth(i)
             label = (await tab.inner_text()).strip()
             assert await _lines(tab) == 1, f"nav tab '{label}' wrapped at {width}px wide"
+
+
+async def test_phone_never_scrolls_sideways(page):
+    """The bottom bar packs icon+label tabs for up to nine routes onto 390px.
+    A bar that spills sideways takes the whole page with it — the failure mode
+    this file exists for, at the width where it matters most.
+
+    Home is deliberately not in the sweep: it scrolls 3px sideways at 390px on
+    its own, through the chase-list header's long `shrink-0` button
+    (HomePage.tsx:359). That predates this chrome and this change neither
+    causes it nor touches it (the shell container keeps its px-3), so it needs
+    its own fix rather than a loosened assertion here.
+    """
+    await _settle(page, *PHONE)
+    # One route would do — the header, strip and bar are on all of them — but a
+    # page with a toolbar, a list and a table is where the shell's edges show.
+    for route in ["games", "achievements", "leaderboard"]:
+        await page.locator(f'nav a[href="/{route}"]').click()
+        await page.wait_for_url(f"**/{route}")
+        await page.wait_for_timeout(400)  # let the page transition settle
+        overflow = await page.evaluate(
+            "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+        assert overflow <= 1, f"{route} overflows its viewport by {overflow}px at {PHONE[0]}px wide"
+
+
+async def test_tab_bar_is_a_fixed_bottom_bar_on_a_phone_only(page):
+    """position:fixed at 390px is what keeps the tabs under the thumb; the sm
+    gate is what keeps the desktop row exactly where it was.
+
+    The bar's height is its scroll row plus the safe-area padding, so the row is
+    what gets measured: on a notched phone paddingBottom is not zero and the
+    padded <nav> box would grow by exactly that inset.
+    """
+    nav = page.locator("nav")
+    await _settle(page, *PHONE)
+    layout_width = await page.evaluate("() => document.documentElement.clientWidth")
+
+    phone = await nav.evaluate(
+        """(el) => {
+            const s = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            const row = el.firstElementChild.getBoundingClientRect();
+            return {
+                position: s.position,
+                z: s.zIndex,
+                belowViewport: Math.round(window.innerHeight - r.bottom),
+                height: Math.round(r.height),
+                width: Math.round(r.width),
+                paddingBottom: parseFloat(s.paddingBottom) || 0,
+                rowHeight: Math.round(row.height),
+            };
+        }"""
+    )
+    assert phone["position"] == "fixed", "the tab bar is not fixed on a phone"
+    assert phone["belowViewport"] == 0, "the tab bar does not reach the bottom edge"
+    assert phone["width"] == layout_width, "the tab bar does not span the viewport"
+    # above the content, below the profile modal (z-60) and the palette (z-70)
+    assert phone["z"] == "40"
+    # an icon plus a 10px label, not the desktop row
+    assert phone["rowHeight"] <= 60, f"the bottom bar's row is {phone['rowHeight']}px tall"
+    # and the bar's own box is that row plus the bottom inset (± the 1px top
+    # border), whatever the inset happens to be on the device running this
+    assert abs(phone["height"] - (phone["rowHeight"] + phone["paddingBottom"])) <= 2, (
+        f"bar is {phone['height']}px, row {phone['rowHeight']}px + "
+        f"padding {phone['paddingBottom']}px"
+    )
+
+    # the gate itself: `sm` is width>=640px, so 639 still gets the bar and 640
+    # is the first width that must be the plain desktop row again
+    for width, expected in [(639, "fixed"), (640, "static"), (DESKTOP[0], "static")]:
+        await _settle(page, width, 900)
+        position = await nav.evaluate("(el) => getComputedStyle(el).position")
+        assert position == expected, f"nav is {position} at {width}px wide, expected {expected}"
+
+
+async def test_bottom_bar_never_lands_on_the_last_content_row_on_a_phone(page):
+    """The shell container's pb-24 is the bar's clearance: scrolled to the very
+    bottom of a tab route, the last content row must end above the bar rather
+    than behind it.
+
+    /games is the route to check; with two seeded games it fits in one screen,
+    so /achievements (taller than the 844px viewport) is where the clearance is
+    actually exercised — asserting that at least one of them really scrolled is
+    what stops this passing for the trivial reason.
+    """
+    await _settle(page, *PHONE)
+    did_scroll = False
+    for route in ["games", "achievements"]:
+        await page.locator(f'nav a[href="/{route}"]').click()
+        await page.wait_for_url(f"**/{route}")
+        await page.wait_for_timeout(400)  # let the page transition settle
+        await page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+        await page.wait_for_timeout(250)
+        bar_top, row_bottom, scrolled = await page.evaluate(
+            """() => {
+                const bar = document.querySelector('nav');
+                const rows = document.querySelectorAll('main > *');
+                const last = rows[rows.length - 1];
+                return [
+                    Math.round(bar.getBoundingClientRect().top),
+                    Math.round(last.getBoundingClientRect().bottom),
+                    window.scrollY > 0,
+                ];
+            }"""
+        )
+        assert row_bottom <= bar_top, (
+            f"on /{route} the last content row ends {row_bottom - bar_top}px below the tab bar's top"
+        )
+        did_scroll = did_scroll or scrolled
+    assert did_scroll, "no route was tall enough to scroll — the clearance check proved nothing"
+
+
+async def test_sync_all_is_an_icon_on_a_phone_and_a_labelled_button_on_desktop(page):
+    """One sync control per layout, never both: the labelled button is
+    desktop-only and the icon takes over below sm."""
+    await _settle(page, *PHONE)
+    sync = page.get_by_role("button", name="Sync all")
+    assert await sync.count() == 1, "expected exactly one sync control on a phone"
+    assert (await sync.inner_text()).strip() == "", "the phone still shows a labelled Sync all"
+
+    await _settle(page, *DESKTOP)
+    sync = page.get_by_role("button", name="Sync all")
+    assert await sync.count() == 1, "expected exactly one sync control on desktop"
+    assert (await sync.inner_text()).strip() == "Sync all"
+    # still one line — the wrap this file was written for
+    assert await _lines(sync) == 1, "'Sync all' wrapped at desktop width"
+
+
+async def test_tab_content_reaches_the_first_screenful_on_a_phone(page):
+    """Issue #75: header, summary strip and tabs must leave the tab content
+    itself on the first screen, instead of spending it on chrome."""
+    await _settle(page, *PHONE)
+
+    # reach a content route the way a thumb would
+    await page.locator("nav a", has_text="Games").click()
+    await page.wait_for_url("**/games")
+
+    top = await page.locator("main").evaluate("(el) => Math.round(el.getBoundingClientRect().top)")
+    assert top < PHONE[1], f"<main> starts {top}px down, past the {PHONE[1]}px viewport"
+    # not merely 'within the viewport': the chrome should cost a quarter of the
+    # screen at most (header + strip + spacing is ~145px at 390px wide)
+    assert top <= PHONE[1] // 4, f"<main> starts {top}px down — the chrome eats the first screen"
+
+    # the summary is the strip on a phone, and the strip really is a strip
+    strip = page.get_by_test_id("summary-strip-stats")
+    assert await strip.is_visible(), "the phone summary strip is not visible"
+    box = await strip.bounding_box()
+    assert box and box["height"] <= 40, f"the phone summary is {box and box['height']}px tall"
+
+    await _settle(page, *DESKTOP)
+    assert not await page.get_by_test_id("summary-strip-stats").is_visible()
 
 
 async def test_search_palette_opens_on_ctrl_k_and_finds_a_real_game(page):

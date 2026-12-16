@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useSearchParams } from "react-router-dom";
+import { useAppStore } from "./store/appStore";
 
 /**
  * Routing tests for the app shell: tabs are real routes now, so navigation,
@@ -189,5 +190,69 @@ describe("App routing", () => {
     fireEvent.click(screen.getByRole("button", { name: "set-deck-param" }));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/games?deck=1"));
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The mobile chrome is one shell, restyled below sm — not a second header and
+   * a second nav. jsdom has no layout engine and evaluates no media query, so
+   * these assert the breakpoint gates (the classes) and the wiring; what
+   * actually paints at 390px is e2e/test_layout.py's job.
+   */
+  it("carries one nav and one sync control per layout, each gated to its side", () => {
+    renderApp("/");
+
+    // a mobile bar plus the desktop row would double every 'nav a' selector
+    // and every aria-current
+    expect(screen.getAllByRole("navigation")).toHaveLength(1);
+
+    // both controls share the "Sync all" name on purpose: only one of them is
+    // in the accessibility tree at a time, so a screen reader never sees two.
+    const syncButtons = screen.getAllByRole("button", { name: "Sync all" });
+    expect(syncButtons).toHaveLength(2);
+
+    const icon = screen.getByTestId("sync-all-icon");
+    expect(icon.className).toContain("sm:hidden"); // header icon: below sm only
+    expect(icon.textContent).toBe(""); // icon only, no label
+
+    const labelled = syncButtons.find((b) => b !== icon);
+    expect(labelled?.textContent).toContain("Sync all");
+    expect(labelled?.className).toContain("max-sm:hidden"); // row button: sm and up
+  });
+
+  it("drops the username from the logout control below sm", () => {
+    renderApp("/");
+    const logout = screen.getByTitle("Log out (tester)");
+    const username = within(logout).getByText("tester");
+    expect(username.className).toContain("hidden");
+    expect(username.className).toContain("sm:inline");
+    // with the span hidden the icon is all that is left on a phone, so the
+    // control needs a name of its own (title alone is a tooltip, not a label)
+    expect(logout.getAttribute("aria-label")).toBe("Log out (tester)");
+  });
+
+  it("wires the header sync icon to the same syncAll handler as the button", async () => {
+    toastMock.info.mockClear();
+    renderApp("/");
+
+    fireEvent.click(screen.getByTestId("sync-all-icon"));
+
+    await waitFor(() => expect(toastMock.info).toHaveBeenCalledWith("Sync started"));
+  });
+
+  it("disables the header sync icon while a sync is running", async () => {
+    renderApp("/");
+    // The on-mount poll seeds the store with a finished run and only re-arms
+    // while one is running, so wait for that first tick: what this test sets
+    // afterwards is then stable for the rest of the assertion.
+    await waitFor(() => expect(useAppStore.getState().progress?.running).toBe(false));
+
+    act(() => useAppStore.setState({ progress: { running: true, started_at: null, platforms: {} } }));
+
+    expect(screen.getByTestId("sync-all-icon")).toBeDisabled();
+    // same flag, same disabled state on the labelled desktop button — which by
+    // then reads "Syncing…" (jsdom applies no media query, so both are here)
+    expect(screen.getByRole("button", { name: "Syncing…" })).toBeDisabled();
+
+    act(() => useAppStore.setState({ progress: null }));
   });
 });
