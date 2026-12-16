@@ -56,18 +56,27 @@ jobs:
     # Recompile in place — pip-compile keeps the pins already present in the
     # checked-out lockfiles — then fail on any diff: the committed lockfiles
     # must match the .in files. pip-tools is pinned to the version that
-    # generated them so the output is byte-stable.
+    # generated them so the output is byte-stable. The npm lockfile gets the
+    # same treatment: re-resolve with --package-lock-only and fail on any
+    # diff, so the committed lockfile is exactly what `npm ci` installs in CI
+    # and in the Docker image (issue #89).
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - run: pip install pip-tools==7.6.2
       - run: |
           pip-compile --generate-hashes --output-file=requirements.txt requirements.in
           pip-compile --generate-hashes --output-file=requirements-dev.txt requirements-dev.in
           git diff --exit-code -- requirements.txt requirements-dev.txt
+      - run: npm install --package-lock-only
+        working-directory: frontend
+      - run: git diff --exit-code -- frontend/package-lock.json
 
   e2e-browser:
     # Browser smoke tests: real layout, which jsdom cannot check. Needs the

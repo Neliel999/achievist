@@ -1,8 +1,11 @@
 # ── Frontend build stage ─────────────────────────────────────────────────────
 FROM node:22-slim AS frontend
 WORKDIR /build
-COPY frontend/package.json frontend/package-lock.json* ./
-RUN npm install
+# Lockfile is copied by exact name (no glob) so the build fails when it is
+# missing, and npm ci fails when it is out of sync with package.json — the
+# image then resolves the same versions as CI (issue #89).
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
 COPY frontend ./
 # Vite is configured to output to ../app/webdist
 RUN mkdir -p /app/webdist && npm run build
