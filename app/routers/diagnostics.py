@@ -48,18 +48,19 @@ async def diagnostics_logs(
     name still never leaves the server.
     """
     response.headers["Cache-Control"] = "no-store"
+    pool = await get_pool()
+    async with pool.connection() as conn:
+        accounts = await list_all_accounts(conn)
+    extra_secrets = [
+        value
+        for row in accounts
+        for value in (row.get("credentials") or {}).values()
+        if isinstance(value, str)
+    ]
     try:
-        pool = await get_pool()
-        async with pool.connection() as conn:
-            accounts = await list_all_accounts(conn)
-        extra_secrets = [
-            value
-            for row in accounts
-            for value in (row.get("credentials") or {}).values()
-            if isinstance(value, str)
-        ]
         lines = logbuf.read(level=level, limit=limit, extra_secrets=extra_secrets)
     except ValueError as e:
+        # Only the level parse raises ValueError; DB errors stay 500s.
         raise HTTPException(status_code=400, detail=str(e)) from e
     return {
         "lines": lines,
