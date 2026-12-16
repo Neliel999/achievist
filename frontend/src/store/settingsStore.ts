@@ -46,6 +46,16 @@ export const useSettings = create<Settings>()(
   ),
 );
 
+/**
+ * Applies the motion preference as data-motion on <html>: theme.css selects
+ * :root[data-motion=...]. "full" removes the attribute so no rule matches.
+ */
+export function applyMotion(pref: MotionPref) {
+  const root = document.documentElement;
+  if (pref === "full") root.removeAttribute("data-motion");
+  else root.setAttribute("data-motion", pref);
+}
+
 /** Applies the accent preset as CSS vars (TW4 utilities reference the vars). */
 export function applyAccent(presetKey: string) {
   const preset = ACCENT_PRESETS[presetKey] ?? ACCENT_PRESETS.azure;

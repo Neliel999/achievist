@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useSearchParams } from "react-router-dom";
+import { useSettings } from "./store/settingsStore";
 
 /**
  * Routing tests for the app shell: tabs are real routes now, so navigation,
@@ -189,5 +190,26 @@ describe("App routing", () => {
     fireEvent.click(screen.getByRole("button", { name: "set-deck-param" }));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/games?deck=1"));
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("motion preference attribute on <html>", () => {
+  afterEach(() => {
+    act(() => useSettings.getState().set({ motion: "full" }));
+    document.documentElement.removeAttribute("data-motion");
+  });
+
+  it.each(["reduced", "off"] as const)('sets data-motion="%s" on <html> for that preference', (pref) => {
+    act(() => useSettings.getState().set({ motion: pref }));
+    renderApp("/");
+    expect(document.documentElement.getAttribute("data-motion")).toBe(pref);
+  });
+
+  it('removes data-motion from <html> when the preference is "full"', () => {
+    act(() => useSettings.getState().set({ motion: "reduced" }));
+    renderApp("/");
+    expect(document.documentElement.getAttribute("data-motion")).toBe("reduced");
+    act(() => useSettings.getState().set({ motion: "full" }));
+    expect(document.documentElement.getAttribute("data-motion")).toBeNull();
   });
 });
