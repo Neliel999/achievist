@@ -120,14 +120,24 @@ Copy `.env.example` to `.env` for these — none are required to start the app:
 
 | Variable | Purpose |
 |---|---|
+| `DATABASE_URL` | Postgres DSN — set by docker-compose; override in `.env` only for non-compose runs (default `postgresql://pantheon:pantheon@db:5432/pantheon`) |
 | `XBOX_CLIENT_ID` | Required for Xbox sign-in (see above) |
 | `SYNC_INTERVAL_HOURS`, `REQUEST_DELAY_SECONDS` | Sync scheduling / per-request throttling |
 | `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | Portrait cover art fallback (Twitch dev app) |
 | `SGDB_API_KEY` | SteamGridDB landscape cover art (preferred over IGDB) |
-| `EXOPHASE_*` | Xbox 360 locked-achievement import from exophase.com |
+| `GOOGLE_SEARCH_API_KEY` / `GOOGLE_SEARCH_ENGINE_ID` | Optional Google Custom Search for exact TrueAchievements/TrueSteamAchievements achievement URLs (their site blocks server-side scraping); free tier 100 queries/day |
+| `EXOPHASE_PLAYER_ID` / `EXOPHASE_ACCESS_TOKEN` | Xbox 360 locked-achievement import from exophase.com |
 | `BACKUP_KEEP_COUNT`, `BACKUP_INTERVAL_HOURS` | Backup retention count / schedule (defaults: 14 kept, every 24h) |
 | `COOKIE_SECURE` | `auto` (default), `true`, or `false` — whether the session cookie carries the Secure flag |
+| `ADMIN_PASSWORD` | Password for the admin account created by the legacy single-user migration; unset = a random one written to `/data/admin_initial_password.txt` |
+| `APP_VERSION` | Version string reported by GET /api/diagnostics (default `dev`) |
 | `IMG_PROXY_*` | Same-origin image proxy tuning (see "Image proxy" below) |
+| `STEAM_API_KEY` + `STEAM_ID`, `RA_USERNAME` + `RA_API_KEY` (+ `RA_TARGET_USER`), `XBOX_REFRESH_TOKEN`, `WARGAMING_APP_ID` + `WARGAMING_NICKNAME` (+ `WARGAMING_REGION`), `GW2_API_KEY`, `GOG_CLIENT_ID` / `GOG_CLIENT_SECRET` | Legacy `.env` account credentials — read once at startup to migrate an old `.env` into the DB; accounts are connected in the UI now, so leave these unset on new installs |
+
+This table is exhaustive: every variable `app/config.py` reads appears here
+and in `.env.example`, and vice versa (`IMG_PROXY_*` expands to the ten
+`IMG_PROXY_` variables listed in `.env.example` and described under "Image
+proxy" below). Keep the three in sync when adding a variable.
 
 ## Image proxy
 
