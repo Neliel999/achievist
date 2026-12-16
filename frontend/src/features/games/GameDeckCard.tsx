@@ -199,6 +199,7 @@ export function GameDeckCard({
                     game={{ ...m, sgdb_cover_url: m.sgdb_cover_url ?? deck.cover_url }}
                     to={`/games/${m.platform_game_id}`}
                     onClick={onOpen}
+                    showRemaining={showRemaining}
                     artLayoutId={`deck-art-${m.platform_game_id}`}
                   />
                 </motion.div>
