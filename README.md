@@ -127,6 +127,28 @@ Copy `.env.example` to `.env` for these — none are required to start the app:
 | `EXOPHASE_*` | Xbox 360 locked-achievement import from exophase.com |
 | `BACKUP_KEEP_COUNT`, `BACKUP_INTERVAL_HOURS` | Backup retention count / schedule (defaults: 14 kept, every 24h) |
 | `COOKIE_SECURE` | `auto` (default), `true`, or `false` — whether the session cookie carries the Secure flag |
+| `IMG_PROXY_*` | Same-origin image proxy tuning (see "Image proxy" below) |
+
+## Image proxy
+
+Covers, icons and avatars are stored as raw third-party CDN URLs, and the browser
+fetches them directly. On a client that cannot reach those hosts (e.g. a phone
+on a VPN exit node) nothing renders. `GET /api/img?url=…` fixes that: the
+backend fetches the image server-side and serves it same-origin, behind a host
+allowlist (the CDN hosts the app actually stores, plus `IMG_PROXY_EXTRA_HOSTS`)
+so the endpoint cannot be used as an open proxy. Responses are cached on disk
+(`IMG_PROXY_CACHE_DIR`, default `/data/img_cache`) with a TTL, evicted oldest
+first up to `IMG_PROXY_MAX_MB`; previously cached images keep rendering even
+when an upstream host is down (stale-if-error). The endpoint is public,
+rate-limited per IP (`IMG_PROXY_RATE_LIMIT` per `IMG_PROXY_RATE_WINDOW_SECONDS`),
+capped at `IMG_PROXY_MAX_INFLIGHT` concurrent upstream fetches and
+`IMG_PROXY_MAX_IMAGE_MB` per image, and only ever serves `image/*` content
+types (anything else, including SVG, is downgraded to
+`application/octet-stream`) with `nosniff` + a sandboxed CSP. To proxy a custom
+host (e.g. a self-hosted Nextcloud), add it to `IMG_PROXY_EXTRA_HOSTS` **and**
+to `KNOWN_HOSTS` in `frontend/src/lib/imgUrl.ts`. Do not add wildcard-DNS
+domains (`*.nip.io`, `*.sslip.io`, …) or public suffixes (`co.uk`) — the
+validation is syntactic, not a trust boundary.
 
 ## Backups
 

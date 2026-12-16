@@ -5,6 +5,8 @@ from html.parser import HTMLParser
 
 import httpx
 
+from app.http import make_client
+
 log = logging.getLogger(__name__)
 
 _API = "https://api.exophase.com"
@@ -43,6 +45,23 @@ def _to_slug(name: str) -> str:
     s = s.replace("'", "").replace("’", "")  # strip apostrophes before hyphenating
     s = re.sub(r"[^a-z0-9]+", "-", s)
     return s.strip("-")
+
+
+# Manual slug aliases for games with abbreviated/different names in our DB vs Exophase
+_EXOPHASE_TITLE_ALIASES: dict[str, str] = {
+    "pgr-4": "project-gotham-racing-4",
+    "pgr-3": "project-gotham-racing-3",
+    "gta-iv": "grand-theft-auto-iv",
+    "gta-iv-pc": "grand-theft-auto-iv",
+    "modern-warfare": "call-of-duty-4-modern-warfare",
+    "brothers-in-arms-hh": "brothers-in-arms-hells-highway",
+    "nfs-undercover": "need-for-speed-undercover",
+    "nfs-prostreet": "need-for-speed-prostreet",
+    "guitar-hero-iii": "guitar-hero-iii-legends-of-rock",
+    "medal-of-honor-airborne": "moh-airborne",
+    "alone-in-the-dark": "alone-in-the-dark-2008",
+    "kane-and-lynch-deadmen": "kane-lynch-dead-men",
+}
 
 
 async def fetch_games_list(
@@ -158,7 +177,7 @@ async def fetch_earned(master_playerid: int, game_id: int) -> dict[str, dict]:
     last = 9999999999999
     seen: set[int] = set()
 
-    async with httpx.AsyncClient(timeout=30, headers=_BASE_HEADERS) as client:
+    async with make_client(timeout=30, headers=_BASE_HEADERS) as client:
         while True:
             resp = await client.get(
                 f"{_API}/public/player/{master_playerid}/game/{game_id}/earned",
@@ -204,7 +223,7 @@ async def fetch_earned(master_playerid: int, game_id: int) -> dict[str, dict]:
 async def fetch_game_page_icons(exo_slug: str, page_type: str = "achievements") -> dict[str, str]:
     """Scrape the Exophase game achievements/challenges page for all icons (earned + locked)."""
     url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+    async with make_client(timeout=30, follow_redirects=True) as client:
         resp = await client.get(url, headers=_PAGE_HEADERS)
     if resp.status_code != 200:
         log.warning("Exophase game page HTTP %d for %s", resp.status_code, exo_slug)
@@ -331,7 +350,7 @@ async def fetch_game_page_awards(exo_slug: str, page_type: str = "achievements")
     silently returns nothing at all on pages like EA's (see _AwardsPageParser).
     """
     url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+    async with make_client(timeout=30, follow_redirects=True) as client:
         resp = await client.get(url, headers=_PAGE_HEADERS)
     if resp.status_code != 200:
         log.warning("Exophase game page HTTP %d for %s", resp.status_code, exo_slug)
@@ -454,7 +473,11 @@ async def sync_environment(
     vars when a user hasn't set their own.
     """
     from datetime import datetime
-    from app import config, db
+
+    from app import config
+    from app.db.accounts import delete_other_accounts_for_platform, upsert_linked_account
+    from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+    from app.db.games import upsert_platform_game, upsert_user_game
 
     if not player_id or not access_token:
         raise RuntimeError(
@@ -464,14 +487,14 @@ async def sync_environment(
         )
     delay = config.REQUEST_DELAY_SECONDS
 
-    linked_id = await db.upsert_linked_account(conn, account["user_id"], platform_key, account["external_id"])
+    linked_id = await upsert_linked_account(conn, account["user_id"], platform_key, account["external_id"])
     # Collapse any stray duplicate row left behind by a previous, differently
     # keyed version of this platform (e.g. Ubisoft used to be keyed by the
     # user's real username; this always uses the fixed connect-time id).
-    await db.delete_other_accounts_for_platform(conn, account["user_id"], platform_key, account["external_id"])
-    earned_cache = await db.get_earned_counts(conn, linked_id)
+    await delete_other_accounts_for_platform(conn, account["user_id"], platform_key, account["external_id"])
+    earned_cache = await get_earned_counts(conn, linked_id)
 
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with make_client(timeout=30) as client:
         games = await fetch_environment_games(
             client, player_id, access_token, environment,
         )
@@ -492,8 +515,8 @@ async def sync_environment(
         exo_slug = g["exo_slug"]
 
         worker._inc("games_seen")
-        pg_id = await db.upsert_platform_game(conn, platform_key, exo_slug, g["title"], g["cover"], total)
-        await db.upsert_user_game(conn, linked_id, pg_id, 0, g["earned_awards"], total, None)
+        pg_id = await upsert_platform_game(conn, platform_key, exo_slug, g["title"], g["cover"], total)
+        await upsert_user_game(conn, linked_id, pg_id, 0, g["earned_awards"], total, None)
 
         # One-time cleanup for rows stored before _dedupe_awards() existed —
         # runs unconditionally (cheap, no network) even when the cache below
@@ -532,11 +555,11 @@ async def sync_environment(
                     earned_info = cand
             is_unlocked = earned_info is not None or a.get("locked") is False
             icon = (earned_info or {}).get("icon") or a.get("icon")
-            db_ach_id = await db.upsert_achievement(
+            db_ach_id = await upsert_achievement(
                 conn, pg_id, slug, a.get("name") or _humanize(slug), a.get("description"),
                 icon, _to_int(a.get("points")), _to_float(a.get("rarity_pct")),
             )
-            await db.upsert_user_achievement(
+            await upsert_user_achievement(
                 conn, linked_id, db_ach_id, is_unlocked,
                 _parse_ts((earned_info or {}).get("timestamp")),
             )
@@ -550,7 +573,7 @@ async def fetch_earned_icons(
     last = 9999999999999
     seen: set[int] = set()
 
-    async with httpx.AsyncClient(timeout=30, headers=_BASE_HEADERS) as client:
+    async with make_client(timeout=30, headers=_BASE_HEADERS) as client:
         while True:
             resp = await client.get(
                 f"{_API}/public/player/{master_playerid}/game/{game_id}/earned",

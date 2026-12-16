@@ -6,9 +6,12 @@
 # keep fan-outs cheap. If a worker's output quality regresses, bump its role
 # back up here — one line.
 modelRoles:
-  lead: "mistral/mistral-large-4-0:high"
-  dev: "mistral/deepseek-v4-1-flash-1017"
-  test: "mistral/deepseek-v4-1-flash-1017"
+  # lead: "mistral/mistral-large-4-0:high"
+  lead: "zai/glm-5.4:low"
+  # dev: "mistral/deepseek-v4-1-flash-1017"
+  dev: "zai/glm-5.3-flash"
+  # test: "mistral/deepseek-v4-1-flash-1017"
+  test: "zai/glm-5.3-flash"
 # Bundled agents (task/scout/sonic/reviewer/security-reviewer) have no project
 # frontmatter of ours, so route them to the flash roles here.
 task:

@@ -5,9 +5,10 @@ description: Git worktree/branch discipline for the achievist fork: sibling work
 
 From AGENTS.md (canonical):
 
-- Main clone: `~/Projects/achievist`, checked out on `stable`.
-- Work happens in a SIBLING worktree:
-  `cd ~/Projects/achievist && git worktree add ../achievist-<topic> -b <topic> dev`
+- Main clone: `~/Projects/Achievist/achievist`, checked out on `dev`
+  (`~/Projects/achievist` is a symlink to it).
+- Work happens in a SIBLING worktree under the group root:
+  `cd ~/Projects/Achievist/achievist && git worktree add ../<topic> -b <topic> dev`
 - NEVER commit on the `main`/`dev`/`stable` checkouts directly. `main` is a
   fast-forward-only mirror of upstream — never commit there at all.
 - One fix = one small conventional-commit (`fix(psn): ...`, `feat(...):`,
@@ -20,6 +21,7 @@ From AGENTS.md (canonical):
   branch protection on origin/dev blocks direct pushes. After the PR merges,
   delete the branch locally and on origin.
 - stable accepts ONLY the promotion PR from dev (head=dev), enforced by the
-  `stable-pr-guard` check in test.yml plus branch protection (green checks +
-  1 approving review). Never open any other PR against stable.
+  `stable-pr-guard` check in test.yml plus branch protection (green checks;
+  review count is 0 because a single maintainer cannot self-approve — the
+  merge click is the human gate). Never open any other PR against stable.
 - When upstream moves, use the `rebase-stable` skill instead of merging.

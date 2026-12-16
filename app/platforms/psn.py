@@ -5,7 +5,15 @@ from datetime import datetime
 
 import httpx
 
-from app import config, db
+from app import config
+from app.db.accounts import upsert_linked_account
+from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+from app.db.games import (
+    get_psn_games_missing_trophy_details,
+    upsert_platform_game,
+    upsert_user_game,
+)
+from app.http import make_client
 from app.platforms.base import Platform
 from app.psn_auth import get_access_token, auth_headers
 
@@ -42,6 +50,24 @@ def _play_minutes(duration: str | None) -> int:
         return 0
     hours, minutes, _seconds = (int(g or 0) for g in m.groups())
     return hours * 60 + minutes
+
+
+def _normalize_console(value: str | None) -> str | None:
+    """Normalize PSN trophyTitlePlatform to uppercase comma-joined tokens.
+
+    PSN returns e.g. "PS4", "PS5", "PS3,PSVITA" for cross-buy titles, and
+    "PSPC" for PS5 games whose trophy list is shared with PC — canonicalized
+    to "PC". Tokens are uppercased, deduped preserving order; unknown tokens
+    are kept (forward-compat). Empty/missing -> None.
+    """
+    if not value:
+        return None
+    tokens = []
+    for tok in value.split(","):
+        tok = {"PSPC": "PC"}.get(tok.strip().upper(), tok.strip().upper())
+        if tok and tok not in tokens:
+            tokens.append(tok)
+    return ",".join(tokens) if tokens else None
 
 
 def _parse_datetime(value: str | None) -> datetime | None:
@@ -183,13 +209,13 @@ class PSNPlatform(Platform):
         access_token = await get_access_token()
         headers = auth_headers(access_token)
 
-        linked_id = await db.upsert_linked_account(conn, account["user_id"], "psn", online_id)
-        earned_cache = await db.get_earned_counts(conn, linked_id)
+        linked_id = await upsert_linked_account(conn, account["user_id"], "psn", online_id)
+        earned_cache = await get_earned_counts(conn, linked_id)
         # Games stored before trophy details were fetched are re-fetched even
         # when nothing new was earned, or they'd keep their placeholder names.
-        missing_details = await db.get_psn_games_missing_trophy_details(conn)
+        missing_details = await get_psn_games_missing_trophy_details(conn)
 
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with make_client(timeout=30) as client:
             account_id = await _resolve_account_id(client, headers, online_id)
 
             titles: list[dict] = []
@@ -229,13 +255,17 @@ class PSNPlatform(Platform):
                 if not np_comm_id or total == 0:
                     continue
 
-                is_ps5 = "PS5" in (title.get("trophyTitlePlatform") or "")
+                platform_str = title.get("trophyTitlePlatform") or ""
+                is_ps5 = "PS5" in platform_str
                 service_name = "trophy2" if is_ps5 else "trophy"
 
                 self._inc("games_seen")
                 minutes, last_played_at = playtime.get(np_comm_id, (0, None))
-                pg_id = await db.upsert_platform_game(conn, "psn", np_comm_id, name, icon, total)
-                await db.upsert_user_game(conn, linked_id, pg_id, minutes, earned_total, total, last_played_at)
+                pg_id = await upsert_platform_game(
+                    conn, "psn", np_comm_id, name, icon, total,
+                    psn_console=_normalize_console(platform_str),
+                )
+                await upsert_user_game(conn, linked_id, pg_id, minutes, earned_total, total, last_played_at)
 
                 cached = earned_cache.get(np_comm_id)
                 if (cached and cached["earned"] == earned_total and cached["stored"] >= total > 0
@@ -277,7 +307,7 @@ class PSNPlatform(Platform):
                     detail = details.get(trophy_id) or {}
                     trophy_type = t.get("trophyType") or "bronze"
                     rarity = t.get("trophyEarnedRate")
-                    db_ach_id = await db.upsert_achievement(
+                    db_ach_id = await upsert_achievement(
                         conn,
                         pg_id,
                         str(trophy_id),
@@ -289,4 +319,4 @@ class PSNPlatform(Platform):
                     )
                     unlocked = bool(t.get("earned"))
                     unlocked_at = _parse_datetime(t.get("earnedDateTime")) if unlocked else None
-                    await db.upsert_user_achievement(conn, linked_id, db_ach_id, unlocked, unlocked_at)
+                    await upsert_user_achievement(conn, linked_id, db_ach_id, unlocked, unlocked_at)

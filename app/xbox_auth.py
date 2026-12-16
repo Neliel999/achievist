@@ -16,13 +16,13 @@ Setup (one-time):
   4. Done — refresh token is saved automatically
 """
 
-import asyncio
 import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
-import httpx
+from app.auth import restrict_secret_file, write_secret_file
+from app.http import make_client
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ async def start_device_flow() -> dict:
             "URI), then Authentication → Allow public client flows → Yes. Set XBOX_CLIENT_ID "
             "to the Application (client) ID."
         )
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with make_client(timeout=15) as client:
         resp = await client.post(
             _DEVICE_CODE_URL,
             data={"client_id": _CLIENT_ID, "scope": _SCOPE},
@@ -76,7 +76,7 @@ async def poll_device_flow(device_code: str) -> str | None:
     Poll once for token. Returns refresh token if done, None if still pending.
     Raises RuntimeError on terminal errors (expired, denied).
     """
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with make_client(timeout=15) as client:
         resp = await client.post(
             _MS_TOKEN_URL,
             data={
@@ -105,7 +105,7 @@ async def poll_device_flow(device_code: str) -> str | None:
 
 
 async def _get_ms_access_token(refresh_token: str) -> str:
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with make_client(timeout=15) as client:
         resp = await client.post(
             _MS_TOKEN_URL,
             data={
@@ -126,7 +126,7 @@ async def _get_ms_access_token(refresh_token: str) -> str:
 
 async def _get_xbl_token(ms_access_token: str) -> tuple[str, str]:
     """Returns (xbl_token, user_hash)."""
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with make_client(timeout=15) as client:
         resp = await client.post(
             _XBL_URL,
             json={
@@ -149,7 +149,7 @@ async def _get_xbl_token(ms_access_token: str) -> tuple[str, str]:
 
 async def _get_xsts_token(xbl_token: str) -> tuple[str, str, str]:
     """Returns (xsts_token, user_hash, xuid)."""
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with make_client(timeout=15) as client:
         resp = await client.post(
             _XSTS_URL,
             json={
@@ -188,7 +188,7 @@ async def get_tokens(refresh_token: str) -> XboxTokens:
 
 async def resolve_gamertag(tokens: XboxTokens, gamertag: str) -> str:
     """Resolve an Xbox gamertag to its XUID using the signed-in session."""
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with make_client(timeout=15) as client:
         resp = await client.get(
             f"https://profile.xboxlive.com/users/gt({gamertag})/profile/settings",
             params={"settings": "Gamertag"},
@@ -210,14 +210,17 @@ async def resolve_gamertag(tokens: XboxTokens, gamertag: str) -> str:
 
 def load_refresh_token() -> str | None:
     try:
-        return _TOKEN_FILE.read_text().strip() or None
+        token = _TOKEN_FILE.read_text().strip() or None
     except FileNotFoundError:
         return None
+    # A token written by an older build may still be group/world-readable.
+    restrict_secret_file(_TOKEN_FILE)
+    return token
 
 
 def _save_refresh_token(token: str) -> None:
     try:
         _TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _TOKEN_FILE.write_text(token)
+        write_secret_file(_TOKEN_FILE, token)
     except Exception as e:
         log.warning("Could not persist refresh token to %s: %s", _TOKEN_FILE, e)

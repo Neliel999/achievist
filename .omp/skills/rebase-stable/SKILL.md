@@ -7,7 +7,7 @@ From AGENTS.md. Trigger: an `upstream-sync`-labeled item (see gh-issues) or
 `git fetch upstream main && git rev-list --count origin/main..upstream/main` > 0.
 
 ```sh
-cd ~/Projects/achievist
+cd ~/Projects/Achievist/achievist
 git fetch upstream main
 # main is a fast-forward-only mirror — never commit on it
 git checkout main && git merge --ff-only upstream/main && git push origin main   # branch push: not ask-gated, push when done

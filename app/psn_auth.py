@@ -13,7 +13,8 @@ Setup (one-time):
 import logging
 from pathlib import Path
 
-import httpx
+from app.auth import restrict_secret_file, write_secret_file
+from app.http import make_client
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +36,7 @@ async def exchange_npsso(npsso: str) -> None:
     if not npsso:
         raise RuntimeError("No npsso token provided.")
 
-    async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
+    async with make_client(timeout=20, follow_redirects=False) as client:
         resp = await client.get(
             _AUTH_URL,
             params={
@@ -91,7 +92,7 @@ async def get_access_token() -> str:
         raise RuntimeError(
             "PlayStation not signed in. Paste an npsso token in the Accounts tab to connect."
         )
-    async with httpx.AsyncClient(timeout=20) as client:
+    async with make_client(timeout=20) as client:
         resp = await client.post(
             _TOKEN_URL,
             data={
@@ -127,14 +128,17 @@ def auth_headers(access_token: str) -> dict:
 
 def _load_refresh_token() -> str | None:
     try:
-        return _TOKEN_FILE.read_text().strip() or None
+        token = _TOKEN_FILE.read_text().strip() or None
     except FileNotFoundError:
         return None
+    # A token written by an older build may still be group/world-readable.
+    restrict_secret_file(_TOKEN_FILE)
+    return token
 
 
 def _save_refresh_token(token: str) -> None:
     try:
         _TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _TOKEN_FILE.write_text(token)
+        write_secret_file(_TOKEN_FILE, token)
     except Exception as e:
         log.warning("Could not persist PSN refresh token: %s", e)

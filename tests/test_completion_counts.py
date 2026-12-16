@@ -12,7 +12,11 @@ the counts use `>=` so rows stored before the clamp are still counted.
 import httpx
 import pytest
 
-from app import auth, db
+from app import auth
+from app.db import _fetchrow
+from app.db.accounts import upsert_account
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -27,14 +31,14 @@ async def client():
 
 
 async def _login(db_conn, client) -> int:
-    user = await db.create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
+    user = await create_user(db_conn, "parent", auth.hash_password("parentpassword1"), is_admin=True)
     await db_conn.commit()
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})
     return user["id"]
 
 
 async def _pct(db_conn, platform_app_id: str) -> float:
-    row = await db._fetchrow(
+    row = await _fetchrow(
         db_conn,
         "SELECT ug.completion_pct FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "
@@ -46,10 +50,10 @@ async def _pct(db_conn, platform_app_id: str) -> float:
 
 async def test_completion_pct_is_clamped_when_earned_exceeds_total(db_conn, client):
     user_id = await _login(db_conn, client)
-    account_id = await db.upsert_account(db_conn, user_id, "steam", "111", {})
-    game = await db.upsert_platform_game(db_conn, "steam", "over", "Overcounted", None, 50)
+    account_id = await upsert_account(db_conn, user_id, "steam", "111", {})
+    game = await upsert_platform_game(db_conn, "steam", "over", "Overcounted", None, 50)
     # platform claims 51 of 50 earned
-    await db.upsert_user_game(db_conn, account_id, game, 0, 51, 50)
+    await upsert_user_game(db_conn, account_id, game, 0, 51, 50)
     await db_conn.commit()
 
     assert await _pct(db_conn, "over") == 100.0
@@ -57,9 +61,9 @@ async def test_completion_pct_is_clamped_when_earned_exceeds_total(db_conn, clie
 
 async def test_normal_completion_is_unaffected_by_the_clamp(db_conn, client):
     user_id = await _login(db_conn, client)
-    account_id = await db.upsert_account(db_conn, user_id, "steam", "111", {})
-    game = await db.upsert_platform_game(db_conn, "steam", "half", "Halfway", None, 50)
-    await db.upsert_user_game(db_conn, account_id, game, 0, 20, 50)
+    account_id = await upsert_account(db_conn, user_id, "steam", "111", {})
+    game = await upsert_platform_game(db_conn, "steam", "half", "Halfway", None, 50)
+    await upsert_user_game(db_conn, account_id, game, 0, 20, 50)
     await db_conn.commit()
 
     assert await _pct(db_conn, "half") == 40.0
@@ -67,9 +71,9 @@ async def test_normal_completion_is_unaffected_by_the_clamp(db_conn, client):
 
 async def test_overcounted_game_counts_as_perfect_and_mastered(db_conn, client):
     user_id = await _login(db_conn, client)
-    account_id = await db.upsert_account(db_conn, user_id, "steam", "111", {})
-    game = await db.upsert_platform_game(db_conn, "steam", "over", "Overcounted", None, 50)
-    await db.upsert_user_game(db_conn, account_id, game, 0, 51, 50)
+    account_id = await upsert_account(db_conn, user_id, "steam", "111", {})
+    game = await upsert_platform_game(db_conn, "steam", "over", "Overcounted", None, 50)
+    await upsert_user_game(db_conn, account_id, game, 0, 51, 50)
     await db_conn.commit()
 
     summary = (await client.get("/api/summary")).json()
@@ -85,9 +89,9 @@ async def test_rows_stored_before_the_clamp_are_still_counted(db_conn, client):
     """A pre-existing row can hold a >100 percentage until its next sync, so
     the counts must not depend on the clamp having run."""
     user_id = await _login(db_conn, client)
-    account_id = await db.upsert_account(db_conn, user_id, "steam", "111", {})
-    game = await db.upsert_platform_game(db_conn, "steam", "legacy", "Legacy Row", None, 50)
-    await db.upsert_user_game(db_conn, account_id, game, 0, 51, 50)
+    account_id = await upsert_account(db_conn, user_id, "steam", "111", {})
+    game = await upsert_platform_game(db_conn, "steam", "legacy", "Legacy Row", None, 50)
+    await upsert_user_game(db_conn, account_id, game, 0, 51, 50)
     # simulate what the old, unclamped write would have left behind
     await db_conn.execute(
         "UPDATE user_games SET completion_pct = 102 WHERE platform_game_id = %s", (game,)

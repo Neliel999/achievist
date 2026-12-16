@@ -15,7 +15,8 @@ answer, and these pin that down.
 import httpx
 import pytest
 
-from app import auth, config, db
+from app import auth, config
+from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -68,7 +69,7 @@ def test_explicit_settings_override_detection(restore_setting):
 @requires_db
 async def test_login_over_a_forwarded_https_request_sets_secure(db_conn, restore_setting):
     config.COOKIE_SECURE = "auto"
-    await db.create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
+    await create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
     await db_conn.commit()
 
     transport = httpx.ASGITransport(app=app)
@@ -88,7 +89,7 @@ async def test_login_over_plain_http_does_not_set_secure(db_conn, restore_settin
     accepted by the browser and then never sent back, which reads as being
     logged out immediately."""
     config.COOKIE_SECURE = "auto"
-    await db.create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
+    await create_user(db_conn, "dad", auth.hash_password("correctpassword1"), is_admin=True)
     await db_conn.commit()
 
     transport = httpx.ASGITransport(app=app)

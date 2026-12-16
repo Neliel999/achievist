@@ -46,7 +46,7 @@ async def _settle(page, width: int, height: int) -> None:
 
 
 async def test_app_loads_and_lands_on_home(page):
-    active = await page.locator("nav button.border-accent\\/40").first.inner_text()
+    active = await page.locator('nav a[aria-current="page"]').first.inner_text()
     assert active.strip() == "Home"
     # the page rendered real content, not a spinner or a blank div
     assert await page.locator("text=Quick wins").count() > 0
@@ -74,7 +74,7 @@ async def test_header_labels_stay_on_one_line(page):
         button = page.get_by_role("button", name="Sync all")
         assert await _lines(button) == 1, f"'Sync all' wrapped at {width}px wide"
 
-        tabs = page.locator("nav button")
+        tabs = page.locator("nav a")
         count = await tabs.count()
         assert count >= 7, f"expected the full tab bar, found {count} tabs at {width}px"
         for i in range(count):

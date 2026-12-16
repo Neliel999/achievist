@@ -1,17 +1,18 @@
+import { Surface } from "./ui";
 export function Skeleton({ className = "" }: { className?: string }) {
   return <div className={`animate-pulse rounded-md bg-ink-700/60 ${className}`} />;
 }
 
 export function GameCardSkeleton() {
   return (
-    <div className="h-32 overflow-hidden rounded-card border border-line bg-ink-850 p-4">
+    <Surface className="h-32 overflow-hidden p-4">
       <div className="flex h-full max-w-md flex-col justify-center gap-2">
         <Skeleton className="h-4 w-3/4" />
         <Skeleton className="h-3 w-1/2" />
         <Skeleton className="h-1.5 w-full" />
         <Skeleton className="h-4 w-16" />
       </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -30,13 +31,13 @@ export function GameRowSkeleton() {
 
 export function AccountCardSkeleton() {
   return (
-    <div className="rounded-card border border-line bg-ink-850 p-4">
+    <Surface className="p-4">
       <div className="flex items-center justify-between">
         <Skeleton className="h-4 w-24" />
         <Skeleton className="h-4 w-16" />
       </div>
       <Skeleton className="mt-3 h-3 w-32" />
       <Skeleton className="mt-4 h-8 w-full" />
-    </div>
+    </Surface>
   );
 }

@@ -24,22 +24,35 @@ diff if upstream revives.
 ## Workflow rules
 
 - Work happens in a per-session git worktree, created as a SIBLING of the main
-  clone: `git worktree add ../achievist-<topic> -b <topic> dev` from
-  ~/Projects/achievist. Never commit on main/dev/stable checkouts directly.
+  clone: `git worktree add ../<topic> -b <topic> dev` from
+  `~/Projects/Achievist/achievist`. Never commit on main/dev/stable checkouts
+  directly.
+- Workstation layout: the group folder `~/Projects/Achievist/` houses only the
+  main clone at `achievist/` (checked out on `dev`) and every worktree as a
+  sibling (`<topic>/`). This AGENTS.md plus `.omp/` and `.vibe/` are tracked at
+  the repo root. Run Vibe/omp from the repo root `~/Projects/Achievist/achievist`
+  (or from a worktree) so the in-repo `.vibe/` deny layer loads;
+  `~/Projects/achievist` is only a symlink to the main clone.
 - Patch discipline: one fix = one small commit, conventional-commit style
   (`fix(psn): ...`). Never squash divergent changes into one commit.
-- Git add/commit only in worktrees. Branch pushes and PR creation are NOT
-  ask-gated: push the branch and open the PR when the work is done — the user
-  validates or refuses PRs. TAG pushes stay ask-gated (they publish releases):
-  prepare the tag, the user approves the push.
+- Git add/commit only in worktrees. The lead may push branches to origin and create
+  and update PRs. Merges, closes, tags and releases are the human gate: the Vibe deny
+  layer (`.vibe/config.toml` at the repo root) makes `gh pr merge`, `gh pr close`, any `git tag` verb,
+  `gh release` mutations, pushes to `upstream`/`fernando`, `--tags` and refspec-deletion
+  pushes NEVER for the agent — prepare the tag plan or merge note and say so; the user
+  runs it. Worker subagents are additionally denied pushes and PR creation/updates.
+  (Vibe burn-in 2026-12; branches-and-PRs agent-executed, merges-and-tags user-gated.)
 - dev is PR-ONLY: every change lands via a pull request (base dev) with green
   required checks (backend, frontend, e2e, lockfiles) — never merge into dev
   locally. Enforced by branch protection on origin/dev.
 - stable is PR-ONLY and accepts ONLY the promotion PR from dev: green checks
-  plus one approving review (both enforced on origin/stable), and the
-  stable-pr-guard check rejects any other head branch. Sole force-push
-  exception: the rebase-stable procedure rewrites dev; stable then advances
-  only via the promotion PR.
+  enforced on origin/stable (backend, frontend, e2e, lockfiles,
+  stable-pr-guard), and the stable-pr-guard check rejects any other head
+  branch. required_approving_review_count is 0 on purpose: with a single
+  maintainer GitHub forbids author self-approval, so the merge click is the
+  human gate. stable forbids force-pushes; the sole force-push exception is
+  the rebase-stable procedure, which rewrites dev — stable then advances only
+  via the promotion PR.
 - After a topic PR merges into dev, delete the branch locally and on
   origin. Merged branches must not linger.
 - Rebase procedure when upstream moves: fetch upstream, fast-forward main,
@@ -110,8 +123,9 @@ diff if upstream revives.
 
 ## Agent team (omp)
 
-Project-level omp config lives in `.omp/`: agents in `.omp/agents/`
-(`achievist-lead`, `achievist-dev`, `achievist-tester`; the bundled
+Project-level omp config is tracked at the repo root `.omp/`:
+agents in `.omp/agents/`
+(`lead`, `dev`, `tester`; the bundled
 `reviewer` and `security-reviewer` are used as-is), skills in
 `.omp/skills/` (`gh-issues`, `worktree-flow`, `test-loop`, `platform-sync`,
 `rebase-stable`, `release-prep`, `beta-test-plan`), model roles in `.omp/config.yml`.
@@ -121,3 +135,7 @@ achievist-dev ...`; human setup docs in the README Development section);
 podman runs on the host — in-toolbox podman is force-wrapped to remote mode;
 the fork has issues disabled, so intake is PRs on Neliel999/achievist plus
 issues/PRs on mayberts/achievist.
+
+Vibe CLI config is tracked at the repo root `.vibe/`
+(`config.toml`, `agents/`, `skills/`); it is
+in burn-in alongside `.omp/` — keep both consistent until `.omp/` is retired.

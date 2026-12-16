@@ -10,11 +10,13 @@ Setup (one-time):
 
 import json
 import logging
-import os
 from base64 import urlsafe_b64decode
 from pathlib import Path
 
 import httpx
+
+from app.auth import restrict_secret_file, write_secret_file
+from app.http import make_client
 
 log = logging.getLogger(__name__)
 
@@ -86,7 +88,7 @@ async def refresh_session(stored: str | None = None) -> tuple[str, str]:
 
     is_session_ticket = stored.startswith("ewog")
 
-    async with httpx.AsyncClient(timeout=20) as client:
+    async with make_client(timeout=20) as client:
         if not is_session_ticket:
             # rememberMeTicket → renew to get a session ticket + profileId
             headers = {**_base_headers(), "Authorization": f"rm {stored}"}
@@ -203,17 +205,21 @@ def load_remember_me() -> str | None:
 
 def _load_remember_me() -> str | None:
     try:
-        return _TOKEN_FILE.read_text().strip() or None
+        token = _TOKEN_FILE.read_text().strip() or None
     except FileNotFoundError:
         return None
+    # A token written by an older build may still be group/world-readable.
+    restrict_secret_file(_TOKEN_FILE)
+    restrict_secret_file(_SESSION_FILE)
+    return token
 
 
 def _save_session(ticket: str, remember_me: str) -> None:
     try:
         _TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
         if remember_me:
-            _TOKEN_FILE.write_text(remember_me)
+            write_secret_file(_TOKEN_FILE, remember_me)
         if ticket:
-            _SESSION_FILE.write_text(ticket)
+            write_secret_file(_SESSION_FILE, ticket)
     except Exception as e:
         log.warning("Could not persist Ubisoft tokens: %s", e)

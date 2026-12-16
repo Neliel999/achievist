@@ -15,8 +15,13 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app import config, db
+from app import config
 from app import gog_auth
+from app.db import _fetch, _fetchrow
+from app.db.accounts import get_account, upsert_account, upsert_linked_account
+from app.db.games import get_platform_game_by_key, upsert_platform_game, upsert_user_game
+from app.db.repair import repair_legacy_gog_exophase_rows
+from app.db.users import create_user
 from app.platforms import gog as gog_module
 from app.platforms.gog import GOGPlatform
 from tests.conftest import requires_db
@@ -87,8 +92,8 @@ async def _achievements(client, client_id, user_id, token):
 
 
 async def _make_account(db_conn, creds):
-    user = await db.create_user(db_conn, "parent", "x")
-    account_id = await db.upsert_account(db_conn, user["id"], "gog", "goguser1", creds, "goguser")
+    user = await create_user(db_conn, "parent", "x")
+    account_id = await upsert_account(db_conn, user["id"], "gog", "goguser1", creds, "goguser")
     return {
         "id": account_id,
         "user_id": user["id"],
@@ -124,17 +129,17 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
     await GOGPlatform().sync(account, db_conn)
     await db_conn.commit()
 
-    pg = await db.get_platform_game_by_key(db_conn, "gog", "1207658924")
+    pg = await get_platform_game_by_key(db_conn, "gog", "1207658924")
     assert pg is not None
     assert pg["name"] == "DREDGE"
     assert pg["icon_url"] == "https://cdn/cover.png"
     assert pg["total_achievements"] == 2
     assert pg["gog_client_id"] == "48384666369469807"  # cached for next sync
     # the DLC-ish product without gogdb data must not appear
-    assert await db.get_platform_game_by_key(db_conn, "gog", "999999999") is None
+    assert await get_platform_game_by_key(db_conn, "gog", "999999999") is None
 
     linked_id = account["id"]
-    row = await db._fetchrow(
+    row = await _fetchrow(
         db_conn,
         "SELECT ug.earned_achievements, ug.total_achievements, ug.last_played_at "
         "FROM user_games ug JOIN platform_games pg ON pg.id = ug.platform_game_id "
@@ -145,7 +150,7 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
     assert row["total_achievements"] == 2
     assert row["last_played_at"] is not None
 
-    rows = await db._fetch(
+    rows = await _fetch(
         db_conn,
         "SELECT a.platform_ach_id, a.name, a.icon_url, a.rarity_pct, ua.unlocked, ua.unlocked_at "
         "FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id "
@@ -178,9 +183,9 @@ async def test_second_sync_uses_cached_client_id(monkeypatch, db_conn):
     monkeypatch.setattr(gog_module, "fetch_product_info", boom)
     await GOGPlatform().sync(account, db_conn)  # second run: client id from DB cache
     await db_conn.commit()
-    pg = await db.get_platform_game_by_key(db_conn, "gog", "1207658924")
+    pg = await get_platform_game_by_key(db_conn, "gog", "1207658924")
     assert pg is not None and pg["gog_client_id"] == "48384666369469807"
-    row = await db._fetchrow(
+    row = await _fetchrow(
         db_conn,
         "SELECT ug.earned_achievements, ug.total_achievements FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "
@@ -212,26 +217,26 @@ async def test_refresh_token_rotation_persisted(monkeypatch, db_conn):
     await GOGPlatform().sync(account, db_conn)
     await db_conn.commit()
 
-    row = await db.get_account(db_conn, account["id"], account["user_id"])
+    row = await get_account(db_conn, account["id"], account["user_id"])
     assert row["credentials"]["refresh_token"] == "rt-new"
     assert row["credentials"]["access_token"] == "at-new"
 
 
 @requires_db
 async def test_legacy_exophase_rows_repaired(db_conn):
-    user = await db.create_user(db_conn, "parent", "x")
-    linked_id = await db.upsert_linked_account(db_conn, user["id"], "gog", "goguser1")
-    old_pg = await db.upsert_platform_game(db_conn, "gog", "dredge-gog", "DREDGE", None, 3)
-    new_pg = await db.upsert_platform_game(db_conn, "gog", "1207658924", "DREDGE", None, 2)
-    await db.upsert_user_game(db_conn, linked_id, old_pg, 0, 1, 3, None)
-    await db.upsert_user_game(db_conn, linked_id, new_pg, 0, 2, 2, None)
+    user = await create_user(db_conn, "parent", "x")
+    linked_id = await upsert_linked_account(db_conn, user["id"], "gog", "goguser1")
+    old_pg = await upsert_platform_game(db_conn, "gog", "dredge-gog", "DREDGE", None, 3)
+    new_pg = await upsert_platform_game(db_conn, "gog", "1207658924", "DREDGE", None, 2)
+    await upsert_user_game(db_conn, linked_id, old_pg, 0, 1, 3, None)
+    await upsert_user_game(db_conn, linked_id, new_pg, 0, 2, 2, None)
 
-    await db.repair_legacy_gog_exophase_rows(db_conn, linked_id)
+    await repair_legacy_gog_exophase_rows(db_conn, linked_id)
     await db_conn.commit()
 
-    assert await db.get_platform_game_by_key(db_conn, "gog", "dredge-gog") is None
-    assert await db.get_platform_game_by_key(db_conn, "gog", "1207658924") is not None
-    remaining = await db._fetch(
+    assert await get_platform_game_by_key(db_conn, "gog", "dredge-gog") is None
+    assert await get_platform_game_by_key(db_conn, "gog", "1207658924") is not None
+    remaining = await _fetch(
         db_conn,
         "SELECT platform_game_id FROM user_games WHERE linked_account_id = %s",
         linked_id,
@@ -328,7 +333,7 @@ async def test_sync_writes_profile_playtime(monkeypatch, db_conn):
     await GOGPlatform().sync(account, db_conn)
     await db_conn.commit()
 
-    row = await db._fetchrow(
+    row = await _fetchrow(
         db_conn,
         "SELECT ug.playtime_minutes, ug.last_played_at FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "
@@ -348,7 +353,7 @@ async def test_sync_without_profile_stats_keeps_playtime_zero(monkeypatch, db_co
     await GOGPlatform().sync(account, db_conn)
     await db_conn.commit()
 
-    row = await db._fetchrow(
+    row = await _fetchrow(
         db_conn,
         "SELECT ug.playtime_minutes FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "

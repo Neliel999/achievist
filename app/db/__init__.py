@@ -1,0 +1,108 @@
+"""Database layer, one module per aggregate.
+
+The connection pool and the two row-fetching helpers live here; every query
+lives in the submodule named after the thing it is about:
+
+- ``users``:        users, sessions, the shared display profile
+- ``accounts``:     linked platform accounts, credentials, account status,
+                    sync_run bookkeeping
+- ``games``:        the platform_games/user_games catalog, IGDB refs and the
+                    games list/detail queries (deck, game page, want-to-play)
+- ``achievements``: achievements, per-account unlocks, guide links, search
+- ``canonical``:    canonical games and cross-platform grouping
+- ``art``:          cover/portrait/icon art overrides
+- ``leaderboard``:  Achievist Points, shared games, game comparison
+- ``summary``:      home-page summary tiles
+- ``statistics``:   statistics page, milestones, chase list, activity feed
+- ``admin``:        maintenance actions, Xbox dedupe tooling, diagnostics
+- ``export``:       self-service user data export
+- ``repair``:       one-off repairs for legacy/bad rows
+
+Import from the owning submodule — nothing is re-exported here, so the layout
+stays the single source of truth:
+
+    from app.db import get_pool
+    from app.db.games import upsert_platform_game
+"""
+
+from pathlib import Path
+
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+
+from app import config
+
+
+_pool: AsyncConnectionPool | None = None
+
+
+async def get_pool() -> AsyncConnectionPool:
+    global _pool
+    if _pool is None:
+        _pool = AsyncConnectionPool(
+            config.DATABASE_URL,
+            min_size=1,
+            max_size=5,
+            open=False,
+            kwargs={"row_factory": dict_row},
+        )
+        await _pool.open()
+    return _pool
+
+
+async def apply_schema(pool: AsyncConnectionPool) -> None:
+    schema = Path("schema.sql").read_text()
+    async with pool.connection() as conn:
+        await conn.execute(schema)
+
+
+async def migrate_single_user_to_admin(pool: AsyncConnectionPool) -> str | None:
+    """
+    One-time migration for deployments that predate multi-user support: if
+    there's pre-existing linked_accounts/profile data but no users yet,
+    create an admin user, attach all existing data to it, and return the
+    freshly generated password (only non-None the run this actually
+    happens) so it can be surfaced to the operator via logs. A fresh install
+    with no prior data returns None — first-run setup handles that case via
+    the /api/setup endpoint instead.
+    """
+    from app.auth import hash_password
+    import secrets
+
+    async with pool.connection() as conn:
+        existing = await _fetchrow(conn, "SELECT COUNT(*) AS n FROM users")
+        if existing["n"] > 0:
+            return None
+
+        has_data = await _fetchrow(
+            conn,
+            "SELECT (EXISTS (SELECT 1 FROM linked_accounts) OR "
+            "EXISTS (SELECT 1 FROM profile WHERE display_name IS NOT NULL OR avatar_url IS NOT NULL)) AS has_data"
+        )
+        if not has_data["has_data"]:
+            return None
+
+        profile_row = await _fetchrow(conn, "SELECT display_name, avatar_url FROM profile WHERE id = 1")
+        password = secrets.token_urlsafe(12)
+        user = await _fetchrow(
+            conn,
+            "INSERT INTO users (username, password_hash, display_name, avatar_url, is_admin) "
+            "VALUES ('admin', %s, %s, %s, TRUE) RETURNING id",
+            hash_password(password),
+            profile_row["display_name"] if profile_row else None,
+            profile_row["avatar_url"] if profile_row else None,
+        )
+        await conn.execute("UPDATE linked_accounts SET user_id = %s WHERE user_id IS NULL", (user["id"],))
+        return password
+
+
+async def _fetchrow(conn, query: str, *args):
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, args)
+        return await cur.fetchone()
+
+
+async def _fetch(conn, query: str, *args):
+    async with conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute(query, args)
+        return await cur.fetchall()

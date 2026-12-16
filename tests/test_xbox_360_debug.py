@@ -14,7 +14,10 @@ be trusted.
 
 import httpx
 
-from app import auth, db
+from app import auth
+from app.db.accounts import upsert_linked_account
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from app.xbox_auth import XboxTokens
 from tests.conftest import requires_db
@@ -47,10 +50,10 @@ def _handler(request: httpx.Request) -> httpx.Response:
 async def test_debug_checks_the_games_actual_owner_not_the_signed_in_account(
     monkeypatch, db_conn,
 ):
-    admin = await db.create_user(db_conn, "parent", auth.hash_password("password1234"), is_admin=True)
-    linked_id = await db.upsert_linked_account(db_conn, admin["id"], "xbox", OWNER_XUID)
-    pg_id = await db.upsert_platform_game(db_conn, "xbox", TITLE_ID, "Retro Adventure", None, 1)
-    await db.upsert_user_game(db_conn, linked_id, pg_id, 0, 1, 1)
+    admin = await create_user(db_conn, "parent", auth.hash_password("password1234"), is_admin=True)
+    linked_id = await upsert_linked_account(db_conn, admin["id"], "xbox", OWNER_XUID)
+    pg_id = await upsert_platform_game(db_conn, "xbox", TITLE_ID, "Retro Adventure", None, 1)
+    await upsert_user_game(db_conn, linked_id, pg_id, 0, 1, 1)
     await db_conn.commit()
 
     real_async_client = httpx.AsyncClient
@@ -87,8 +90,8 @@ async def test_debug_checks_the_games_actual_owner_not_the_signed_in_account(
 async def test_explicit_xuid_overrides_owner_lookup(monkeypatch, db_conn):
     """An admin checking an account that doesn't own the game yet (e.g. it
     hasn't synced once) needs to be able to name the xuid directly."""
-    admin = await db.create_user(db_conn, "parent2", auth.hash_password("password1234"), is_admin=True)
-    pg_id = await db.upsert_platform_game(db_conn, "xbox", TITLE_ID, "Retro Adventure", None, 1)
+    admin = await create_user(db_conn, "parent2", auth.hash_password("password1234"), is_admin=True)
+    pg_id = await upsert_platform_game(db_conn, "xbox", TITLE_ID, "Retro Adventure", None, 1)
     await db_conn.commit()
 
     real_async_client = httpx.AsyncClient
@@ -149,10 +152,10 @@ async def test_debug_surfaces_a_second_titleid_holding_the_missing_achievements(
     unlocks are split across two Xbox-assigned titleIds for what is visibly
     one game, the loser is invisible to the app forever, not just this sync,
     and nothing before this endpoint change could have shown that."""
-    admin = await db.create_user(db_conn, "parent3", auth.hash_password("password1234"), is_admin=True)
-    linked_id = await db.upsert_linked_account(db_conn, admin["id"], "xbox", OWNER_XUID)
-    pg_id = await db.upsert_platform_game(db_conn, "xbox", TITLE_ID, "Rock Band Legacy", None, 11)
-    await db.upsert_user_game(db_conn, linked_id, pg_id, 0, 4, 11)
+    admin = await create_user(db_conn, "parent3", auth.hash_password("password1234"), is_admin=True)
+    linked_id = await upsert_linked_account(db_conn, admin["id"], "xbox", OWNER_XUID)
+    pg_id = await upsert_platform_game(db_conn, "xbox", TITLE_ID, "Rock Band Legacy", None, 11)
+    await upsert_user_game(db_conn, linked_id, pg_id, 0, 4, 11)
     await db_conn.commit()
 
     real_async_client = httpx.AsyncClient

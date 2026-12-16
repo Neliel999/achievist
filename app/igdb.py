@@ -1,9 +1,8 @@
 import logging
 import time
 
-import httpx
-
 from app import config
+from app.http import make_client
 
 log = logging.getLogger(__name__)
 
@@ -20,7 +19,7 @@ async def _get_token() -> str | None:
         return _token
     if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
         return None
-    async with httpx.AsyncClient(timeout=10) as client:
+    async with make_client(timeout=10) as client:
         resp = await client.post(_AUTH_URL, params={
             "client_id": config.IGDB_CLIENT_ID,
             "client_secret": config.IGDB_CLIENT_SECRET,
@@ -63,7 +62,7 @@ async def search_cover(name: str, platform: str = "") -> tuple[int, str] | None:
         body = f'search "{clean_name}"; fields id,name,cover.url; where ({plat_filter}); limit 5;'
     else:
         body = f'search "{clean_name}"; fields id,name,cover.url; limit 5;'
-    async with httpx.AsyncClient(timeout=15) as client:
+    async with make_client(timeout=15) as client:
         resp = await client.post(f"{_BASE}/games", headers=headers, content=body)
     if resp.status_code != 200:
         log.warning("IGDB search failed for '%s': %s", name, resp.text)
@@ -76,3 +75,24 @@ async def search_cover(name: str, platform: str = "") -> tuple[int, str] | None:
             cover = r["cover"]["url"].replace("//", "https://").replace("t_thumb", "t_cover_big_2x")
             return r["id"], cover
     return None
+
+
+async def fetch_aliases(igdb_id: int) -> list[str]:
+    """Alternative names of one IGDB game.
+
+    Raises on an IGDB error so the caller can leave the game unstamped and
+    try again later, instead of caching "no aliases" for a failed call.
+    """
+    token = await _get_token()
+    if not token:
+        return []
+    headers = {
+        "Client-ID": config.IGDB_CLIENT_ID,
+        "Authorization": f"Bearer {token}",
+    }
+    body = f"fields name; where game = {int(igdb_id)}; limit 100;"
+    async with make_client(timeout=15) as client:
+        resp = await client.post(f"{_BASE}/alternative_names", headers=headers, content=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"IGDB alternative_names lookup for {igdb_id} failed: {resp.status_code} {resp.text}")
+    return [r["name"] for r in resp.json() if r.get("name")]

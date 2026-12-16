@@ -9,7 +9,8 @@ one: static/schema-only routes, and that the app object wires up cleanly.
 import pytest
 import httpx
 
-from app.main import app, PLATFORMS
+from app.main import app
+from app.platforms import PLATFORMS
 
 pytestmark = pytest.mark.asyncio
 

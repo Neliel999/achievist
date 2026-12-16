@@ -14,7 +14,11 @@ from datetime import datetime, timedelta
 import httpx
 import pytest
 
-from app import auth, db
+from app import auth
+from app.db.accounts import upsert_account
+from app.db.achievements import upsert_achievement, upsert_user_achievement
+from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 
@@ -31,7 +35,7 @@ async def client():
 
 
 async def _login(db_conn, client, username="parent") -> int:
-    user = await db.create_user(db_conn, username, auth.hash_password("parentpassword1"), is_admin=True)
+    user = await create_user(db_conn, username, auth.hash_password("parentpassword1"), is_admin=True)
     await db_conn.commit()
     await client.post("/api/auth/login", json={"username": username, "password": "parentpassword1"})
     return user["id"]
@@ -45,20 +49,20 @@ async def _seed_game(
     """A game whose achievements carry the given rarities; the first `earned`
     of them are unlocked, the rest locked."""
     total = len(rarities)
-    game = await db.upsert_platform_game(db_conn, platform, app_id, name, None, total)
+    game = await upsert_platform_game(db_conn, platform, app_id, name, None, total)
     last_played = None if days_ago is None else _NOW - timedelta(days=days_ago)
-    await db.upsert_user_game(db_conn, account_id, game, 0, earned, total, last_played)
+    await upsert_user_game(db_conn, account_id, game, 0, earned, total, last_played)
     for i, rarity in enumerate(rarities):
-        a = await db.upsert_achievement(
+        a = await upsert_achievement(
             db_conn, game, f"{app_id}-{i}", f"{name} {i}", "", None, 10, rarity,
         )
-        await db.upsert_user_achievement(db_conn, account_id, a, i < earned, None)
+        await upsert_user_achievement(db_conn, account_id, a, i < earned, None)
     return game
 
 
 async def test_returns_rarest_locked_first(db_conn, client):
     user_id = await _login(db_conn, client)
-    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    acct = await upsert_account(db_conn, user_id, "steam", "111", {})
     await _seed_game(db_conn, acct, "a", "Game", rarities=[40.0, 2.0, 15.0], earned=0)
     await db_conn.commit()
 
@@ -74,7 +78,7 @@ async def test_a_single_game_cannot_fill_the_whole_list(db_conn, client):
     """An achievement-farm title with thousands of near-zero-rarity entries
     would otherwise crowd out every other game on rarity alone."""
     user_id = await _login(db_conn, client)
-    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    acct = await upsert_account(db_conn, user_id, "steam", "111", {})
     await _seed_game(db_conn, acct, "farm", "Farm", rarities=[0.0] * 40, earned=0, days_ago=1)
     await _seed_game(db_conn, acct, "other", "Other", rarities=[5.0, 6.0], earned=0, days_ago=2)
     await db_conn.commit()
@@ -87,7 +91,7 @@ async def test_a_single_game_cannot_fill_the_whole_list(db_conn, client):
 
 async def test_unlocked_achievements_are_excluded(db_conn, client):
     user_id = await _login(db_conn, client)
-    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    acct = await upsert_account(db_conn, user_id, "steam", "111", {})
     # the two rarest are already unlocked
     await _seed_game(db_conn, acct, "a", "Game", rarities=[1.0, 2.0, 30.0, 40.0], earned=2)
     await db_conn.commit()
@@ -100,7 +104,7 @@ async def test_achievements_without_a_rarity_are_excluded(db_conn, client):
     """The list is ranked by rarity, so an achievement with no figure has no
     place in it."""
     user_id = await _login(db_conn, client)
-    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    acct = await upsert_account(db_conn, user_id, "steam", "111", {})
     await _seed_game(db_conn, acct, "a", "Game", rarities=[None, 12.0], earned=0)
     await db_conn.commit()
 
@@ -113,13 +117,13 @@ async def test_an_achievement_with_no_user_row_counts_as_locked(db_conn, client)
     never synced, never touched — which is as locked as it gets. That's why
     the query LEFT JOINs user_achievements instead of requiring a row."""
     user_id = await _login(db_conn, client)
-    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
-    game = await db.upsert_platform_game(db_conn, "steam", "a", "Game", None, 2)
-    await db.upsert_user_game(db_conn, acct, game, 0, 0, 2, _NOW - timedelta(days=1))
+    acct = await upsert_account(db_conn, user_id, "steam", "111", {})
+    game = await upsert_platform_game(db_conn, "steam", "a", "Game", None, 2)
+    await upsert_user_game(db_conn, acct, game, 0, 0, 2, _NOW - timedelta(days=1))
     # only one of the two achievements gets a user_achievements row
-    tracked = await db.upsert_achievement(db_conn, game, "a-0", "Tracked", "", None, 10, 30.0)
-    await db.upsert_user_achievement(db_conn, acct, tracked, False, None)
-    await db.upsert_achievement(db_conn, game, "a-1", "Untracked", "", None, 10, 8.0)
+    tracked = await upsert_achievement(db_conn, game, "a-0", "Tracked", "", None, 10, 30.0)
+    await upsert_user_achievement(db_conn, acct, tracked, False, None)
+    await upsert_achievement(db_conn, game, "a-1", "Untracked", "", None, 10, 8.0)
     await db_conn.commit()
 
     rows = (await client.get("/api/chase-list")).json()
@@ -128,7 +132,7 @@ async def test_an_achievement_with_no_user_row_counts_as_locked(db_conn, client)
 
 async def test_finished_and_never_played_games_are_skipped(db_conn, client):
     user_id = await _login(db_conn, client)
-    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    acct = await upsert_account(db_conn, user_id, "steam", "111", {})
     await _seed_game(db_conn, acct, "done", "Finished", rarities=[1.0, 2.0], earned=2)
     await _seed_game(db_conn, acct, "never", "Never Played", rarities=[3.0], earned=0, days_ago=None)
     await _seed_game(db_conn, acct, "wip", "In Progress", rarities=[50.0, 60.0], earned=1)
@@ -140,7 +144,7 @@ async def test_finished_and_never_played_games_are_skipped(db_conn, client):
 
 async def test_only_the_most_recently_played_games_are_drawn_from(db_conn, client):
     user_id = await _login(db_conn, client)
-    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    acct = await upsert_account(db_conn, user_id, "steam", "111", {})
     # six candidates; only the five most recent may contribute, so the stalest
     # one is left out even though it holds the rarest achievement of all
     for i in range(5):
@@ -154,7 +158,7 @@ async def test_only_the_most_recently_played_games_are_drawn_from(db_conn, clien
 
 async def test_caps_the_number_of_rows_returned(db_conn, client):
     user_id = await _login(db_conn, client)
-    acct = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    acct = await upsert_account(db_conn, user_id, "steam", "111", {})
     # five games x two rows each would be ten without the overall limit
     for i in range(5):
         await _seed_game(db_conn, acct, f"g{i}", f"Game {i}", rarities=[1.0, 2.0, 3.0], earned=0, days_ago=i + 1)
@@ -166,10 +170,10 @@ async def test_caps_the_number_of_rows_returned(db_conn, client):
 
 async def test_scoped_to_the_logged_in_user(db_conn, client):
     user_id = await _login(db_conn, client)
-    other = await db.create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
-    other_acct = await db.upsert_account(db_conn, other["id"], "steam", "999", {})
+    other = await create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
+    other_acct = await upsert_account(db_conn, other["id"], "steam", "999", {})
     await _seed_game(db_conn, other_acct, "theirs", "Theirs", rarities=[0.1], earned=0)
-    mine = await db.upsert_account(db_conn, user_id, "steam", "111", {})
+    mine = await upsert_account(db_conn, user_id, "steam", "111", {})
     await _seed_game(db_conn, mine, "mine", "Mine", rarities=[50.0], earned=0)
     await db_conn.commit()
 

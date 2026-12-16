@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { ProfileEditModal } from "./ProfileEditModal";
 
 vi.mock("../api", () => ({ api: { updateProfile: vi.fn() } }));
-vi.mock("./Toast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
+vi.mock("../lib/toast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 
 const profile = {
   display_name: "Sam",

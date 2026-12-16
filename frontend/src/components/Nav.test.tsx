@@ -1,6 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { Nav, visibleTabs } from "./Nav";
+
+function renderNav(props: Parameters<typeof Nav>[0]) {
+  return render(
+    <MemoryRouter>
+      <Nav {...props} />
+    </MemoryRouter>,
+  );
+}
 
 /**
  * Maintenance acts on the whole install — the cover job overwrites everyone's
@@ -8,19 +17,19 @@ import { Nav, visibleTabs } from "./Nav";
  */
 describe("Nav", () => {
   it("hides the Maintenance tab from non-admins", () => {
-    render(<Nav tab="home" onChange={vi.fn()} isAdmin={false} />);
-    expect(screen.queryByRole("button", { name: /maintenance/i })).toBeNull();
-    expect(screen.getByRole("button", { name: /home/i })).toBeTruthy();
+    renderNav({ tab: "home", isAdmin: false });
+    expect(screen.queryByRole("link", { name: /maintenance/i })).toBeNull();
+    expect(screen.getByRole("link", { name: /home/i })).toBeTruthy();
   });
 
   it("shows it to admins", () => {
-    render(<Nav tab="home" onChange={vi.fn()} isAdmin />);
-    expect(screen.getByRole("button", { name: /maintenance/i })).toBeTruthy();
+    renderNav({ tab: "home", isAdmin: true });
+    expect(screen.getByRole("link", { name: /maintenance/i })).toBeTruthy();
   });
 
   it("defaults to hiding it when isAdmin is not passed", () => {
-    render(<Nav tab="home" onChange={vi.fn()} />);
-    expect(screen.queryByRole("button", { name: /maintenance/i })).toBeNull();
+    renderNav({ tab: "home" });
+    expect(screen.queryByRole("link", { name: /maintenance/i })).toBeNull();
   });
 
   it("reports the same set through visibleTabs, which App uses to vet ?tab=", () => {
