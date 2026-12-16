@@ -121,7 +121,7 @@ describe("GamesPage decks", () => {
     );
   });
 
-  it("collapses the expanded deck on a press outside the deck card, but not inside it", async () => {
+  it("collapses the expanded deck on a click outside the deck card, but not inside it", async () => {
     setup();
     await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
 
@@ -129,14 +129,34 @@ describe("GamesPage decks", () => {
     await waitFor(() => expect(currentSearch).toBe("?deck=1"));
     expect(screen.getByRole("heading", { level: 3, name: "Hades" })).toBeInTheDocument();
 
-    // a press inside the expanded deck (front card) is not an outside press
-    fireEvent.pointerDown(frontCard());
+    // a click inside the expanded deck (its data-deck-expanded wrapper) is not
+    // an outside click, so the fan stays open
+    const expandedWrapper = frontCard().closest("[data-deck-expanded]");
+    expect(expandedWrapper).not.toBeNull();
+    fireEvent.click(expandedWrapper!);
     expect(currentSearch).toBe("?deck=1");
 
-    // a press anywhere else clears ?deck= and the fan exits
-    fireEvent.pointerDown(document.body);
+    // a click anywhere else clears ?deck= and the fan exits
+    fireEvent.click(document.body);
     await waitFor(() => expect(currentSearch).toBe(""));
     await waitFor(() => expect(screen.queryByRole("heading", { level: 3, name: "Hades" })).not.toBeInTheDocument());
+  });
+
+  it("keeps the expanded deck open through a pointerdown-only gesture (scrolling) and collapses it on click", async () => {
+    setup();
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
+
+    fireEvent.click(frontCard());
+    await waitFor(() => expect(currentSearch).toBe("?deck=1"));
+
+    // On a touch screen the press that starts a scroll fires pointerdown but
+    // never click; it must not collapse the fan the tap just opened.
+    fireEvent.pointerDown(document.body);
+    expect(currentSearch).toBe("?deck=1");
+    expect(screen.getByRole("heading", { level: 3, name: "Hades" })).toBeInTheDocument();
+
+    fireEvent.click(document.body);
+    await waitFor(() => expect(currentSearch).toBe(""));
   });
 });
 
