@@ -16,4 +16,5 @@ denylist = [
   "git checkout", "git switch", "git cherry-pick", "git stash", "git restore",
   "git rm", "git mv", "git tag", "git push",
   "gh pr create", "gh pr edit", "gh pr merge", "gh pr close",
+  "gh release",
 ]
