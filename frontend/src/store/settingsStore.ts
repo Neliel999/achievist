@@ -2,9 +2,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 /**
- * Per-user UI preferences, persisted to localStorage (Calino keeps the same
- * in its settingsStore). These are client-side only — server-wide/admin
- * settings stay in Maintenance.
+ * Per-user UI preferences, persisted to localStorage. These are client-side
+ * only — server-wide/admin settings stay in Maintenance.
  */
 export type MotionPref = "full" | "reduced" | "off";
 export type BackdropPref = "full" | "subtle" | "off";

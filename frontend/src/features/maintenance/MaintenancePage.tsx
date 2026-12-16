@@ -30,15 +30,7 @@ function fmtLogLine(line: DiagnosticsLogLine): string {
  * modal, where it belongs. Keep it that way: anything user-scoped that lands
  * here becomes invisible to the people it is for.
  */
-export function MaintenancePage({ isAdmin }: { isAdmin: boolean }) {
-  if (!isAdmin) {
-    return (
-      <div className="py-16 text-center text-muted">
-        Maintenance is admin-only. Your own data export lives in your profile — click your name at
-        the top of the page.
-      </div>
-    );
-  }
+export function MaintenancePage() {
   return (
     <div>
       <div className="mb-2 text-lg font-semibold text-slate-100">Maintenance</div>
