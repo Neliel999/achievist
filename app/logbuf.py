@@ -24,6 +24,10 @@ Scrubbing is a safety net, not a licence to log secrets: code must not format
 credentials into log lines in the first place (see app/main.py's admin
 migration announcement).
 
+The buffer attaches to the root logger and to uvicorn's own loggers (their
+default config sets propagate=False, so without that the ASGI crash
+tracebacks would never arrive) — see install() below.
+
 Note the root logger runs at INFO (app/main.py's logging setup), so DEBUG
 records are dropped before they reach this handler unless an operator lowers
 it — the level filter on GET /api/diagnostics/logs can only narrow that.
