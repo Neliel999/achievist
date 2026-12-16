@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, ImageOff, Link } from "lucide-react";
 import { api } from "../../api";
 import type { SgdbSearchResult } from "../../types";
 import { useToast } from "../../lib/toast";
 import { useModal } from "../../lib/useModal";
+import { useDebounce } from "../../hooks/useDebounce";
 import { Surface } from "../../components/ui";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 
@@ -43,18 +44,25 @@ export function ChangeCoverModal({
   const [applying, setApplying] = useState<string | null>(null);
   const [customUrl, setCustomUrl] = useState("");
   const toast = useToast();
-  const debounceRef = useRef<number | undefined>(undefined);
+  // useModal's document-level Escape listener calls stopPropagation, so a
+  // window-level keydown listener here would never fire — Escape is handled.
   const { titleId, dialogProps } = useModal(onClose);
+  const debouncedQuery = useDebounce(query, 350);
 
-  function runSearch(q: string) {
+  useEffect(() => {
+    const q = debouncedQuery;
     if (!q.trim()) {
       setGames([]);
       return;
     }
+    // The cleanup flags in-flight responses stale on query change and on
+    // unmount, so a slower older response can't overwrite a newer one.
+    let cancelled = false;
     setGames(null);
     setError(null);
     api.sgdbSearch(q)
       .then((r) => {
+        if (cancelled) return;
         if (r.error) {
           setError(r.error);
           setGames([]);
@@ -63,27 +71,14 @@ export function ChangeCoverModal({
         }
       })
       .catch((e) => {
+        if (cancelled) return;
         setError(String(e instanceof Error ? e.message : e));
         setGames([]);
       });
-  }
-
-  useEffect(() => {
-    runSearch(initialQuery);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  function onQueryChange(v: string) {
-    setQuery(v);
-    window.clearTimeout(debounceRef.current);
-    debounceRef.current = window.setTimeout(() => runSearch(v), 350);
-  }
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery]);
 
   async function pick(url: string) {
     setApplying(url);
@@ -171,7 +166,7 @@ export function ChangeCoverModal({
             <input
               autoFocus
               value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
+              onChange={(e) => setQuery(e.target.value)}
               placeholder="Search SteamGridDB by name, or paste a numeric game ID…"
               className="w-full bg-transparent text-sm text-slate-100 outline-none placeholder:text-faint"
             />
