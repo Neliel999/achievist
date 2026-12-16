@@ -133,7 +133,7 @@ export default function App() {
       className={`min-h-screen ${ambient ? "ambient-default" : ""}`}
     >
       {/* Invisible until focused. Without it the first Tab on every page
-          walks the header and all eight nav tabs before reaching content. */}
+          walks the header and the nav tabs before reaching content. */}
       <a href="#main" className="skip-link">
         Skip to content
       </a>
@@ -247,7 +247,7 @@ export default function App() {
               />
               <Route
                 path="/maintenance"
-                element={user.is_admin ? <MaintenancePage isAdmin={user.is_admin} /> : <Navigate to="/" replace />}
+                element={user.is_admin ? <MaintenancePage /> : <Navigate to="/" replace />}
               />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
