@@ -1,6 +1,6 @@
 ---
 name: deep-code-review
-description: Load when reviewing a PR, branch or diff for code quality — fragility, best practices (SOLID/DRY/KISS, a11y), token duplication, and refactor opportunities. Reviews the whole change in context, not just added lines: every finding must carry file:line evidence and a severity, and must separate "introduced by this change" from "pre-existing".
+description: Load when reviewing a PR, branch or diff for code quality — fragility, best practices (SOLID/DRY/KISS, a11y), token duplication, refactor opportunities, and this project's recurring security/tenancy failure classes (SSRF, secret echo, IDOR, async task hygiene, timezone). Reviews the whole change in context, not just added lines: every finding must carry file:line evidence and a severity, and must separate "introduced by this change" from "pre-existing".
 ---
 
 # Deep code review
@@ -21,6 +21,8 @@ reality.
    covered by tests (unit and, for layout/motion, e2e)?
 4. Separate **introduced by this change** from **pre-existing** — label each
    finding. Pre-existing issues are still worth listing, but marked as such.
+5. If the change is linked to an issue, verify the issue's acceptance criteria
+   one by one and give a verdict per criterion.
 
 ## Checklist
 
@@ -57,9 +59,29 @@ reality.
   after the Tailwind 4 `@theme` move)?
 - New dependencies: justified, version-pinned, lockfile updated?
 
+### 4. Security & tenancy — this project's recurring failure classes
+- SSRF: any server-side fetch of a user-supplied or platform URL (art-override
+  writes, imgproxy-style fetch endpoints, share-card rendering). Validate
+  against the allowlist at write time, not just at fetch time.
+- Secret/token echo: tokens, cookies, env hints or raw stack details returned
+  to the browser in responses or error `detail`.
+- Tenancy/IDOR: endpoints, caches, sync progress or error messages keyed per
+  user/platform/account that can leak another user's data in a multi-user
+  install.
+- Async task hygiene: unsupervised asyncio tasks, missing cancellation or
+  cleanup, duplicate job scheduling, fire-and-forget enrichment.
+- Timezone policy: day/month/hour aggregates must follow the repo's single
+  timezone policy (#114).
+- Missing authorization on admin-shaped or global-resource endpoints
+  (require_user where require_admin or per-user scoping belongs).
+
 ## Output format
 
 Report as a table: `# | finding | severity (blocker/major/minor/doc) |
-introduced-or-pre-existing | evidence (path:line) | suggested fix`. Then a
-one-paragraph verdict: what the change fixes well, what remains open. Never
-propose changes outside the reviewed scope; never nitpick formatting.
+introduced-or-pre-existing | evidence (path:line) | suggested fix`. Then split
+the findings into an explicit **BLOCKING** list (must be fixed before the PR
+can be opened or merged) and a should-fix list. If the change is linked to an
+issue, include the per-criterion acceptance-criteria verdict from step 5.
+Close with a one-paragraph verdict: what the change fixes well, what remains
+open. Never propose changes outside the reviewed scope; never nitpick
+formatting.
