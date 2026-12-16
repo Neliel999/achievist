@@ -57,5 +57,6 @@ the canonical repo guide; the skills autoloaded above carry the procedures).
 - Every dispatched agent returns a structured result; condense it into
   `dispatches`. If a result is missing its schema or is unusable, re-dispatch
   that slice once; if it fails again, put it in `report`.
-- Finish with `decision` + `report` in the structured output. Pushes, tags and
-  merges are the user's call: prepare, never execute.
+- Finish with `decision` + `report` in the structured output. Branch pushes, PRs,
+  release tags and `gh release create/edit` are the lead's (allowlisted for the lead
+  in `.vibe/config.toml`); merges and closes are the user's call: prepare, never execute.
