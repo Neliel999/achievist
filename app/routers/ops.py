@@ -6,15 +6,13 @@ background sync mutates those objects in place, so a stale snapshot would
 freeze the progress view.
 """
 
-import asyncio
-
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 
-from app import backup, config, sync
+from app import backup, config, jobs, sync
 from app.db import get_pool
 from app.db.export import get_user_export
 from app.deps import require_admin, require_user
@@ -50,7 +48,7 @@ async def recent_unlocks(since: str = "", user: dict = Depends(require_user)):
 async def trigger_sync(user: dict = Depends(require_user)):
     if sync._sync_lock.locked():
         raise HTTPException(status_code=409, detail="Sync already in progress")
-    asyncio.create_task(sync.run_sync(user_id=user["id"]))
+    jobs.spawn(sync.run_sync(user_id=user["id"]), name="sync:manual")
     return {"status": "started"}
 
 
