@@ -47,8 +47,12 @@ the canonical repo guide; the skills autoloaded above carry the procedures).
   summary), one item per self-contained slice, each item naming its `agent`
   and owning disjoint files.
 - dev implements; tester runs the suites; reviewer and
-  security-reviewer review. Any change touching app/*_auth.py, ratelimit.py,
-  backup.py, cookies/sessions or credential storage MUST include a
+  security-reviewer review. Every completed change MUST get a reviewer pass
+  before its PR is prepared — a PR is never proposed with unresolved blocking
+  findings, and the reviewer verdict is reported with the PR note.
+- Any change touching app/*_auth.py, ratelimit.py, backup.py, cookies/sessions,
+  credential storage, any server-side URL fetch or image-proxy endpoint, any
+  per-user data endpoint, or any new external API client MUST include a
   security-reviewer pass.
 - You may spawn at most one level of nesting below yourself (omp caps
   recursion at depth 2) — never spawn lead.
