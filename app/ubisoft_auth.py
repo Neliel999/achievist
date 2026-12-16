@@ -203,6 +203,15 @@ def load_remember_me() -> str | None:
     return _load_remember_me()
 
 
+def load_session_ticket() -> str | None:
+    """Public wrapper so app/redact.py can treat the stored session ticket as a
+    known secret when scrubbing log lines."""
+    try:
+        return _SESSION_FILE.read_text().strip() or None
+    except FileNotFoundError:
+        return None
+
+
 def _load_remember_me() -> str | None:
     try:
         token = _TOKEN_FILE.read_text().strip() or None

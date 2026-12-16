@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { Button, ProgressBar, SectionHeading, StatTile, Surface, Tag } from "./ui";
+import { Button, ProgressBar, ProgressRing, SectionHeading, StatTile, Surface, Tag } from "./ui";
 
 /**
  * Contract tests for the shared primitives: these are what every page now
@@ -26,6 +26,20 @@ describe("ProgressBar", () => {
     const { container } = render(<ProgressBar pct={150} />);
     const fill = container.firstElementChild!.firstElementChild as HTMLElement;
     expect(fill.style.width).toBe("100%");
+  });
+});
+
+describe("ProgressRing", () => {
+  it("paints the gradient stops from the accent CSS vars, not hardcoded hex", () => {
+    const { container } = render(<ProgressRing pct={40} />);
+    const stops = Array.from(container.querySelectorAll("stop"));
+    expect(stops).toHaveLength(2);
+    expect(stops[0].style.stopColor).toBe("var(--color-accent)");
+    expect(stops[1].style.stopColor).toBe("var(--color-accent-violet)");
+    for (const stop of stops) {
+      expect(stop.getAttribute("stop-color")).toBeNull();
+      expect(stop.getAttribute("style") ?? "").not.toMatch(/#[0-9a-f]{3,8}/i);
+    }
   });
 });
 
