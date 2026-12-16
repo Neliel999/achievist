@@ -1,6 +1,6 @@
 ---
 name: worktree-flow
-description: Git worktree/branch discipline for the achievist fork: sibling worktrees off dev, one conventional commit per fix, PRs base dev, branch pushes/PRs ungated (user judges PRs), tag pushes lead-executed (allowlisted for the lead only).
+description: Git worktree/branch discipline for Achievist: sibling worktrees off dev, one conventional commit per fix, PRs base dev, branch pushes/PRs ungated (user judges PRs), tag pushes lead-executed (allowlisted for the lead only).
 ---
 
 From AGENTS.md (canonical):

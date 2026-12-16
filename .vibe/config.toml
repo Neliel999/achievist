@@ -1,4 +1,4 @@
-# Achievist fork — Vibe CLI 3.2.0 project config. The default agent is the lead
+# Achievist — Vibe CLI 3.2.0 project config. The default agent is the lead
 # (lead, mistral-large-4 thinking high): it pushes branches to origin, creates/
 # updates PRs, and creates/pushes release tags and manages releases (allowlisted
 # below); merges and closes stay denied. Worker subagents run DeepSeek
