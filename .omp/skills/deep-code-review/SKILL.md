@@ -23,6 +23,10 @@ reality.
    finding. Pre-existing issues are still worth listing, but marked as such.
 5. If the change is linked to an issue, verify the issue's acceptance criteria
    one by one and give a verdict per criterion.
+6. Refactor opportunities and pre-existing issues are never blocking: suggest
+   filing them as follow-up issues (reference the relevant audit or refactor
+   issue if one exists, e.g. the #109/#110 refactor epics) rather than
+   expanding the reviewed change.
 
 ## Checklist
 
@@ -81,7 +85,10 @@ Report as a table: `# | finding | severity (blocker/major/minor/doc) |
 introduced-or-pre-existing | evidence (path:line) | suggested fix`. Then split
 the findings into an explicit **BLOCKING** list (must be fixed before the PR
 can be opened or merged) and a should-fix list. If the change is linked to an
-issue, include the per-criterion acceptance-criteria verdict from step 5.
+issue, include the per-criterion acceptance-criteria verdict from step 5. Refactor opportunities and pre-existing
+findings go in the should-fix list with a suggested follow-up (file an issue),
+never in BLOCKING; mention them in the verdict so they are tracked instead of
+re-surfacing in every review.
 Close with a one-paragraph verdict: what the change fixes well, what remains
 open. Never propose changes outside the reviewed scope; never nitpick
 formatting.
