@@ -86,7 +86,7 @@ textarea:focus-visible,
 
 /*
  * Visible only once focused: the first Tab on any page offers a jump past
- * the header and the eight-tab nav, straight to the panel you came for.
+ * the header and the nav, straight to the panel you came for.
  */
 .skip-link {
   position: absolute;

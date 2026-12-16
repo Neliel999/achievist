@@ -1,5 +1,5 @@
 // Single source of truth for rarity-tier colors, shared between the game
-// detail modal (Tailwind text classes) and the Statistics charts (hex values).
+// detail page (Tailwind text classes) and the Statistics charts (hex values).
 export const RARITY_TIER_HEX: Record<string, string> = {
   Legendary: "#fbbf24",
   Epic: "#e879f9",

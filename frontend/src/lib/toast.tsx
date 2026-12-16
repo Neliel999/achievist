@@ -3,9 +3,8 @@ import { Trophy } from "lucide-react";
 import { imgUrl, imgUrlFallback } from "./imgUrl";
 
 /**
- * Toast API over sonner (Calino does the same with a lib/toast.ts wrapper).
- * The hook returns a module-level constant so effects that depend on it
- * don't re-run on every render.
+ * Toast API over sonner. The hook returns a module-level constant so effects
+ * that depend on it don't re-run on every render.
  */
 const toastApi = {
   success: (msg: string) => toast.success(msg),

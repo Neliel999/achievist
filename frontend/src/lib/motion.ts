@@ -3,8 +3,8 @@ import type { Variants } from "motion/react";
 import { useSettings } from "../store/settingsStore";
 
 /**
- * The app's motion vocabulary (Calino keeps the same in lib/motion.ts):
- * durations in seconds (motion's unit), eases as cubic-bezier arrays.
+ * The app's motion vocabulary: durations in seconds (motion's unit),
+ * eases as cubic-bezier arrays.
  * Everything animated in the app goes through these so a "snappier" tweak
  * is a one-line change. prefers-reduced-motion is honored per call site via
  * the *Transition(reducedMotion) helpers.
