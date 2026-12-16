@@ -77,8 +77,54 @@ def _record_unlock_events(rows: list[dict], user_id: int) -> None:
 # names as the fallback for values we do not know.
 
 
+def _error_message(exc: BaseException, account: dict) -> str:
+    """The recorded reason for a failed account sync, safe to persist and log.
+
+    Some exceptions (httpx timeouts/connect errors, bare asyncio.TimeoutError)
+    stringify to "" — fall back to the exception's type name so the UI always
+    shows *something* instead of a silent blank error. Either way the text must
+    never carry a credential to the sinks below (progress feed, last_error,
+    sync_runs.detail) or the logs: redact the account's own secret values first,
+    since parameter naming is not reliable (RetroAchievements sends its key as
+    "y=") and httpx embeds the whole request URL in its message.
+    """
+    creds = account.get("credentials") or {}
+    msg = str(exc) or type(exc).__name__
+    # The shared choke point in app/redact.py (value-based first, then
+    # field-shaped names) — not a local copy of the rules.
+    return scrub(msg, *[v for v in creds.values() if isinstance(v, str)])
+
+
+async def _record_sync_failure(pool, account: dict, plat: str, msg: str) -> None:
+    """Persist a failed sync on a connection the failure never touched.
+
+    A worker that dies on a psycopg error leaves the transaction it was handed
+    aborted, and every statement after it — including the ones that would store
+    the error — raises InFailedSqlTransaction. That used to take the whole run
+    down: no last_error, no sync_runs row, every remaining account skipped.
+    The failed attempt's own ``pool.connection()`` block has already rolled
+    that poisoned transaction back on the way out (which also removed the
+    sync_runs row it opened before the worker ran), so the failure is written
+    here, in its own transaction, and the run row is opened fresh with the real
+    status instead of closing a row that no longer exists.
+    """
+    async with pool.connection() as conn:
+        run_id = await start_sync_run(conn, plat, account.get("id"))
+        if account.get("id"):
+            await set_account_status(conn, account["id"], "error", msg[:500])
+        if run_id:
+            await finish_sync_run(conn, run_id, "error", msg)
+
+
 async def _sync_one_account(pool, account: dict) -> None:
-    """Sync a single connected account, recording status + sync_run rows."""
+    """Sync a single connected account, recording status + sync_run rows.
+
+    The attempt itself runs in one transaction that is closed before any error
+    bookkeeping happens: when the worker raises, psycopg rolls it back on the
+    way out of the ``pool.connection()`` block, so the error state is written
+    afterwards by _record_sync_failure on a connection that cannot be poisoned
+    by the failure (see its docstring).
+    """
     platform_cls = PLATFORMS.get(account["platform"])
     if not platform_cls:
         return
@@ -90,9 +136,9 @@ async def _sync_one_account(pool, account: dict) -> None:
         "achievements_synced": 0,
         "error": None,
     }
-    async with pool.connection() as conn:
-        run_id = await start_sync_run(conn, plat, account.get("id"))
-        try:
+    try:
+        async with pool.connection() as conn:
+            run_id = await start_sync_run(conn, plat, account.get("id"))
             worker = platform_cls()
             worker._progress = _sync_progress["platforms"][plat]
             await worker.sync(account, conn)
@@ -110,28 +156,16 @@ async def _sync_one_account(pool, account: dict) -> None:
                     log.exception("Failed to collect new-unlock events for %s", plat)
             if account.get("id"):
                 await set_account_status(conn, account["id"], "connected")
-            _sync_progress["platforms"][plat]["status"] = "done"
-            log.info("Sync done: %s", plat)
-        except Exception as exc:
-            # Some exceptions (httpx timeouts/connect errors, bare asyncio.TimeoutError)
-            # stringify to "" — fall back to the exception's type name so the UI
-            # always shows *something* instead of a silent blank error.
-            msg = str(exc) or type(exc).__name__
-            # ...but never let a credential in it reach the sinks below (progress
-            # feed, last_error, sync_runs.detail) or the logs. Redact the
-            # account's own secret values first — parameter naming is not
-            # reliable (RetroAchievements sends its key as "y=").
-            creds = account.get("credentials") or {}
-            msg = scrub(msg, *[v for v in creds.values() if isinstance(v, str)])
-            # log.error, not log.exception: the traceback would re-embed the
-            # request URL (credential included) in the container logs.
-            log.error("Sync failed for %s: %s", plat, msg)
-            _sync_progress["platforms"][plat]["status"] = "error"
-            _sync_progress["platforms"][plat]["error"] = msg
-            if account.get("id"):
-                await set_account_status(conn, account["id"], "error", msg[:500])
-            if run_id:
-                await finish_sync_run(conn, run_id, "error", msg)
+        _sync_progress["platforms"][plat]["status"] = "done"
+        log.info("Sync done: %s", plat)
+    except Exception as exc:
+        msg = _error_message(exc, account)
+        # log.error, not log.exception: the traceback would re-embed the
+        # request URL (credential included) in the container logs.
+        log.error("Sync failed for %s: %s", plat, msg)
+        _sync_progress["platforms"][plat]["status"] = "error"
+        _sync_progress["platforms"][plat]["error"] = msg
+        await _record_sync_failure(pool, account, plat, msg)
 
 
 async def run_sync(account_id: int | None = None, user_id: int | None = None) -> None:
@@ -149,30 +183,50 @@ async def run_sync(account_id: int | None = None, user_id: int | None = None) ->
         _sync_progress["started_at"] = datetime.now(timezone.utc).isoformat()
         _sync_progress["platforms"] = {}
 
-        pool = await get_pool()
-        async with pool.connection() as conn:
-            accounts = await list_all_accounts(conn)
-        accounts = [a for a in accounts if a.get("enabled", True)]
-        if user_id is not None:
-            accounts = [a for a in accounts if a["user_id"] == user_id]
-        if account_id is not None:
-            accounts = [a for a in accounts if a["id"] == account_id]
+        try:
+            pool = await get_pool()
+            async with pool.connection() as conn:
+                accounts = await list_all_accounts(conn)
+            accounts = [a for a in accounts if a.get("enabled", True)]
+            if user_id is not None:
+                accounts = [a for a in accounts if a["user_id"] == user_id]
+            if account_id is not None:
+                accounts = [a for a in accounts if a["id"] == account_id]
 
-        for account in accounts:
-            await _sync_one_account(pool, account)
+            for account in accounts:
+                try:
+                    await _sync_one_account(pool, account)
+                except Exception as exc:
+                    # _sync_one_account records its own failures; arriving here
+                    # means even that recording failed (a dead database, say).
+                    # Swallow it and keep going: one broken account must never
+                    # skip the accounts after it, which is exactly how a single
+                    # poisoned transaction used to lose a whole scheduled run.
+                    log.error(
+                        "Sync of %s / %s aborted, continuing with the next account: %s",
+                        account.get("platform"),
+                        account.get("external_id"),
+                        _error_message(exc, account),
+                    )
 
-        # Runs here (after a sync has had the chance to populate
-        # platform_games.is_360) rather than at boot, since it can only act
-        # safely on titles confirmed as legacy 360 — see the function's
-        # docstring for why "locked, numeric id, no date" alone isn't
-        # enough signal on its own.
-        async with pool.connection() as conn:
-            restored = await repair_wrongly_locked_xbox_360_achievements(conn)
-            await conn.commit()
-        if restored:
-            log.info("Xbox 360 achievement repair: restored %d wrongly-locked achievement(s)", restored)
+            # Runs here (after a sync has had the chance to populate
+            # platform_games.is_360) rather than at boot, since it can only act
+            # safely on titles confirmed as legacy 360 — see the function's
+            # docstring for why "locked, numeric id, no date" alone isn't
+            # enough signal on its own.
+            async with pool.connection() as conn:
+                restored = await repair_wrongly_locked_xbox_360_achievements(conn)
+                await conn.commit()
+            if restored:
+                log.info("Xbox 360 achievement repair: restored %d wrongly-locked achievement(s)", restored)
+        finally:
+            # GET /api/sync/progress serves this flag to the UI, and only a
+            # completed run used to clear it: an exception from listing the
+            # accounts or from the 360 repair skipped the assignment and left
+            # the app showing "syncing" until some later run happened to
+            # finish.
+            _sync_progress["running"] = False
 
-        _sync_progress["running"] = False
         asyncio.create_task(jobs._enrich_hltb())
         asyncio.create_task(jobs._enrich_igdb())
         asyncio.create_task(jobs._enrich_igdb_aliases())
