@@ -4,8 +4,7 @@ Kept apart from app.main so router modules can schedule a refresh without
 importing the application module (which imports the routers in turn).
 """
 
-import asyncio
-
+from app import jobs
 from app.db import _fetchrow, get_pool
 from app.db.achievements import (
     guide_links_need_refresh,
@@ -46,7 +45,7 @@ async def _refresh_guide_links(platform_game_id: int) -> None:
     """
     Finds TrueSteamAchievements/TrueAchievements per-achievement links for
     this game and caches the result on the achievements themselves. Runs
-    detached (asyncio.create_task, same pattern as the enrichment jobs
+    detached (jobs.spawn, same supervisor as the enrichment jobs
     in app/jobs.py) rather than blocking the request that triggered it — an external
     lookup is slow and best-effort by nature, so requests always serve
     whatever guide_url is already cached (possibly none, on a game's very
@@ -92,6 +91,6 @@ async def _maybe_schedule_guide_refresh(conn, platform_game_id: int) -> None:
         # missing a link (bounded per call), so repeat views just
         # naturally taper off to zero work once everything's matched.
         if await has_unmatched_achievements(conn, platform_game_id):
-            asyncio.create_task(_refresh_guide_links(platform_game_id))
+            jobs.spawn(_refresh_guide_links(platform_game_id), name=f"guide-links:{platform_game_id}")
     elif await guide_links_need_refresh(conn, platform_game_id):
-        asyncio.create_task(_refresh_guide_links(platform_game_id))
+        jobs.spawn(_refresh_guide_links(platform_game_id), name=f"guide-links:{platform_game_id}")
