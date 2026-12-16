@@ -1,6 +1,6 @@
 ---
 name: worktree-flow
-description: Git worktree/branch discipline for Achievist: sibling worktrees off dev, one conventional commit per fix, PRs base dev, branch pushes/PRs ungated (user judges PRs), tag pushes ask-gated.
+description: Git worktree/branch discipline for Achievist: sibling worktrees off dev, one conventional commit per fix, PRs base dev, branch pushes/PRs ungated (user judges PRs), tag pushes lead-executed (allowlisted for the lead only).
 ---
 
 From AGENTS.md (canonical):
@@ -15,7 +15,8 @@ From AGENTS.md (canonical):
   `ci(...):`, `docs(...):`). Never squash divergent changes into one commit.
 - Branch pushes and PR creation are NOT ask-gated: push the branch and open
   the PR when the work is finished; the user validates or refuses the PR.
-  TAG pushes remain ask-gated (they trigger releases): prepare, user approves.
+  TAG pushes are lead-executed (allowlisted for the lead only in
+  `.vibe/config.toml`; they trigger releases). Workers never tag or push.
 - Topic branches are opened as PRs against dev (base dev — dev is the repo
   default branch); the user reviews and merges on GitHub. dev is PR-only —
   branch protection on origin/dev blocks direct pushes. After the PR merges,
