@@ -1,16 +1,32 @@
 ---
 name: worktree-flow
-description: Git worktree/branch discipline for Achievist: sibling worktrees off dev, one conventional commit per fix, PRs base dev, branch pushes/PRs ungated (user judges PRs), tag pushes lead-executed (allowlisted for the lead only).
+description: Git worktree/branch discipline for Achievist: Vibe-managed worktrees (`vibe --worktree`, under $VIBE_HOME/worktrees) off dev, one conventional commit per fix, PRs base dev, branch pushes/PRs ungated (user judges PRs), tag pushes lead-executed (allowlisted for the lead only).
 ---
 
-From AGENTS.md (canonical):
+From AGENTS.md (canonical). Note: AGENTS.md still documents the old
+sibling-worktree layout; its update is tracked separately. For Vibe sessions this
+skill governs worktree placement. `.omp` keeps the sibling flow until retired.
 
 - Main clone: `~/Projects/Achievist/achievist`, checked out on `dev`
-  (`~/Projects/achievist` is a symlink to it).
-- Work happens in a SIBLING worktree under the group root:
-  `cd ~/Projects/Achievist/achievist && git worktree add ../<topic> -b <topic> dev`
-- NEVER commit on the `main`/`dev`/`stable` checkouts directly. `main` is a
-  fast-forward-only mirror of upstream — never commit there at all.
+  (`~/Projects/achievist` is a symlink to it). NEVER commit on the
+  `main`/`dev`/`stable` checkouts directly. `main` is a fast-forward-only mirror
+  of upstream — never commit there at all.
+- Work happens in a VIBE-MANAGED worktree, not a sibling of the main clone: from
+  the main clone run `vibe --worktree <topic>` (explicit name becomes the branch;
+  an omitted name is slugified from the prompt with a `vibe/` prefix). The
+  checkout lands under `$VIBE_HOME/worktrees/<repo-bucket>/<topic>/` (default
+  `~/.vibe/worktrees/`). New branches start from the remote default branch after
+  a fetch — for this repo that is origin/dev, so the branch is off dev as required.
+- The managed worktree is implicitly trusted FOR THE SESSION that created it
+  (`--worktree` grants workspace trust for the session): edits/tests inside it are
+  not ask-gated, and the in-repo `.vibe/` deny layer loads because the checkout
+  is trusted. Trust is NOT persisted: a fresh `vibe` started inside the worktree
+  prompts once (the trust prompt targets the worktree, the closest `.git`
+  ancestor), then the decision persists in `~/.vibe/trusted_folders.toml`.
+- The session registers a holder under `$VIBE_HOME/worktrees/.claims/`, so
+  background retention cleanup cannot reap the worktree while it is in use.
+  Inactive worktrees are snapshotted to `refs/vibe/reaped/<name>-<sha>` before
+  removal, and a dirty worktree is only removed after asking.
 - One fix = one small conventional-commit (`fix(psn): ...`, `feat(...):`,
   `ci(...):`, `docs(...):`). Never squash divergent changes into one commit.
 - Branch pushes and PR creation are NOT ask-gated: push the branch and open
@@ -20,24 +36,15 @@ From AGENTS.md (canonical):
 - Topic branches are opened as PRs against dev (base dev — dev is the repo
   default branch); the user reviews and merges on GitHub. dev is PR-only —
   branch protection on origin/dev blocks direct pushes. After the PR merges,
-  delete the branch locally and on origin.
+  delete the branch locally and on origin and remove the managed worktree
+  (`git worktree remove` — git mechanics across worktrees may be done from any
+  session).
 - stable accepts ONLY the promotion PR from dev (head=dev), enforced by the
   `stable-pr-guard` check in test.yml plus branch protection (green checks;
   review count is 0 because a single maintainer cannot self-approve — the
   merge click is the human gate). Never open any other PR against stable.
 - When upstream moves, use the `rebase-stable` skill instead of merging.
-- Cross-worktree handoff: Vibe sessions are cwd-scoped and file scope anchors at
-  the session root, so editing/testing files inside ANOTHER worktree always
-  triggers permission prompts. Git mechanics across worktrees (add/remove,
-  branch ops, rebase plumbing) may be done from any session; anything that
-  touches files inside a different worktree ends the turn with a handoff
-  instead — tell the user to run `cd ~/Projects/Achievist/<topic> && vibe`
-  (interactive: the trust prompt happens once and then persists, the
-  checkout's in-repo `.vibe/` deny layer loads, and `--continue` is scoped to
-  that folder). Bounded one-shot automation may run `vibe --trust -p "..."`
-  from the worktree cwd, only inside the trusted `~/Projects/Achievist`
-  ancestor, and never for deny-layer-covered actions. Never spawn a plain
-  `vibe -p` in another worktree (programmatic mode runs untrusted — the deny
-  layer does not load), and don't use `vibe --worktree NAME` for this: that
-  creates Vibe-managed worktrees under `$VIBE_HOME/worktrees`, unrelated to
-  these sibling worktrees.
+- Cross-session rule: programmatic `vibe -p` runs untrusted (the deny layer does
+  not load) — never spawn it inside a worktree. Use an interactive session in
+  the worktree; bounded one-shot automation may run `vibe --trust -p "..."` from
+  the worktree cwd, and never for deny-layer-covered actions.

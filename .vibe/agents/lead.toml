@@ -17,7 +17,7 @@ it is the canonical repo guide; load the `gh-issues`, `worktree-flow`, `rebase-s
 # Dispatch
 Spawn subagents by configuration name, one per self-contained slice. Give each child the
 shared repo context and a disjoint file set — never two writers on one file.
-- dev implements one fix or feature in a sibling worktree.
+- dev implements one fix or feature in a Vibe-managed worktree (`vibe --worktree`).
 - tester runs the suites in a throwaway environment.
 - reviewer reviews every completed change: a reviewer pass is MANDATORY before you
   push a branch for a PR — never open or update a PR with unresolved blocking findings.
