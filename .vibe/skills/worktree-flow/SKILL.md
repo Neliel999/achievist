@@ -13,11 +13,13 @@ for omp sessions (sibling worktrees in the group folder).
   `main`/`dev`/`stable` checkouts directly. `main` is a fast-forward-only mirror
   of upstream — never commit there at all.
 - Work happens in a VIBE-MANAGED worktree, not a sibling of the main clone: from
-  the main clone run `vibe --worktree <topic>` (explicit name becomes the branch;
-  an omitted name is slugified from the prompt with a `vibe/` prefix). The
-  checkout lands under `$VIBE_HOME/worktrees/<repo-bucket>/<topic>/` (default
-  `~/.vibe/worktrees/`). New branches start from the remote default branch after
-  a fetch — for this repo that is origin/dev, so the branch is off dev as required.
+  the main clone run `vibe --worktree <topic>` (an explicit name becomes the
+  branch; an omitted name is derived from the prompt, with a random slug as
+  fallback). The checkout lands under `$VIBE_HOME/worktrees/<repo-bucket>/<topic>/`
+  (default `~/.vibe/worktrees/`). New branches start from the remote's advertised
+  default branch after a fetch — verify with `git ls-remote --symref origin HEAD`
+  (this repo: dev, so the branch is off dev as required; do not rely on the
+  local `origin/HEAD` symref, which may be stale).
 - The managed worktree is implicitly trusted FOR THE SESSION that created it
   (`--worktree` grants workspace trust for the session): edits/tests inside it are
   not ask-gated, and the in-repo `.vibe/` deny layer loads because the checkout
