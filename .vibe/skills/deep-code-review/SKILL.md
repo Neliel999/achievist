@@ -39,6 +39,14 @@ reality.
   identities from hooks/mocks retriggering effects), timer leaks on unmount.
 - Swallowed errors (`catch {}`) that hide failures; duplicated constants (hex
   colors, durations, keys) in 3+ places; magic numbers.
+- Freshness caches: a new cached aggregate (recap, statistics, sync progress,
+  deck/series counts) that is never invalidated when its source data changes
+  (e.g. on sync completion) is major/blocking when the feature's value is
+  freshness — not a minor design choice.
+- Cross-view consistency: any new page, aggregate or count that shows data which
+  already appears elsewhere in the app (Games tab vs series/deck aggregates,
+  statistics vs recap) must be compared against those existing views;
+  disagreement between two views of the same data is a finding, not polish.
 - Browser/OS specifics for this project (Firefox-first maintainer):
   `backdrop-filter`, relative color syntax, view-transitions (unsupported in
   Firefox — don't introduce), `prefers-reduced-motion` handling.

@@ -56,6 +56,19 @@ DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = (
     "images.igdb.com",
     "retroachievements.org",
     "image-ssl.xboxlive.com",
+    # Xbox payload image hosts (same pattern as the PSN ones below): the
+    # titlehub images[].url / displayImage and achievement mediaAssets URLs
+    # that app/platforms/xbox.py stores verbatim are served from the EDS
+    # image CDN, not from the API hosts a grep for URL bases finds.
+    "images-eds-ssl.xboxlive.com",
+    "images-eds.xboxlive.com",
+    # Epic payload image hosts: store keyImages and achievement
+    # unlockedIconLink/lockedIconLink stored verbatim by app/platforms/epic.py.
+    "cdn1.epicgames.com",
+    "cdn2.epicgames.com",
+    # GOG boxart/background stored by app/platforms/gog.py come from
+    # gogdb.org product.json, which serves them from images.gog-statics.com.
+    "images.gog-statics.com",
     "thumbnails.roblox.com",
     "render.guildwars2.com",
     "wgcdn.co",
