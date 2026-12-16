@@ -153,3 +153,27 @@ def test_route_inventory_is_unchanged():
             f"{method} {static_path} must be registered before "
             f"{parameterized_path}, which matches it"
         )
+
+
+# API routes still returning untyped dicts. Issue #96 converts one router per
+# PR: remove a route's entry here in the same PR that gives it a
+# response_model. The assertion compares sets in both directions, so a route
+# added without a response_model fails, and converting a router without
+# updating this set fails too. When the set is empty the assertion covers
+# every API route. The SPA catch-all is exempt: it is not part of the API
+# schema (include_in_schema=False) and returns a Response object, not a
+# JSON body, so a response_model does not apply to it.
+UNTYPED_ROUTES: set[tuple[str, str]] = {
+    (path, method)
+    for path, method, _name in EXPECTED_ROUTES
+    if path != "/{full_path:path}" and (path, method) != ("/api/summary", "GET")
+}
+
+
+def test_every_api_route_has_a_response_model():
+    untyped = {
+        (r.path, ",".join(sorted(r.methods)))
+        for r in app.routes
+        if isinstance(r, APIRoute) and r.include_in_schema and r.response_model is None
+    }
+    assert untyped == UNTYPED_ROUTES
