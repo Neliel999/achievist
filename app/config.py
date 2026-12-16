@@ -137,6 +137,14 @@ if IMG_PROXY_MAX_INFLIGHT_MB < IMG_PROXY_MAX_IMAGE_MB:
 IMG_PROXY_RATE_LIMIT = int(os.getenv("IMG_PROXY_RATE_LIMIT", "120"))
 IMG_PROXY_RATE_WINDOW_SECONDS = int(os.getenv("IMG_PROXY_RATE_WINDOW_SECONDS", "60"))
 
+# Optional directory of operator-supplied platform icons (read-only mount,
+# e.g. ./platform-icons:/data/platform-icons:ro). Files named
+# <platform>.<ext> — <platform> a key of the PLATFORMS registry, <ext> one of
+# svg/png/webp — are served as the platform badges' stickers in the UI.
+# Unset or empty disables the feature (stock dot + label badges). See
+# app/platform_icons.py.
+PLATFORM_ICONS_DIR = os.getenv("PLATFORM_ICONS_DIR", "").strip()
+
 
 def enabled_accounts() -> list[dict]:
     from app.xbox_auth import load_refresh_token

@@ -6,6 +6,7 @@ import type {
   MilestonesResponse,
   Activity,
   AuthStatus,
+  PlatformIconsManifest,
   BackupsResponse,
   FamilyActivityResponse,
   GameComparison,
@@ -169,6 +170,7 @@ export const api = {
     ),
 
   platforms: () => get<PlatformSchema[]>("/api/platforms"),
+  platformIcons: () => get<PlatformIconsManifest>("/api/platform-icons"),
   accounts: () => get<Account[]>("/api/accounts"),
   connectAccount: (body: { platform: string; external_id?: string; credentials: Record<string, string> }) =>
     send<{ id: number; status: string }>("/api/accounts", "POST", body),
