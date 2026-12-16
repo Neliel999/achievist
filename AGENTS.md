@@ -24,14 +24,15 @@ synced in via the rebase-stable procedure when they are relevant.
 
 - Work happens in a per-session git worktree; never commit on the
   main/dev/stable checkouts directly. AGENTS.md is deliberately agnostic about
-  WHERE worktrees live: the session's skills are the sole source of truth for
-  worktree placement — in a Vibe session `.vibe/skills/worktree-flow` mandates
-  Vibe-managed worktrees (`vibe --worktree`); in an omp session
+  WHERE worktrees live: in a Vibe session the user creates the worktree (manual
+  `git worktree add`, Zed's create-worktree, or `vibe --worktree`) and
+  `.vibe/skills/workflow` governs the work inside it; in an omp session
   `.omp/skills/worktree-flow` mandates sibling worktrees in the group folder.
 - Workstation layout: the group folder `~/Projects/Achievist/` houses the main
-  clone at `achievist/` (checked out on `dev`); omp sessions additionally create
-  sibling worktrees next to it, Vibe sessions use Vibe-managed worktrees under
-  `$VIBE_HOME/worktrees` (each flow per its skill above). This AGENTS.md plus
+  clone at `achievist/` (checked out on `dev`); omp sessions create sibling
+  worktrees next to it, Vibe sessions may use sibling/Zed worktrees there or
+  Vibe-managed worktrees under `$VIBE_HOME/worktrees` (each flow per its skill
+  above). This AGENTS.md plus
   `.omp/` and `.vibe/` are tracked at the repo root. Run Vibe/omp from the repo
   root `~/Projects/Achievist/achievist` (or from a worktree) so the in-repo
   `.vibe/` deny layer loads; `~/Projects/achievist` is only a symlink to the

@@ -80,8 +80,6 @@ BACKUP_KEEP_COUNT = int(os.getenv("BACKUP_KEEP_COUNT", "14"))
 BACKUP_INTERVAL_HOURS = int(os.getenv("BACKUP_INTERVAL_HOURS", "24"))
 
 EXOPHASE_PLAYER_ID = os.getenv("EXOPHASE_PLAYER_ID", "")
-EXOPHASE_REMEMBERME = os.getenv("EXOPHASE_REMEMBERME", "")
-EXOPHASE_XF_USER = os.getenv("EXOPHASE_XF_USER", "")
 EXOPHASE_ACCESS_TOKEN = os.getenv("EXOPHASE_ACCESS_TOKEN", "")
 
 # Optional: Google Custom Search JSON API, used to find exact

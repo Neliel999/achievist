@@ -169,8 +169,10 @@ async def hltb_refresh(admin: dict = Depends(require_admin)):
 
 @router.post("/api/igdb-refresh", status_code=202)
 async def igdb_refresh(platform: str | None = None, *, admin: dict = Depends(require_admin)):
-    """Re-run IGDB enrichment including previously failed (-1) lookups.
-    Pass ?platform=xbox to reset and retry only Xbox games."""
+    """Re-run IGDB enrichment across all platforms, including previously
+    failed (-1) lookups. ?platform=xbox only resets that platform's failed
+    (-1) IDs back to "not tried yet" first — the retry sweep itself is not
+    platform-scoped."""
     pool = await get_pool()
     if platform:
         async with pool.connection() as conn:
