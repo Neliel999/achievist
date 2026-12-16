@@ -2,8 +2,10 @@
  * UI vibrancy layer (phase 1).
  *
  * Everything here is plain CSS on purpose: it is imported after index.css and
- * carries only raw utilities plus the ambient backdrop, so it never needs to
- * be retuned alongside the Tailwind tokens in the @theme block of index.css.
+ * carries only the ambient backdrop and small self-contained effects — no
+ * Tailwind utilities of its own. It does read the accent tokens
+ * (--color-accent etc.) from the @theme block of index.css, so an accent
+ * preset change in Preferences recolors these gradients and glows too.
  * No assets, no dependencies — the "art" is gradients.
  */
 
@@ -129,8 +131,8 @@
  * Reduced motion: kill the ambient animations outright. Page/backdrop motion
  * is already gated per call site via useReducedMotion + lib/motion.ts. The
  * hover lifts are decoration too, so they are pinned back into place instead
- * of half-moving (the class is applied next to the Tailwind
- * hover:-translate-y utilities).
+ * of half-moving (.hover-lift is self-contained: the transform lives on the
+ * class itself, not on a Tailwind utility at the call site).
  */
 @media (prefers-reduced-motion: reduce) {
   .ambient-default::before,
@@ -143,9 +145,12 @@
 }
 
 /*
- * The in-app Motion preference (Preferences tab) gates the CSS-only
+ * The effective motion preference (Preferences tab, with the OS
+ * prefers-reduced-motion folded in as "reduced") gates the CSS-only
  * animations too: "reduced" kills the decorative ambient/hovers, "off" also
- * kills spinners. Set as data-motion on the app root by App.tsx.
+ * kills spinners and pulses. Set as data-motion on <html>
+ * (document.documentElement) via applyMotion — the :root selectors only
+ * match there.
  */
 :root[data-motion="reduced"] .ambient-default::before,
 :root[data-motion="reduced"] .ambient-layer,
@@ -161,6 +166,7 @@
 :root[data-motion="off"] .hover-lift:hover {
   transform: none !important;
 }
-:root[data-motion="off"] .animate-spin {
+:root[data-motion="off"] .animate-spin,
+:root[data-motion="off"] .animate-pulse {
   animation: none !important;
 }
