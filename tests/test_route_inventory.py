@@ -211,6 +211,17 @@ TYPED_ROUTES: set[tuple[str, str]] = {
     ("/api/sgdb-search", "GET"),
     ("/api/sgdb-set", "POST"),
     ("/api/art-set", "POST"),
+    ("/api/games", "GET"),
+    ("/api/psn/consoles", "GET"),
+    ("/api/achievements/search", "GET"),
+    ("/api/games/group", "POST"),
+    ("/api/games/ungroup", "POST"),
+    ("/api/games/grouping-suggestions", "GET"),
+    ("/api/games/grouping-suggestions/dismiss", "POST"),
+    ("/api/games/{platform_game_id}", "GET"),
+    ("/api/games/{platform_game_id}/refresh-guide-links", "POST"),
+    ("/api/games/{platform_game_id}/achievements", "GET"),
+    ("/api/games/{platform_game_id}/import-exophase-catalog", "POST"),
 }
 
 UNTYPED_ROUTES: set[tuple[str, str]] = {

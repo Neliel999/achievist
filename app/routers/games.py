@@ -40,6 +40,19 @@ from app.db.games import (
 )
 from app.deps import require_admin, require_user
 from app.guide_links import _maybe_schedule_guide_refresh, _refresh_guide_links
+from app.schemas.games import (
+    AchievementSearchResponse,
+    DismissGroupingResponse,
+    GameAchievement,
+    GameDetail,
+    GamesResponse,
+    GroupResponse,
+    GroupingSuggestionsResponse,
+    ImportExophaseCatalogResponse,
+    PsnConsolesResponse,
+    RefreshGuideLinksResponse,
+    UngroupResponse,
+)
 
 router = APIRouter()
 
@@ -86,7 +99,7 @@ async def _build_decks(conn, user_id: int, rows: list[dict]) -> list[dict]:
     return out
 
 
-@router.get("/api/games")
+@router.get("/api/games", response_model=GamesResponse)
 async def games(
     sort: str = Query("recent", pattern="^(completion|recent|playtime|name|fastest)$"),
     platform: str | None = None,
@@ -107,7 +120,7 @@ async def games(
         return _games_page(total, page, page_size, await _build_decks(conn, user["id"], rows))
 
 
-@router.get("/api/psn/consoles")
+@router.get("/api/psn/consoles", response_model=PsnConsolesResponse)
 async def psn_consoles(user: dict = Depends(require_user)):
     """Distinct individual PSN console tokens (PS5/PS4/PSVITA/PS3) across the user's games."""
     pool = await get_pool()
@@ -116,7 +129,7 @@ async def psn_consoles(user: dict = Depends(require_user)):
     return {"consoles": [r["console"] for r in rows]}
 
 
-@router.get("/api/achievements/search")
+@router.get("/api/achievements/search", response_model=AchievementSearchResponse)
 async def achievements_search(
     q: str | None = None,
     rarity: str | None = Query(None, pattern="^(Legendary|Epic|Rare|Uncommon|Common)$"),
@@ -144,7 +157,7 @@ async def achievements_search(
     }
 
 
-@router.post("/api/games/group")
+@router.post("/api/games/group", response_model=GroupResponse)
 async def group_games_endpoint(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
     """Link platform entries into one canonical game (one deck in the library)."""
     ids = sorted(set(ids))
@@ -159,7 +172,7 @@ async def group_games_endpoint(ids: list[int] = Query(...), _user: dict = Depend
     return {"canonical_game_id": target}
 
 
-@router.post("/api/games/ungroup")
+@router.post("/api/games/ungroup", response_model=UngroupResponse)
 async def ungroup_games_endpoint(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
     """Detach platform entries from their canonical game."""
     ids = sorted(set(ids))
@@ -172,7 +185,7 @@ async def ungroup_games_endpoint(ids: list[int] = Query(...), _user: dict = Depe
     return {"ungrouped": len(ids)}
 
 
-@router.get("/api/games/grouping-suggestions")
+@router.get("/api/games/grouping-suggestions", response_model=GroupingSuggestionsResponse)
 async def grouping_suggestions(user: dict = Depends(require_user)):
     """Clusters of the user's platform entries that look like the same game."""
     pool = await get_pool()
@@ -187,7 +200,7 @@ async def grouping_suggestions(user: dict = Depends(require_user)):
     return {"suggestions": [{"games": [by_id[i] for i in cluster]} for cluster in clusters]}
 
 
-@router.post("/api/games/grouping-suggestions/dismiss")
+@router.post("/api/games/grouping-suggestions/dismiss", response_model=DismissGroupingResponse)
 async def dismiss_grouping_suggestion(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
     """Remember, for this user, that these entries are not the same game."""
     ids = sorted(set(ids))
@@ -202,7 +215,7 @@ async def dismiss_grouping_suggestion(ids: list[int] = Query(...), _user: dict =
     return {"dismissed": len(pairs)}
 
 
-@router.get("/api/games/{platform_game_id}")
+@router.get("/api/games/{platform_game_id}", response_model=GameDetail)
 async def game_detail(platform_game_id: int, user: dict = Depends(require_user)):
     pool = await get_pool()
     async with pool.connection() as conn:
@@ -219,7 +232,7 @@ async def game_detail(platform_game_id: int, user: dict = Depends(require_user))
     return result
 
 
-@router.post("/api/games/{platform_game_id}/refresh-guide-links")
+@router.post("/api/games/{platform_game_id}/refresh-guide-links", response_model=RefreshGuideLinksResponse)
 async def refresh_guide_links(platform_game_id: int, user: dict = Depends(require_user)):
     """
     Force an immediate re-scrape, bypassing the 30-day cache — for when a
@@ -238,7 +251,7 @@ async def refresh_guide_links(platform_game_id: int, user: dict = Depends(requir
     return {"guide_url": guide_url}
 
 
-@router.get("/api/games/{platform_game_id}/achievements")
+@router.get("/api/games/{platform_game_id}/achievements", response_model=list[GameAchievement])
 async def game_achievements(platform_game_id: int, user: dict = Depends(require_user)):
     pool = await get_pool()
     async with pool.connection() as conn:
@@ -247,7 +260,7 @@ async def game_achievements(platform_game_id: int, user: dict = Depends(require_
     return [dict(r) for r in rows]
 
 
-@router.post("/api/games/{platform_game_id}/import-exophase-catalog")
+@router.post("/api/games/{platform_game_id}/import-exophase-catalog", response_model=ImportExophaseCatalogResponse)
 async def import_exophase_catalog(
     platform_game_id: int, payload: dict | None = None, admin: dict = Depends(require_admin),
 ):
