@@ -127,6 +127,18 @@ describe("Surface", () => {
     expect(container.firstElementChild!.className).toContain("bg-accent/10");
   });
 
+  it("locks the current skin values, not just the wiring", () => {
+    expect(SURFACE_SKINS).toMatchInlineSnapshot(`
+      {
+        "accent": "border-accent/30 bg-accent/10",
+        "accent-strong": "border-accent/60 bg-ink-850 ring-1 ring-accent/25",
+        "glass": "border-line/50 bg-ink-850/45 backdrop-blur-md",
+        "raised": "border-line bg-ink-800",
+        "solid": "border-line bg-ink-850",
+      }
+    `);
+  });
+
   it.each(Object.keys(SURFACE_SKINS))("applies the %s skin verbatim on top of the base classes", (variant) => {
     const { container } = render(<Surface variant={variant as keyof typeof SURFACE_SKINS} data-testid="s" />);
     const el = container.firstElementChild!;
@@ -156,6 +168,15 @@ describe("Button", () => {
     const btn = screen.getByRole("button", { name: "Sync all" });
     expect(btn.className).toContain("from-accent");
     expect(btn.className).toContain("shadow-glow");
+  });
+
+  it("locks the current skin values, not just the wiring", () => {
+    expect(BUTTON_SKINS).toMatchInlineSnapshot(`
+      {
+        "ghost": "inline-flex items-center justify-center gap-1.5 rounded-lg border border-line/50 bg-ink-900/50 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur-sm transition hover:border-accent/30 hover:text-slate-200 disabled:opacity-50",
+        "primary": "inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-accent to-accent-violet px-4 py-2 text-sm font-semibold text-white shadow-glow transition hover:from-accent/90 hover:to-accent-violet/90 disabled:opacity-60",
+      }
+    `);
   });
 
   it.each(Object.keys(BUTTON_SKINS))("applies the %s skin verbatim", (variant) => {

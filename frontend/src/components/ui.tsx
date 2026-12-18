@@ -93,11 +93,6 @@ export function Segmented<T extends string>({
   );
 }
 
-/**
- * Card wrapper. `glass` is the translucent variant the summary bar uses over
- * the ambient backdrop; `hover` adds the lift + glow used by clickable cards
- * (`hover-lift` is what the reduced-motion block in theme.css pins back).
- */
 // Exported like BUTTON_SKINS so the variant map is iterable from tests, which
 // lock every entry's class output.
 export const SURFACE_SKINS: Record<string, string> = {
@@ -110,6 +105,11 @@ export const SURFACE_SKINS: Record<string, string> = {
   "accent-strong": "border-accent/60 bg-ink-850 ring-1 ring-accent/25",
 };
 
+/**
+ * Card wrapper. `glass` is the translucent variant the summary bar uses over
+ * the ambient backdrop; `hover` adds the lift + glow used by clickable cards
+ * (`hover-lift` is what the reduced-motion block in theme.css pins back).
+ */
 export function Surface({
   children,
   className = "",

@@ -19,7 +19,14 @@ import * as ts from "typescript";
  *  3. No hex or `rgba(` literals in string literals of any .tsx under src/ —
  *     WARN-ONLY until phase 4 (draft 29) moves the chart palette into the
  *     allowlisted chartTheme module; until then the known legacy literals
- *     are reported, not failed.
+ *     are reported, not failed. Test files (*.test.tsx) are exempt: their
+ *     fixtures legitimately use literal colors, and keeping them out makes
+ *     the phase-4 flip a pure assertion change.
+ *
+ * Known limitations (documented, not enforced): rule 1 tracks direct call
+ * sites only — an aliased or renamed reference (`const f = window.fetch`)
+ * is not followed. Rule 3 covers .tsx only; the .ts palettes (lib/rarity.ts,
+ * store/settingsStore.ts) are phase-4 chartTheme material, out of scope here.
  */
 
 // Raw source of every module under src/, keyed by path relative to this file
@@ -73,8 +80,13 @@ function roleButtonSites(sf: ts.SourceFile): { line: number; tag: string }[] {
   const hits: { line: number; tag: string }[] = [];
   const attrValue = (attr: ts.JsxAttribute): string | undefined => {
     const init = attr.initializer;
-    if (init && ts.isStringLiteral(init)) return init.text;
-    if (init && ts.isJsxExpression(init) && init.expression && ts.isStringLiteral(init.expression)) {
+    if (init && (ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init))) return init.text;
+    if (
+      init &&
+      ts.isJsxExpression(init) &&
+      init.expression &&
+      (ts.isStringLiteral(init.expression) || ts.isNoSubstitutionTemplateLiteral(init.expression))
+    ) {
       return init.expression.text;
     }
     return undefined;
@@ -97,17 +109,30 @@ function roleButtonSites(sf: ts.SourceFile): { line: number; tag: string }[] {
   return hits;
 }
 
-/** String literals containing a hex color or an rgb()/rgba( call. */
+/** String/template literals containing a hex color or an rgb()/rgba( call. */
 function colorLiterals(sf: ts.SourceFile): { line: number; text: string }[] {
   const hits: { line: number; text: string }[] = [];
+  const scan = (node: ts.Node, text: string) => {
+    if (/#(?:[0-9a-fA-F]{3,8})\b|rgba?\(/i.test(text)) {
+      hits.push({ line: lineOf(sf, node), text: node.getText(sf) });
+    }
+  };
   walk(sf, (n) => {
-    if (!ts.isStringLiteral(n) && !ts.isNoSubstitutionTemplateLiteral(n)) return;
-    if (/#(?:[0-9a-fA-F]{3,8})\b|rgba?\(/.test(n.text)) {
-      hits.push({ line: lineOf(sf, n), text: n.getText(sf) });
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) scan(n, n.text);
+    else if (ts.isTemplateExpression(n)) {
+      scan(n, n.head.text + n.templateSpans.map((s) => s.literal.text).join(""));
     }
   });
   return hits;
 }
+
+describe("guard rails: scan inputs", () => {
+  it("loads the src tree for scanning (canary against a silent empty glob)", () => {
+    const files = Object.keys(sources);
+    expect(files.length).toBeGreaterThan(50);
+    expect(files).toContain(API_LAYER);
+  });
+});
 
 describe("guard rail: fetch is confined to src/api.ts", () => {
   it("finds no fetch call outside the API layer", () => {
@@ -139,7 +164,10 @@ describe("guard rail: no raw color literals in tsx (warn-only until phase 4)", (
   it("warns on hex/rgba( string literals outside the chartTheme allowlist", () => {
     const warnings: string[] = [];
     for (const [file, raw] of Object.entries(sources)) {
-      if (file === SELF || !file.endsWith(".tsx")) continue;
+      // test fixtures may use literal colors; the convention targets shipped
+      // components, and exempting tests keeps the phase-4 flip a pure
+      // assertion change
+      if (file === SELF || !file.endsWith(".tsx") || /\.test\.tsx$/.test(file)) continue;
       if (COLOR_LITERAL_ALLOWLIST.some((re) => re.test(file))) continue;
       for (const hit of colorLiterals(parse(file, raw))) {
         warnings.push(`${file}:${hit.line} ${hit.text}`);
