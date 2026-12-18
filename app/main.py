@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 
-from app import auth, config, db, jobs, logbuf, redact
+from app import auth, config, db, http, jobs, logbuf, redact
 from app.db.accounts import account_exists, upsert_account
 from app.db.repair import cleanup_legacy_xbox_achievement_data
 from app.db.users import get_first_admin_id
@@ -49,6 +49,10 @@ redact.register_secret_loader(auth.admin_password_file_loader)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Refuse to boot with the test-only transport hook armed: it would reroute
+    # every outbound HTTP call through whatever transport was set.
+    http.check_transport_hook_clean()
+
     # Re-attach after uvicorn's own logging config: dictConfig replaces the
     # handlers of the loggers it configures, so a handler added at import time
     # on "uvicorn" would be wiped before the first request.
