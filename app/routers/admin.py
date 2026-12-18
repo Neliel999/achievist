@@ -1,8 +1,8 @@
-"""Admin enrichment tools: HLTB, IGDB/SteamGridDB lookups and Exophase diagnostics.
+"""Admin enrichment tools: HLTB, IGDB/SteamGridDB lookups and Exophase icons.
 
 Every route here is admin-only. The heavy lifting lives in app/jobs.py (the
 enrichment passes) and app/platforms/ (the scrapers); this module only exposes
-the manual re-run triggers and the raw-response diagnostics used to debug them.
+the manual re-run triggers.
 """
 
 import logging
@@ -47,10 +47,7 @@ router = APIRouter()
 @router.get("/api/hltb-test")
 async def hltb_test(name: str = Query(...), admin: dict = Depends(require_admin)):
     """Test HLTB search for a game name. Use to verify the library works."""
-    try:
-        from howlongtobeatpy import HowLongToBeat
-    except ImportError:
-        return {"error": "howlongtobeatpy not installed"}
+    from howlongtobeatpy import HowLongToBeat
     query = hltb_names.clean_name(name)
     try:
         results = await HowLongToBeat(0.0).async_search(query)
@@ -68,129 +65,6 @@ async def hltb_test(name: str = Query(...), admin: dict = Depends(require_admin)
         }
     except Exception as e:
         return {"error": str(e)}
-
-
-@router.get("/api/exophase-origin-debug")
-async def exophase_origin_debug(
-    game_id: int | None = Query(None),
-    player_id: int | None = Query(None),
-    environment: str = Query("origin"),
-    admin: dict = Depends(require_admin),
-):
-    """
-    Temporary diagnostic: dumps Exophase's raw public API response for a
-    given environment (e.g. "origin" for EA, "uplay" for Ubisoft), using the
-    already-configured Exophase session (EXOPHASE_PLAYER_ID/EXOPHASE_ACCESS_TOKEN
-    — the same ones the Xbox 360 icon-enrichment feature uses).
-
-    With no game_id/player_id: dumps the raw games list for `environment`.
-    With ?game_id=&player_id=: dumps the raw "earned achievements" response
-    for that game (player_id here is Exophase's per-game master_playerid,
-    found in the games-list dump, not our own EXOPHASE_PLAYER_ID).
-    """
-    from app.platforms.exophase import _API, _BASE_HEADERS
-
-    if not config.EXOPHASE_PLAYER_ID or not config.EXOPHASE_ACCESS_TOKEN:
-        return {"error": "EXOPHASE_PLAYER_ID / EXOPHASE_ACCESS_TOKEN not configured."}
-
-    headers = dict(_BASE_HEADERS)
-    headers["Cookie"] = f"ACCESS_TOKEN={config.EXOPHASE_ACCESS_TOKEN}"
-
-    async with make_client(timeout=30) as client:
-        if game_id and player_id:
-            r = await client.get(
-                f"{_API}/public/player/{player_id}/game/{game_id}/earned",
-                params={"last": 9999999999999},
-                headers=headers,
-            )
-        else:
-            r = await client.get(
-                f"{_API}/public/player/{config.EXOPHASE_PLAYER_ID}/games",
-                params={"page": 1, "environment": environment, "sort": 1, "showHidden": 0, "query": ""},
-                headers=headers,
-            )
-        result = {"status_code": r.status_code}
-        try:
-            result["body"] = r.json()
-        except Exception:
-            result["body_text"] = r.text[:2000]
-        return result
-
-
-@router.get("/api/exophase-match-debug")
-async def exophase_match_debug(
-    exo_slug: str = Query(...),
-    page_type: str = Query("achievements"),
-    master_playerid: int = Query(...),
-    master_id: int = Query(...),
-    admin: dict = Depends(require_admin),
-):
-    """
-    Temporary diagnostic: some unlocked achievements aren't showing as
-    unlocked after the HTML-parser rewrite, meaning the earned-feed's slug
-    doesn't always line up with the achievements page's href-derived slug.
-    This reports both slug sets and exactly which earned slugs have no
-    matching page award, so the mismatch pattern can be seen directly
-    instead of guessed at.
-    """
-    from app.platforms.exophase import fetch_game_page_awards, fetch_earned
-
-    awards = await fetch_game_page_awards(exo_slug, page_type)
-    earned = await fetch_earned(master_playerid, master_id)
-
-    page_slugs = {a["slug"] for a in awards if a.get("slug")}
-    earned_slugs = set(earned)
-
-    return {
-        "page_award_count": len(awards),
-        "earned_count": len(earned),
-        "earned_not_matched_in_page": sorted(earned_slugs - page_slugs),
-        "page_slugs_sample": sorted(page_slugs)[:15],
-        "earned_slugs_sample": sorted(earned_slugs)[:15],
-    }
-
-
-@router.get("/api/exophase-page-debug")
-async def exophase_page_debug(
-    exo_slug: str = Query(...),
-    page_type: str = Query("achievements"),
-    admin: dict = Depends(require_admin),
-):
-    """
-    Temporary diagnostic: fetches an Exophase game achievements/challenges
-    page and reports what the real scraper (fetch_game_page_awards, the
-    HTML-parser-based one actually used by sync) finds, plus a raw HTML
-    snippet — to check whether the page renders the achievement grid as
-    static HTML at all for a given environment/game.
-    """
-    from app.platforms.exophase import fetch_game_page_awards, _PAGE_HEADERS
-
-    awards = await fetch_game_page_awards(exo_slug, page_type)
-
-    url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
-    async with make_client(timeout=30, follow_redirects=True) as client:
-        r = await client.get(url, headers=_PAGE_HEADERS)
-
-    text = r.text
-    # Find where the achievement grid actually starts, whatever its real
-    # class names turn out to be, instead of guessing blind again.
-    idx = text.lower().find("award-image")
-    if idx == -1:
-        idx = text.lower().find("data-tippy-content")
-    if idx == -1:
-        idx = text.lower().find("achievement")
-    context = text[max(0, idx - 200):idx + 2000] if idx != -1 else None
-
-    return {
-        "url": url,
-        "status_code": r.status_code,
-        "awards_found": len(awards),
-        "sample_awards": awards[:5],
-        "html_length": len(text),
-        "found_marker_at": idx if idx != -1 else None,
-        "context_around_marker": context,
-        "head_snippet": text[:1500] if idx == -1 else None,
-    }
 
 
 @router.post("/api/exophase-refresh", status_code=202)

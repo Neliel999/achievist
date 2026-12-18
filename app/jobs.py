@@ -147,11 +147,7 @@ async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
 
 async def _enrich_hltb() -> None:
     """Fetch How Long To Beat times for games that don't have them yet (parallel with semaphore)."""
-    try:
-        from howlongtobeatpy import HowLongToBeat
-    except ImportError:
-        log.warning("howlongtobeatpy not installed; skipping HLTB enrichment")
-        return
+    from howlongtobeatpy import HowLongToBeat
 
     pool = await get_pool()
     async with pool.connection() as conn:

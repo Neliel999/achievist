@@ -69,7 +69,7 @@ _SECRET_ATTRS = CONFIG_SECRET_ATTRS
 def _secret_values() -> list[str]:
     from app.redact import runtime_secret_values
 
-    # Configured secrets plus the server-side token files (Xbox/PSN/Ubisoft),
+    # Configured secrets plus the server-side token files (Xbox/PSN),
     # so a token logged without any recognizable field name is still caught.
     return config_secret_values() + runtime_secret_values()
 
