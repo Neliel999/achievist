@@ -739,6 +739,34 @@
         "title": "ExophaseDebugResponse",
         "type": "object"
       },
+      "ExophaseImportIconsResponse": {
+        "properties": {
+          "achievements_created": {
+            "title": "Achievements Created",
+            "type": "integer"
+          },
+          "achievements_found": {
+            "title": "Achievements Found",
+            "type": "integer"
+          },
+          "game_name": {
+            "title": "Game Name",
+            "type": "string"
+          },
+          "icons_updated": {
+            "title": "Icons Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "game_name",
+          "achievements_found",
+          "icons_updated",
+          "achievements_created"
+        ],
+        "title": "ExophaseImportIconsResponse",
+        "type": "object"
+      },
       "ExophaseMissingIconMatch": {
         "properties": {
           "db_game": {
@@ -1583,6 +1611,77 @@
         "title": "HeatmapDay",
         "type": "object"
       },
+      "HltbTestResult": {
+        "properties": {
+          "completionist": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completionist"
+          },
+          "main_extra": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Extra"
+          },
+          "main_story": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Story"
+          },
+          "matched": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "searched": {
+            "title": "Searched",
+            "type": "string"
+          },
+          "similarity": {
+            "title": "Similarity",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "searched",
+          "matched",
+          "similarity",
+          "main_story",
+          "main_extra",
+          "completionist"
+        ],
+        "title": "HltbTestResult",
+        "type": "object"
+      },
       "LeaderboardEntry": {
         "properties": {
           "achievements_unlocked": {
@@ -2271,6 +2370,72 @@
           "share_stats"
         ],
         "title": "SessionUser",
+        "type": "object"
+      },
+      "SgdbSearchResponse": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/SgdbSearchResult"
+            },
+            "title": "Games",
+            "type": "array"
+          }
+        },
+        "required": [
+          "games"
+        ],
+        "title": "SgdbSearchResponse",
+        "type": "object"
+      },
+      "SgdbSearchResult": {
+        "properties": {
+          "grids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Grids",
+            "type": "array"
+          },
+          "heroes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Heroes",
+            "type": "array"
+          },
+          "icons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Icons",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "verticals": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Verticals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "heroes",
+          "grids",
+          "verticals",
+          "icons"
+        ],
+        "title": "SgdbSearchResult",
         "type": "object"
       },
       "SharedGame": {
@@ -3824,7 +3989,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StatusOk"
+                }
               }
             },
             "description": "Successful Response"
@@ -4465,7 +4632,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExophaseImportIconsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -4510,7 +4679,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5296,7 +5467,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5350,7 +5523,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/HltbTestResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -5411,7 +5586,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6052,7 +6229,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6106,7 +6285,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SgdbSearchResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6169,7 +6350,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StatusOk"
+                }
               }
             },
             "description": "Successful Response"
