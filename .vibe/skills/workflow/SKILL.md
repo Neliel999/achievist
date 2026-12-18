@@ -35,7 +35,11 @@ starts the Vibe session from the worktree root.
   `ci(...):`, `docs(...):`). Never squash divergent changes into one commit.
 - Branch pushes and PR creation are NOT ask-gated (the lead executes them):
   the PR targets dev (base dev — the repo default branch); the user reviews and
-  merges on GitHub. dev is PR-only — branch protection on origin/dev blocks
+  merges on GitHub. The PR body must follow `.github/pull_request_template.md` —
+  in particular a filled `## Reviewer verdict` section with
+  `Reviewer pass completed: [x]` once the reviewer pass has no unresolved
+  blocking findings; the `review-verdict-guard` CI check (test.yml) fails the
+  PR without it. dev is PR-only — branch protection on origin/dev blocks
   direct pushes. After the PR merges, delete the branch locally and on origin
   and remove the worktree. TAG pushes are lead-executed (allowlisted for the
   lead only in `.vibe/config.toml`; they trigger releases). Workers never tag
