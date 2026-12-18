@@ -63,12 +63,7 @@ export function ChangeCoverModal({
     api.sgdbSearch(q)
       .then((r) => {
         if (cancelled) return;
-        if (r.error) {
-          setError(r.error);
-          setGames([]);
-        } else {
-          setGames(r.games ?? []);
-        }
+        setGames(r.games ?? []);
       })
       .catch((e) => {
         if (cancelled) return;

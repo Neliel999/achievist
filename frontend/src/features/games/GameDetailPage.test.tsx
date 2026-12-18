@@ -1,9 +1,20 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Achievement, GameDetail } from "../../types";
 
 vi.mock("../../api", () => ({
+  // The page does `instanceof ApiError` to tell the 404 no-match case (prompt
+  // for an alt title) from other failures (alert), so the mock must export
+  // the same class object the page imports.
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
   api: {
     gameDetail: vi.fn(),
     gameAchievements: vi.fn(),
@@ -14,6 +25,7 @@ vi.mock("../../api", () => ({
 
 // GameDetailPage only reads `user.is_admin` (to gate the Exophase import), so
 // the auth gate can be a stub rather than a mounted AuthGate + a login flow.
+const { mockAuth } = vi.hoisted(() => ({ mockAuth: { isAdmin: false } }));
 vi.mock("../../lib/auth", () => ({
   useAuth: () => ({
     user: {
@@ -21,7 +33,7 @@ vi.mock("../../lib/auth", () => ({
       username: "tester",
       display_name: null,
       avatar_url: null,
-      is_admin: false,
+      is_admin: mockAuth.isAdmin,
     },
     logout: vi.fn(),
   }),
@@ -103,7 +115,10 @@ function setup({ detail = game(), achs = achievements } = {}) {
   );
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockAuth.isAdmin = false;
+});
 
 describe("game detail stat hero", () => {
   it("shows playtime, completion and time-to-beat as hero tiles", async () => {
@@ -210,5 +225,44 @@ describe("guide links", () => {
 
     const guides = await screen.findByRole("link", { name: /Guides/ });
     expect(guides).toHaveAttribute("href", "https://truesteamachievements.com/game/Some-Game/achievements");
+  });
+});
+
+describe("Exophase catalog import", () => {
+  beforeEach(() => {
+    mockAuth.isAdmin = true;
+    vi.spyOn(window, "alert").mockImplementation(() => {});
+    vi.spyOn(window, "prompt").mockReturnValue(null);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("prompts for an alt title on a 404 no-match and reports the retry result", async () => {
+    const { ApiError } = await import("../../api");
+    setup({ detail: game({ platform: "xbox" }) });
+    await screen.findByText("Playtime");
+    vi.mocked(api.importExophaseCatalog)
+      .mockRejectedValueOnce(new ApiError(404, "No Exophase awards found for 'Some Game' (tried: some-game-xbox-360)."))
+      .mockResolvedValueOnce({ game_name: "Some Game", exo_slug: "some-game-xbox-360", awards_found: 5, achievements_created: 2 });
+    vi.mocked(window.prompt).mockReturnValue("Some Game Alt");
+
+    fireEvent.click(screen.getByRole("button", { name: /import full catalog/i }));
+
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('Imported 2 achievement(s) from "Some Game".'));
+    expect(window.prompt).toHaveBeenCalledWith(expect.stringContaining("No Exophase awards found"));
+    expect(api.importExophaseCatalog).toHaveBeenLastCalledWith(7, "Some Game Alt");
+  });
+
+  it("alerts other failures directly without prompting for an alt title", async () => {
+    const { ApiError } = await import("../../api");
+    setup({ detail: game({ platform: "xbox" }) });
+    await screen.findByText("Playtime");
+    vi.mocked(api.importExophaseCatalog).mockRejectedValueOnce(new ApiError(500, "boom"));
+
+    fireEvent.click(screen.getByRole("button", { name: /import full catalog/i }));
+
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith("boom"));
+    expect(window.prompt).not.toHaveBeenCalled();
   });
 });
