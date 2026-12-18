@@ -12,18 +12,20 @@ from app.db.users import (
     update_user_profile,
 )
 from app.deps import require_admin, require_user
+from app.schemas.common import StatusOk
+from app.schemas.users import Profile, User, UserListItem
 
 router = APIRouter()
 
 
-@router.get("/api/users")
+@router.get("/api/users", response_model=list[UserListItem])
 async def list_users(admin: dict = Depends(require_admin)):
     pool = await get_pool()
     async with pool.connection() as conn:
         return await db_list_users(conn)
 
 
-@router.post("/api/users")
+@router.post("/api/users", response_model=User)
 async def create_user_account(payload: dict, admin: dict = Depends(require_admin)):
     """Admin-only: create an account for a family member (e.g. a child)."""
     username = (payload.get("username") or "").strip()
@@ -41,7 +43,7 @@ async def create_user_account(payload: dict, admin: dict = Depends(require_admin
         return user
 
 
-@router.delete("/api/users/{user_id}")
+@router.delete("/api/users/{user_id}", response_model=StatusOk)
 async def delete_user_account(user_id: int, admin: dict = Depends(require_admin)):
     if user_id == admin["id"]:
         raise HTTPException(status_code=400, detail="Can't delete your own account while logged in as it")
@@ -51,7 +53,7 @@ async def delete_user_account(user_id: int, admin: dict = Depends(require_admin)
     return {"status": "ok"}
 
 
-@router.get("/api/profile")
+@router.get("/api/profile", response_model=Profile)
 async def get_profile(user: dict = Depends(require_user)):
     return {
         "display_name": user["display_name"],
@@ -61,7 +63,7 @@ async def get_profile(user: dict = Depends(require_user)):
     }
 
 
-@router.put("/api/profile")
+@router.put("/api/profile", response_model=Profile)
 async def update_profile(payload: dict, user: dict = Depends(require_user)):
     display_name = (payload.get("display_name") or "").strip() or None
     avatar_url = (payload.get("avatar_url") or "").strip() or None

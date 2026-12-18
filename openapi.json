@@ -421,6 +421,55 @@
         "title": "PlatformSummary",
         "type": "object"
       },
+      "Profile": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "background_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background Url"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "share_stats": {
+            "title": "Share Stats",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "display_name",
+          "avatar_url",
+          "background_url",
+          "share_stats"
+        ],
+        "title": "Profile",
+        "type": "object"
+      },
       "SharedGame": {
         "properties": {
           "icon_url": {
@@ -580,6 +629,21 @@
         "title": "SharedGamesResponse",
         "type": "object"
       },
+      "StatusOk": {
+        "description": "The {\"status\": \"ok\"} acknowledgement body of the mutation routes.",
+        "properties": {
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StatusOk",
+        "type": "object"
+      },
       "Summary": {
         "properties": {
           "by_platform": {
@@ -619,6 +683,117 @@
           "by_platform"
         ],
         "title": "Summary",
+        "type": "object"
+      },
+      "User": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "display_name",
+          "avatar_url",
+          "is_admin",
+          "created_at"
+        ],
+        "title": "User",
+        "type": "object"
+      },
+      "UserListItem": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "share_stats": {
+            "title": "Share Stats",
+            "type": "boolean"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "display_name",
+          "avatar_url",
+          "is_admin",
+          "created_at",
+          "share_stats"
+        ],
+        "title": "UserListItem",
         "type": "object"
       },
       "ValidationError": {
@@ -3326,7 +3501,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
               }
             },
             "description": "Successful Response"
@@ -3380,7 +3557,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
               }
             },
             "description": "Successful Response"
@@ -4030,7 +4209,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserListItem"
+                  },
+                  "title": "Response List Users Api Users Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -4085,7 +4270,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
               }
             },
             "description": "Successful Response"
@@ -4138,7 +4325,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StatusOk"
+                }
               }
             },
             "description": "Successful Response"

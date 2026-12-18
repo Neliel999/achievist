@@ -167,6 +167,11 @@ TYPED_ROUTES: set[tuple[str, str]] = {
     ("/api/leaderboard", "GET"),
     ("/api/leaderboard/games", "GET"),
     ("/api/leaderboard/games/{platform_game_id}/compare", "GET"),
+    ("/api/users", "GET"),
+    ("/api/users", "POST"),
+    ("/api/users/{user_id}", "DELETE"),
+    ("/api/profile", "GET"),
+    ("/api/profile", "PUT"),
 }
 
 UNTYPED_ROUTES: set[tuple[str, str]] = {
