@@ -155,10 +155,9 @@ def test_route_inventory_is_unchanged():
 # API routes already converted to a response_model (issue #96, one router per
 # PR). The assertion compares sets in both directions, so a route added
 # without a response_model fails, and converting a router without adding its
-# entries here fails too. When UNTYPED_ROUTES is empty the assertion covers
-# every API route. The SPA catch-all is exempt: it is not part of the API
-# schema (include_in_schema=False) and returns a Response object, not a
-# JSON body, so a response_model does not apply to it.
+# entries here fails too. UNTYPED_ROUTES is now empty: every JSON API route is
+# typed. The SPA catch-all and NON_JSON_ROUTES below are exempt: they are not
+# JSON-body routes, so a response_model does not apply to them.
 TYPED_ROUTES: set[tuple[str, str]] = {
     ("/api/summary", "GET"),
     ("/api/leaderboard", "GET"),
@@ -224,10 +223,24 @@ TYPED_ROUTES: set[tuple[str, str]] = {
     ("/api/games/{platform_game_id}/import-exophase-catalog", "POST"),
 }
 
+# Routes that never return a JSON body, so response_model does not apply
+# (tracked under epic #110): the image proxy streams upstream bytes, the
+# backup download is a FileResponse, and the two DELETEs answer 204 No
+# Content. test_non_json_routes_are_exempt_for_a_reason pins that they really
+# are non-JSON, so the exemption cannot silently swallow a route that starts
+# returning JSON.
+NON_JSON_ROUTES: set[tuple[str, str]] = {
+    ("/api/img", "GET"),
+    ("/api/backups/{filename}", "GET"),
+    ("/api/backups/{filename}", "DELETE"),
+    ("/api/accounts/{account_id}", "DELETE"),
+}
+
 UNTYPED_ROUTES: set[tuple[str, str]] = {
     (path, method)
     for path, method, _name in EXPECTED_ROUTES
-    if path != "/{full_path:path}" and (path, method) not in TYPED_ROUTES
+    if path != "/{full_path:path}"
+    and (path, method) not in TYPED_ROUTES | NON_JSON_ROUTES
 }
 
 
@@ -235,6 +248,27 @@ def test_every_api_route_has_a_response_model():
     untyped = {
         (r.path, ",".join(sorted(r.methods)))
         for r in app.routes
-        if isinstance(r, APIRoute) and r.include_in_schema and r.response_model is None
+        if isinstance(r, APIRoute)
+        and r.include_in_schema
+        and r.response_model is None
+        and (r.path, ",".join(sorted(r.methods))) not in NON_JSON_ROUTES
     }
+    # UNTYPED_ROUTES is empty: every JSON API route declares a response_model.
+    assert UNTYPED_ROUTES == set()
     assert untyped == UNTYPED_ROUTES
+
+
+def test_non_json_routes_are_exempt_for_a_reason():
+    # The exemption is only valid while these routes really return no JSON
+    # body: no response_model, and the DELETEs declare 204 No Content.
+    for path, method in NON_JSON_ROUTES:
+        routes = [
+            r for r in app.routes
+            if isinstance(r, APIRoute) and r.path == path and method in r.methods
+        ]
+        assert len(routes) == 1, f"{method} {path} not registered exactly once"
+        route = routes[0]
+        assert route.response_model is None
+        assert route.include_in_schema  # they stay visible in openapi.json
+        if method == "DELETE":
+            assert route.status_code == 204
