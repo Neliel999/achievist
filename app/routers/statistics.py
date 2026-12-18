@@ -32,6 +32,14 @@ from app.db.statistics import (
 )
 from app.db.users import list_visible_users
 from app.deps import require_user
+from app.schemas.statistics import (
+    Activity,
+    ChaseListItem,
+    FamilyActivityResponse,
+    MilestonesResponse,
+    PlatformGameStats,
+    Stats,
+)
 from app.sync import _unlock_events
 
 log = logging.getLogger(__name__)
@@ -39,7 +47,7 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.get("/api/statistics")
+@router.get("/api/statistics", response_model=Stats)
 async def statistics(user: dict = Depends(require_user)):
     pool = await get_pool()
     try:
@@ -71,20 +79,20 @@ async def statistics(user: dict = Depends(require_user)):
         cum, total = [], 0
         for r in progression:
             total += r["cnt"]
-            cum.append({"month": r["month"].isoformat(), "cnt": r["cnt"], "total": total})
+            cum.append({"month": r["month"], "cnt": r["cnt"], "total": total})
 
         pts_cum, pts_total = [], 0
         for r in points_progression:
-            pts_total += int(r["pts"] or 0)
-            pts_cum.append({"month": r["month"].isoformat(), "cnt": int(r["pts"] or 0), "total": pts_total})
+            pts_total += r["pts"]
+            pts_cum.append({"month": r["month"], "cnt": r["pts"], "total": pts_total})
 
-        years = sorted({int(r["month"].year) for r in progression}, reverse=True)
+        years = sorted({r["month"].year for r in progression}, reverse=True)
 
         today = date.today()
         on_this_day = [
             {
                 "years_ago": today.year - r["unlocked_at"].year,
-                "unlocked_at": r["unlocked_at"].isoformat(),
+                "unlocked_at": r["unlocked_at"],
                 "achievement_name": r["ach_name"],
                 "icon_url": r["ach_icon"],
                 "game_name": r["game_name"],
@@ -96,29 +104,32 @@ async def statistics(user: dict = Depends(require_user)):
         bracket_order = ["0%", "1-25%", "26-50%", "51-75%", "76-99%", "100%"]
         dist_map = {r["bracket"]: r["cnt"] for r in completion_dist}
 
+        # Coercion (None -> 0 on the SUM/ROUND aggregates, NUMERIC -> float,
+        # date/datetime serialization) is owned by the response model, not
+        # by hand here.
         return {
             "general": {
-                "unlocked":           int(general["unlocked"] or 0),
-                "locked":             int(general["locked"] or 0),
-                "games_total":        int(general["games_total"] or 0),
-                "mastered":           int(general["mastered"] or 0),
-                "finished":           int(general["finished"] or 0),
-                "avg_completion":     float(general["avg_completion"] or 0),
-                "absolute_completion": float(general["absolute_completion"] or 0),
-                "active_games":       int(general["active_games"] or 0),
-                "untouched_games":    int(general["untouched_games"] or 0),
-                "daily_max":          int(daily_max["cnt"]) if daily_max else 0,
-                "monthly_max":        int(monthly_max["cnt"]) if monthly_max else 0,
-                "best_day":           best_day_row["day"].isoformat() if best_day_row else None,
-                "best_month":         best_month_row["month"].isoformat() if best_month_row else None,
-                "best_month_cnt":     int(best_month_row["cnt"]) if best_month_row else 0,
-                "best_streak_days":   int(streak_row["days"]) if streak_row else 0,
-                "best_streak_start":  streak_row["start"].isoformat() if streak_row else None,
-                "best_streak_end":    streak_row["finish"].isoformat() if streak_row else None,
+                "unlocked":           general["unlocked"],
+                "locked":             general["locked"],
+                "games_total":        general["games_total"],
+                "mastered":           general["mastered"],
+                "finished":           general["finished"],
+                "avg_completion":     general["avg_completion"],
+                "absolute_completion": general["absolute_completion"],
+                "active_games":       general["active_games"],
+                "untouched_games":    general["untouched_games"],
+                "daily_max":          daily_max["cnt"] if daily_max else 0,
+                "monthly_max":        monthly_max["cnt"] if monthly_max else 0,
+                "best_day":           best_day_row["day"] if best_day_row else None,
+                "best_month":         best_month_row["month"] if best_month_row else None,
+                "best_month_cnt":     best_month_row["cnt"] if best_month_row else 0,
+                "best_streak_days":   streak_row["days"] if streak_row else 0,
+                "best_streak_start":  streak_row["start"] if streak_row else None,
+                "best_streak_end":    streak_row["finish"] if streak_row else None,
             },
             "rarity": [{"tier": r["tier"], "cnt": r["cnt"]} for r in rarity_rows],
             "completion_dist": [{"bracket": b, "cnt": dist_map.get(b, 0)} for b in bracket_order],
-            "platforms": [{"platform": r["platform"], "earned": int(r["earned"] or 0)} for r in platform_rows],
+            "platforms": [{"platform": r["platform"], "earned": r["earned"]} for r in platform_rows],
             "progression": cum,
             "points_progression": pts_cum,
             "progression_years": years,
@@ -135,7 +146,7 @@ _ACHIEVEMENT_MILESTONES = [t for t, _ in milestones_def.ACHIEVEMENT_MILESTONES]
 _MASTERED_MILESTONES = [t for t, _ in milestones_def.MASTERED_MILESTONES]
 
 
-@router.get("/api/milestones")
+@router.get("/api/milestones", response_model=MilestonesResponse)
 async def milestones(user: dict = Depends(require_user)):
     """
     Round-number landmarks in a user's history — their 1000th achievement,
@@ -190,7 +201,7 @@ async def milestones(user: dict = Depends(require_user)):
             "threshold": threshold,
             "tier": tier,
             "points": points,
-            "reached_at": reached_at.isoformat() if reached_at else None,
+            "reached_at": reached_at,
             "game_name": row["game_name"] if row else None,
             "platform": row["platform"] if row else None,
             "icon_url": row["icon_url"] if row else None,
@@ -245,7 +256,7 @@ _CHASE_PER_GAME = 2
 _CHASE_TOTAL = 8
 
 
-@router.get("/api/chase-list")
+@router.get("/api/chase-list", response_model=list[ChaseListItem])
 async def chase_list(user: dict = Depends(require_user)):
     """
     The rarest achievements still locked in whatever you've been playing.
@@ -264,7 +275,7 @@ async def chase_list(user: dict = Depends(require_user)):
     return [dict(r) for r in rows]
 
 
-@router.get("/api/activity")
+@router.get("/api/activity", response_model=Activity)
 async def activity(user: dict = Depends(require_user)):
     """Unlock heatmap, streaks, total playtime, and a recent-activity feed."""
     from datetime import date, timedelta
@@ -294,17 +305,17 @@ async def activity(user: dict = Depends(require_user)):
         probe -= timedelta(days=1)
 
     return {
-        "heatmap": [{"day": r["day"].isoformat(), "count": r["cnt"]} for r in heatmap_rows],
+        "heatmap": [{"day": r["day"], "count": r["cnt"]} for r in heatmap_rows],
         "current_streak": current,
         "longest_streak": longest,
-        "total_playtime_minutes": int(playtime_row["total"] or 0),
+        "total_playtime_minutes": playtime_row["total"],
         "feed": [
             {
                 "platform_game_id": r["platform_game_id"],
                 "name": r["name"],
                 "platform": r["platform"],
                 "cover_url": r["sgdb_cover_url"] or r["igdb_cover_url"] or r["icon_url"],
-                "day": r["day"].isoformat(),
+                "day": r["day"],
                 "count": r["cnt"],
                 "icons": r["icons"] or [],
             }
@@ -313,7 +324,7 @@ async def activity(user: dict = Depends(require_user)):
     }
 
 
-@router.get("/api/statistics/platform/{platform}")
+@router.get("/api/statistics/platform/{platform}", response_model=list[PlatformGameStats])
 async def statistics_platform(platform: str, user: dict = Depends(require_user)):
     """Top games by completion for a platform, for the drilldown modal."""
     pool = await get_pool()
@@ -322,7 +333,7 @@ async def statistics_platform(platform: str, user: dict = Depends(require_user))
     return [dict(r) for r in rows]
 
 
-@router.get("/api/activity/family")
+@router.get("/api/activity/family", response_model=FamilyActivityResponse)
 async def family_activity(since: str = "", user: dict = Depends(require_user)):
     """
     Like /api/unlocks/recent, but across every family member who has opted

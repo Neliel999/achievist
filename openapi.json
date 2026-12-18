@@ -1,6 +1,414 @@
 {
   "components": {
     "schemas": {
+      "AchievementMilestoneEntry": {
+        "properties": {
+          "achievement_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achievement Name"
+          },
+          "game_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Name"
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "reached_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reached At"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "threshold",
+          "tier",
+          "points",
+          "reached_at",
+          "game_name",
+          "platform",
+          "icon_url",
+          "achievement_name"
+        ],
+        "title": "AchievementMilestoneEntry",
+        "type": "object"
+      },
+      "AchievementMilestoneTrack": {
+        "properties": {
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MilestoneNext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "points_earned": {
+            "title": "Points Earned",
+            "type": "integer"
+          },
+          "reached": {
+            "items": {
+              "$ref": "#/components/schemas/AchievementMilestoneEntry"
+            },
+            "title": "Reached",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reached",
+          "next",
+          "points_earned"
+        ],
+        "title": "AchievementMilestoneTrack",
+        "type": "object"
+      },
+      "Activity": {
+        "properties": {
+          "current_streak": {
+            "title": "Current Streak",
+            "type": "integer"
+          },
+          "feed": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityFeedItem"
+            },
+            "title": "Feed",
+            "type": "array"
+          },
+          "heatmap": {
+            "items": {
+              "$ref": "#/components/schemas/HeatmapDay"
+            },
+            "title": "Heatmap",
+            "type": "array"
+          },
+          "longest_streak": {
+            "title": "Longest Streak",
+            "type": "integer"
+          },
+          "total_playtime_minutes": {
+            "title": "Total Playtime Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "heatmap",
+          "current_streak",
+          "longest_streak",
+          "total_playtime_minutes",
+          "feed"
+        ],
+        "title": "Activity",
+        "type": "object"
+      },
+      "ActivityFeedItem": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "icons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Icons",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "platform_game_id": {
+            "title": "Platform Game Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "platform_game_id",
+          "name",
+          "platform",
+          "cover_url",
+          "day",
+          "count",
+          "icons"
+        ],
+        "title": "ActivityFeedItem",
+        "type": "object"
+      },
+      "ChaseListItem": {
+        "properties": {
+          "game_name": {
+            "title": "Game Name",
+            "type": "string"
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "platform_ach_id": {
+            "title": "Platform Ach Id",
+            "type": "string"
+          },
+          "platform_game_id": {
+            "title": "Platform Game Id",
+            "type": "integer"
+          },
+          "rarity_pct": {
+            "title": "Rarity Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "platform_game_id",
+          "game_name",
+          "platform",
+          "platform_ach_id",
+          "name",
+          "icon_url",
+          "rarity_pct"
+        ],
+        "title": "ChaseListItem",
+        "type": "object"
+      },
+      "CompletionBracket": {
+        "properties": {
+          "bracket": {
+            "title": "Bracket",
+            "type": "string"
+          },
+          "cnt": {
+            "title": "Cnt",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bracket",
+          "cnt"
+        ],
+        "title": "CompletionBracket",
+        "type": "object"
+      },
+      "FamilyActivityResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/FamilyUnlockEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "you_share": {
+            "title": "You Share",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "events",
+          "you_share"
+        ],
+        "title": "FamilyActivityResponse",
+        "type": "object"
+      },
+      "FamilyUnlockEvent": {
+        "properties": {
+          "achievement_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achievement Name"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "game_name": {
+            "title": "Game Name",
+            "type": "string"
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "is_you": {
+            "title": "Is You",
+            "type": "boolean"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "platform_game_id": {
+            "title": "Platform Game Id",
+            "type": "integer"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points"
+          },
+          "unlocked_at": {
+            "title": "Unlocked At",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "unlocked_at",
+          "game_name",
+          "platform",
+          "platform_game_id",
+          "achievement_name",
+          "icon_url",
+          "points",
+          "username",
+          "display_name",
+          "avatar_url",
+          "is_you"
+        ],
+        "title": "FamilyUnlockEvent",
+        "type": "object"
+      },
       "GameComparison": {
         "properties": {
           "achievements": {
@@ -259,6 +667,131 @@
         "title": "GameComparisonUnlock",
         "type": "object"
       },
+      "GeneralStats": {
+        "properties": {
+          "absolute_completion": {
+            "title": "Absolute Completion",
+            "type": "number"
+          },
+          "active_games": {
+            "title": "Active Games",
+            "type": "integer"
+          },
+          "avg_completion": {
+            "title": "Avg Completion",
+            "type": "number"
+          },
+          "best_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Day"
+          },
+          "best_month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Month"
+          },
+          "best_month_cnt": {
+            "title": "Best Month Cnt",
+            "type": "integer"
+          },
+          "best_streak_days": {
+            "title": "Best Streak Days",
+            "type": "integer"
+          },
+          "best_streak_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Streak End"
+          },
+          "best_streak_start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Streak Start"
+          },
+          "daily_max": {
+            "title": "Daily Max",
+            "type": "integer"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "integer"
+          },
+          "games_total": {
+            "title": "Games Total",
+            "type": "integer"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "integer"
+          },
+          "mastered": {
+            "title": "Mastered",
+            "type": "integer"
+          },
+          "monthly_max": {
+            "title": "Monthly Max",
+            "type": "integer"
+          },
+          "unlocked": {
+            "title": "Unlocked",
+            "type": "integer"
+          },
+          "untouched_games": {
+            "title": "Untouched Games",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unlocked",
+          "locked",
+          "games_total",
+          "mastered",
+          "finished",
+          "avg_completion",
+          "absolute_completion",
+          "active_games",
+          "untouched_games",
+          "daily_max",
+          "monthly_max",
+          "best_day",
+          "best_month",
+          "best_month_cnt",
+          "best_streak_days",
+          "best_streak_start",
+          "best_streak_end"
+        ],
+        "title": "GeneralStats",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -270,6 +803,25 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeatmapDay": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "count"
+        ],
+        "title": "HeatmapDay",
         "type": "object"
       },
       "LeaderboardEntry": {
@@ -358,6 +910,313 @@
           "you_share"
         ],
         "title": "LeaderboardResponse",
+        "type": "object"
+      },
+      "MasteredMilestoneEntry": {
+        "properties": {
+          "game_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Name"
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "reached_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reached At"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "threshold",
+          "tier",
+          "points",
+          "reached_at",
+          "game_name",
+          "platform",
+          "icon_url"
+        ],
+        "title": "MasteredMilestoneEntry",
+        "type": "object"
+      },
+      "MasteredMilestoneTrack": {
+        "properties": {
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MilestoneNext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "points_earned": {
+            "title": "Points Earned",
+            "type": "integer"
+          },
+          "reached": {
+            "items": {
+              "$ref": "#/components/schemas/MasteredMilestoneEntry"
+            },
+            "title": "Reached",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reached",
+          "next",
+          "points_earned"
+        ],
+        "title": "MasteredMilestoneTrack",
+        "type": "object"
+      },
+      "MilestoneNext": {
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "integer"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "threshold",
+          "current",
+          "remaining",
+          "tier",
+          "points"
+        ],
+        "title": "MilestoneNext",
+        "type": "object"
+      },
+      "MilestonesResponse": {
+        "properties": {
+          "achievements": {
+            "$ref": "#/components/schemas/AchievementMilestoneTrack"
+          },
+          "mastered": {
+            "$ref": "#/components/schemas/MasteredMilestoneTrack"
+          }
+        },
+        "required": [
+          "achievements",
+          "mastered"
+        ],
+        "title": "MilestonesResponse",
+        "type": "object"
+      },
+      "OnThisDayEntry": {
+        "properties": {
+          "achievement_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achievement Name"
+          },
+          "game_name": {
+            "title": "Game Name",
+            "type": "string"
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "unlocked_at": {
+            "format": "date-time",
+            "title": "Unlocked At",
+            "type": "string"
+          },
+          "years_ago": {
+            "title": "Years Ago",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "years_ago",
+          "unlocked_at",
+          "achievement_name",
+          "icon_url",
+          "game_name",
+          "platform"
+        ],
+        "title": "OnThisDayEntry",
+        "type": "object"
+      },
+      "PlatformEarned": {
+        "properties": {
+          "earned": {
+            "title": "Earned",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "earned"
+        ],
+        "title": "PlatformEarned",
+        "type": "object"
+      },
+      "PlatformGameStats": {
+        "properties": {
+          "completion_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Pct"
+          },
+          "earned_achievements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned Achievements"
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "igdb_cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Igdb Cover Url"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform_app_id": {
+            "title": "Platform App Id",
+            "type": "string"
+          },
+          "platform_game_id": {
+            "title": "Platform Game Id",
+            "type": "integer"
+          },
+          "total_achievements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Achievements"
+          }
+        },
+        "required": [
+          "platform_game_id",
+          "name",
+          "icon_url",
+          "igdb_cover_url",
+          "platform_app_id",
+          "earned_achievements",
+          "total_achievements",
+          "completion_pct"
+        ],
+        "title": "PlatformGameStats",
         "type": "object"
       },
       "PlatformSummary": {
@@ -468,6 +1327,48 @@
           "share_stats"
         ],
         "title": "Profile",
+        "type": "object"
+      },
+      "ProgressionPoint": {
+        "properties": {
+          "cnt": {
+            "title": "Cnt",
+            "type": "integer"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "cnt",
+          "total"
+        ],
+        "title": "ProgressionPoint",
+        "type": "object"
+      },
+      "RarityCount": {
+        "properties": {
+          "cnt": {
+            "title": "Cnt",
+            "type": "integer"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "cnt"
+        ],
+        "title": "RarityCount",
         "type": "object"
       },
       "SharedGame": {
@@ -627,6 +1528,74 @@
           "you_share"
         ],
         "title": "SharedGamesResponse",
+        "type": "object"
+      },
+      "Stats": {
+        "properties": {
+          "completion_dist": {
+            "items": {
+              "$ref": "#/components/schemas/CompletionBracket"
+            },
+            "title": "Completion Dist",
+            "type": "array"
+          },
+          "general": {
+            "$ref": "#/components/schemas/GeneralStats"
+          },
+          "on_this_day": {
+            "items": {
+              "$ref": "#/components/schemas/OnThisDayEntry"
+            },
+            "title": "On This Day",
+            "type": "array"
+          },
+          "platforms": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformEarned"
+            },
+            "title": "Platforms",
+            "type": "array"
+          },
+          "points_progression": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionPoint"
+            },
+            "title": "Points Progression",
+            "type": "array"
+          },
+          "progression": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionPoint"
+            },
+            "title": "Progression",
+            "type": "array"
+          },
+          "progression_years": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Progression Years",
+            "type": "array"
+          },
+          "rarity": {
+            "items": {
+              "$ref": "#/components/schemas/RarityCount"
+            },
+            "title": "Rarity",
+            "type": "array"
+          }
+        },
+        "required": [
+          "general",
+          "rarity",
+          "completion_dist",
+          "platforms",
+          "progression",
+          "points_progression",
+          "progression_years",
+          "on_this_day"
+        ],
+        "title": "Stats",
         "type": "object"
       },
       "StatusOk": {
@@ -1215,7 +2184,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
               }
             },
             "description": "Successful Response"
@@ -1270,7 +2241,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyActivityResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -1737,7 +2710,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChaseListItem"
+                  },
+                  "title": "Response Chase List Api Chase List Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -3179,7 +4158,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MilestonesResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3689,7 +4670,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Stats"
+                }
               }
             },
             "description": "Successful Response"
@@ -3743,7 +4726,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlatformGameStats"
+                  },
+                  "title": "Response Statistics Platform Api Statistics Platform  Platform  Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
