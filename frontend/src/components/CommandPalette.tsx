@@ -130,7 +130,9 @@ export function CommandPalette() {
         api.searchAchievements({ q: term, page_size: PER_KIND, sort: "rarity" }).catch(() => null),
       ]);
       if (mine !== seq.current) return;
-      setResults(toResults(games?.games ?? [], achievements?.achievements ?? []));
+      // deck items fan out to their member games for search results
+      const items = (games?.games ?? []).flatMap((g) => (g.type === "deck" ? g.members : [g]));
+      setResults(toResults(items, achievements?.achievements ?? []));
       setActive(0);
       setLoading(false);
     }, DEBOUNCE_MS);

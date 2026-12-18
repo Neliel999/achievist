@@ -53,7 +53,6 @@ const game = (over: Partial<GameDetail> = {}): GameDetail => ({
   psn_console: null,
   canonical_game_id: null,
   canonical_name: null,
-  deck: null,
   sgdb_cover_url: null,
   guide_url: null,
   igdb_cover_url: null,

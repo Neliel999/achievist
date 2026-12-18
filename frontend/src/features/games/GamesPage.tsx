@@ -7,7 +7,7 @@ import { useDebounce } from "../../hooks/useDebounce";
 import { usePageTransition } from "../../lib/motion";
 import { useToast } from "../../lib/toast";
 import { GroupingSuggestionsModal } from "./GroupingSuggestionsModal";
-import type { Game, GroupingSuggestion, Summary } from "../../types";
+import type { Game, GroupingSuggestion, LibraryItem, Summary } from "../../types";
 import { GameCard } from "./GameCard";
 import { GameRow } from "./GameRow";
 import { GameDeckCard } from "./GameDeckCard";
@@ -42,7 +42,7 @@ const COMPLETIONS = [
 const PAGE_SIZE = 24;
 
 export function GamesPage({ summary }: { summary: Summary | null }) {
-  const [games, setGames] = useState<Game[]>([]);
+  const [games, setGames] = useState<LibraryItem[]>([]);
   const [total, setTotal] = useState(0);
   // Monotonic load sequence: a response older than the latest load is dropped.
   const loadSeq = useRef(0);
@@ -122,12 +122,14 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
     );
   }
 
-  const memberIds = (g: Game): number[] =>
-    g.deck ? g.deck.members.map((m) => m.platform_game_id) : [g.platform_game_id];
-  const isSelected = (g: Game) => memberIds(g).every((id) => selected.has(id));
+  const itemKey = (item: LibraryItem): string =>
+    item.type === "deck" ? `deck-${item.canonical_game_id}` : `game-${item.platform_game_id}`;
+  const memberIds = (item: LibraryItem): number[] =>
+    item.type === "deck" ? item.members.map((m) => m.platform_game_id) : [item.platform_game_id];
+  const isSelected = (item: LibraryItem) => memberIds(item).every((id) => selected.has(id));
 
-  function toggleSelected(g: Game) {
-    const ids = memberIds(g);
+  function toggleSelected(item: LibraryItem) {
+    const ids = memberIds(item);
     setSelected((prev) => {
       const next = new Set(prev);
       const allIn = ids.every((id) => next.has(id));
@@ -205,12 +207,13 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
         setPage(res.page);
         setGames((prev) => {
           const base = replace ? [] : prev;
-          const seen = new Set(base.map((g) => g.platform_game_id));
+          const seen = new Set(base.map(itemKey));
           const merged = [...base];
-          for (const g of res.games) {
-            if (seen.has(g.platform_game_id)) continue;
-            seen.add(g.platform_game_id);
-            merged.push(g);
+          for (const item of res.games) {
+            const key = itemKey(item);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            merged.push(item);
           }
           return merged;
         });
@@ -471,31 +474,31 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
       ) : view === "grid" ? (
         <LayoutGroup>
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {games.map((g) => {
-            const isExpanded = g.deck !== null && g.canonical_game_id === expandedDeck;
+          {games.map((item) => {
+            const isExpanded = item.type === "deck" && item.canonical_game_id === expandedDeck;
             const card =
-              g.deck !== null ? (
+              item.type === "deck" ? (
                 <GameDeckCard
-                  game={{ ...g, deck: g.deck }}
+                  deck={item}
                   expanded={isExpanded}
                   selecting={selecting}
-                  selected={selecting ? isSelected(g) : undefined}
+                  selected={selecting ? isSelected(item) : undefined}
                   showRemaining={sort === "fastest"}
-                  onExpand={() => updateParam("deck", String(g.canonical_game_id))}
+                  onExpand={() => updateParam("deck", String(item.canonical_game_id))}
                   onCollapse={() => updateParam("deck", "")}
                   onOpen={saveScroll}
-                  onToggleSelect={() => toggleSelected(g)}
+                  onToggleSelect={() => toggleSelected(item)}
                 />
               ) : (
                 <GameCard
-                  game={g}
+                  game={item}
                   showRemaining={sort === "fastest"}
-                  selected={selecting ? isSelected(g) : undefined}
-                  to={selecting ? undefined : `/games/${g.platform_game_id}`}
-                  onClick={selecting ? () => toggleSelected(g) : saveScroll}
+                  selected={selecting ? isSelected(item) : undefined}
+                  to={selecting ? undefined : `/games/${item.platform_game_id}`}
+                  onClick={selecting ? () => toggleSelected(item) : saveScroll}
                 />
               );
-            const key = g.deck ? `deck-${g.canonical_game_id}` : String(g.platform_game_id);
+            const key = itemKey(item);
             // While a deck is expanded only that game is shown; the others keep
             // their grid slots so the expanded deck stays exactly where it was.
             // motion wrappers with layout: sort changes FLIP-reorder the cards
@@ -519,17 +522,24 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
       ) : (
         <LayoutGroup>
         <div className="flex flex-col gap-1.5">
-          {games.map((g) => (
-            <motion.div key={g.platform_game_id} layout transition={flipTransition}>
-              <GameRow
-                game={g}
-                showRemaining={sort === "fastest"}
-                selected={selecting ? isSelected(g) : undefined}
-                to={selecting ? undefined : `/games/${g.platform_game_id}`}
-                onClick={selecting ? () => toggleSelected(g) : saveScroll}
-              />
-            </motion.div>
-          ))}
+          {games.map((item) => {
+            // list view shows one row per entry; a deck stands for its best member
+            const row: Game =
+              item.type === "deck"
+                ? { ...item.members[0], name: item.name, sgdb_cover_url: item.members[0].sgdb_cover_url ?? item.cover_url }
+                : item;
+            return (
+              <motion.div key={itemKey(item)} layout transition={flipTransition}>
+                <GameRow
+                  game={row}
+                  showRemaining={sort === "fastest"}
+                  selected={selecting ? isSelected(item) : undefined}
+                  to={selecting ? undefined : `/games/${row.platform_game_id}`}
+                  onClick={selecting ? () => toggleSelected(item) : saveScroll}
+                />
+              </motion.div>
+            );
+          })}
         </div>
         </LayoutGroup>
       )}

@@ -1355,7 +1355,7 @@
         "type": "object"
       },
       "Game": {
-        "description": "One library row (GET /api/games) \u2014 also a deck member row.",
+        "description": "One platform entry of a game \u2014 a library item when ungrouped, a deck\nmember when grouped. Carries canonical_game_id (membership) but never\na deck reference (issue #176).",
         "properties": {
           "canonical_game_id": {
             "anyOf": [
@@ -1382,16 +1382,6 @@
           "completion_pct": {
             "title": "Completion Pct",
             "type": "number"
-          },
-          "deck": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GameDeck"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "earned_achievements": {
             "title": "Earned Achievements",
@@ -1505,6 +1495,12 @@
           "total_achievements": {
             "title": "Total Achievements",
             "type": "integer"
+          },
+          "type": {
+            "const": "game",
+            "default": "game",
+            "title": "Type",
+            "type": "string"
           }
         },
         "required": [
@@ -1524,8 +1520,7 @@
           "last_played_at",
           "hltb_remaining",
           "canonical_game_id",
-          "canonical_name",
-          "deck"
+          "canonical_name"
         ],
         "title": "Game",
         "type": "object"
@@ -1900,7 +1895,16 @@
         "type": "object"
       },
       "GameDeck": {
+        "description": "A grouped library item: the deck aggregate plus its member games.",
         "properties": {
+          "canonical_game_id": {
+            "title": "Canonical Game Id",
+            "type": "integer"
+          },
+          "completion_pct": {
+            "title": "Completion Pct",
+            "type": "number"
+          },
           "cover_url": {
             "anyOf": [
               {
@@ -1912,12 +1916,27 @@
             ],
             "title": "Cover Url"
           },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
           "members": {
             "items": {
               "$ref": "#/components/schemas/Game"
             },
             "title": "Members",
             "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
           },
           "playtime_minutes": {
             "title": "Playtime Minutes",
@@ -1932,11 +1951,33 @@
                 "type": "null"
               }
             ]
+          },
+          "sgdb_cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sgdb Cover Url"
+          },
+          "type": {
+            "const": "deck",
+            "default": "deck",
+            "title": "Type",
+            "type": "string"
           }
         },
         "required": [
-          "playtime_minutes",
+          "canonical_game_id",
+          "name",
+          "icon_url",
+          "sgdb_cover_url",
           "cover_url",
+          "playtime_minutes",
+          "completion_pct",
           "progress",
           "members"
         ],
@@ -2154,7 +2195,21 @@
         "properties": {
           "games": {
             "items": {
-              "$ref": "#/components/schemas/Game"
+              "discriminator": {
+                "mapping": {
+                  "deck": "#/components/schemas/GameDeck",
+                  "game": "#/components/schemas/Game"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Game"
+                },
+                {
+                  "$ref": "#/components/schemas/GameDeck"
+                }
+              ]
             },
             "title": "Games",
             "type": "array"
