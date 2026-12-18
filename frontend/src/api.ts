@@ -70,11 +70,23 @@ async function errorMessage(r: Response): Promise<string> {
   return raw || `${r.status}`;
 }
 
+// Non-2xx responses throw this. `status` lets callers tell error classes
+// apart (e.g. only a 404 no-match prompts for a retry) while `message` is the
+// server's `detail` string.
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function get<T>(url: string): Promise<T> {
   const r = await fetch(url);
   if (!r.ok) {
     reportIfUnauthorized(url, r.status);
-    throw new Error(await errorMessage(r));
+    throw new ApiError(r.status, await errorMessage(r));
   }
   return r.json() as Promise<T>;
 }
@@ -87,7 +99,7 @@ async function send<T>(url: string, method: string, body?: unknown): Promise<T> 
   });
   if (!r.ok) {
     reportIfUnauthorized(url, r.status);
-    throw new Error(await errorMessage(r));
+    throw new ApiError(r.status, await errorMessage(r));
   }
   if (r.status === 204) return undefined as T;
   return r.json().catch(() => undefined) as Promise<T>;

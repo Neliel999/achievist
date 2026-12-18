@@ -118,4 +118,14 @@ describe("ChangeCoverModal search", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("shows the thrown error message when the search request fails", async () => {
+    // The API throws on non-2xx (e.g. 500 "SGDB not configured") instead of
+    // resolving with an {error} body; the catch branch renders the message.
+    mocked.sgdbSearch.mockRejectedValue(new Error("SGDB not configured"));
+    setup();
+    fireEvent.change(searchInput(), { target: { value: "hades" } });
+    await tick(350);
+    expect(screen.getByText("SGDB not configured")).toBeInTheDocument();
+  });
 });
