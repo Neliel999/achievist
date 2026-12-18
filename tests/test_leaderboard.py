@@ -13,6 +13,12 @@ from app.db.achievements import upsert_achievement, upsert_user_achievement
 from app.db.games import upsert_platform_game, upsert_user_game
 from app.db.users import create_user, update_user_profile
 from app.main import app
+from app.schemas.leaderboard import (
+    GameComparison,
+    LeaderboardEntry,
+    LeaderboardResponse,
+    SharedGamesResponse,
+)
 from tests.conftest import requires_db
 
 pytestmark = requires_db
@@ -44,8 +50,13 @@ async def test_leaderboard_only_shows_self_when_no_one_opted_in(db_conn, client)
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})
     resp = await client.get("/api/leaderboard")
     assert resp.status_code == 200
-    usernames = [e["username"] for e in resp.json()["entries"]]
+    body = resp.json()
+    # The served body validates against the declared contract.
+    LeaderboardResponse.model_validate(body)
+    assert body["you_share"] is False
+    usernames = [e["username"] for e in body["entries"]]
     assert usernames == ["parent"]
+    assert set(body["entries"][0]) == set(LeaderboardEntry.model_fields)
 
 
 async def test_leaderboard_includes_opted_in_users(db_conn, client):
@@ -59,6 +70,7 @@ async def test_leaderboard_includes_opted_in_users(db_conn, client):
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})
     resp = await client.get("/api/leaderboard")
     assert resp.status_code == 200
+    LeaderboardResponse.model_validate(resp.json())
     entries = {e["username"]: e for e in resp.json()["entries"]}
     assert set(entries) == {"parent", "kid"}
     # 15 pts/achievement for unrated rarity: kid has 5 unlocked, parent has 2.
@@ -86,6 +98,7 @@ async def test_shared_games_only_include_games_two_visible_users_both_own(db_con
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})
     resp = await client.get("/api/leaderboard/games")
     assert resp.status_code == 200
+    SharedGamesResponse.model_validate(resp.json())
     games = resp.json()["games"]
     assert len(games) == 1
     players = {p["username"]: p for p in games[0]["players"]}
@@ -128,7 +141,16 @@ async def test_compare_shows_per_user_unlock_status(db_conn, client):
     resp = await client.get(f"/api/leaderboard/games/{game}/compare")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["game"]["name"] == "Some Game"
+    # The served body validates against the declared contract.
+    GameComparison.model_validate(data)
+    assert data["game"] == {
+        "id": game,
+        "platform": "steam",
+        "name": "Some Game",
+        "icon_url": None,
+        "sgdb_cover_url": None,
+        "guide_url": None,
+    }
     assert {o["username"] for o in data["owners"]} == {"parent", "kid"}
     assert len(data["achievements"]) == 2
 
@@ -247,8 +269,12 @@ async def test_shared_games_include_last_activity_and_last_played_at(db_conn, cl
 
     await client.post("/api/auth/login", json={"username": "parent", "password": "parentpassword1"})
     resp = await client.get("/api/leaderboard/games")
+    SharedGamesResponse.model_validate(resp.json())
     g = resp.json()["games"][0]
-    assert g["last_activity"] is not None
+    # TIMESTAMPTZ serializes as ISO-8601 with Z for UTC (response model).
+    assert g["last_activity"] == "2025-06-01T00:00:00Z"
     players = {p["username"]: p for p in g["players"]}
-    assert players["parent"]["last_played_at"] is not None
+    assert players["parent"]["last_played_at"] == "2025-06-01T00:00:00Z"
     assert players["kid"]["last_played_at"] is None
+    assert players["parent"]["completion_pct"] == 100.0
+    assert players["kid"]["completion_pct"] == 0.0
