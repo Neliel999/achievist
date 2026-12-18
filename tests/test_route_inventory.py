@@ -193,6 +193,15 @@ TYPED_ROUTES: set[tuple[str, str]] = {
     ("/api/auth/logout", "POST"),
     ("/api/xbox-360-debug", "GET"),
     ("/api/exophase-debug", "GET"),
+    ("/api/platforms", "GET"),
+    ("/api/accounts", "GET"),
+    ("/api/accounts", "POST"),
+    ("/api/accounts/{account_id}/sync", "POST"),
+    ("/api/xbox-dedup", "POST"),
+    ("/api/xbox-dedup-games", "POST"),
+    ("/api/psn-service-status", "GET"),
+    ("/api/psn-service-ticket", "POST"),
+    ("/api/xbox-service-status", "GET"),
 }
 
 UNTYPED_ROUTES: set[tuple[str, str]] = {

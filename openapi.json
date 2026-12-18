@@ -1,6 +1,96 @@
 {
   "components": {
     "schemas": {
+      "Account": {
+        "properties": {
+          "credentials": {
+            "additionalProperties": true,
+            "title": "Credentials",
+            "type": "object"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "external_id": {
+            "title": "External Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "id",
+          "platform",
+          "external_id",
+          "display_name",
+          "enabled",
+          "status",
+          "last_error",
+          "last_synced_at",
+          "credentials"
+        ],
+        "title": "Account",
+        "type": "object"
+      },
       "AchievementMilestoneEntry": {
         "properties": {
           "achievement_name": {
@@ -431,6 +521,83 @@
           "cnt"
         ],
         "title": "CompletionBracket",
+        "type": "object"
+      },
+      "ConnectAccountResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "const": "connected",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "ConnectAccountResponse",
+        "type": "object"
+      },
+      "ConnectField": {
+        "properties": {
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "secret": {
+            "default": false,
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "type"
+        ],
+        "title": "ConnectField",
         "type": "object"
       },
       "CreateBackupResponse": {
@@ -1811,6 +1978,37 @@
         "title": "PlatformGameStats",
         "type": "object"
       },
+      "PlatformSchema": {
+        "properties": {
+          "auth_type": {
+            "title": "Auth Type",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "auth_type",
+          "fields"
+        ],
+        "title": "PlatformSchema",
+        "type": "object"
+      },
       "PlatformSummary": {
         "properties": {
           "earned": {
@@ -1945,6 +2143,25 @@
         "title": "ProgressionPoint",
         "type": "object"
       },
+      "PsnServiceTicketResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "PsnServiceTicketResponse",
+        "type": "object"
+      },
       "RarityCount": {
         "properties": {
           "cnt": {
@@ -1977,6 +2194,19 @@
           "events"
         ],
         "title": "RecentUnlocksResponse",
+        "type": "object"
+      },
+      "ServiceStatus": {
+        "properties": {
+          "signed_in": {
+            "title": "Signed In",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signed_in"
+        ],
+        "title": "ServiceStatus",
         "type": "object"
       },
       "SessionUser": {
@@ -2436,6 +2666,7 @@
         "type": "object"
       },
       "SyncTriggerResponse": {
+        "description": "The {\"status\": \"started\"} body of the 202 sync-trigger routes.",
         "properties": {
           "status": {
             "const": "started",
@@ -2861,6 +3092,106 @@
         "title": "Xbox360OtherTitleId",
         "type": "object"
       },
+      "XboxDedupGameMerge": {
+        "properties": {
+          "kept": {
+            "title": "Kept",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "removed": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Removed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "kept",
+          "removed"
+        ],
+        "title": "XboxDedupGameMerge",
+        "type": "object"
+      },
+      "XboxDedupGamesResponse": {
+        "properties": {
+          "merged": {
+            "items": {
+              "$ref": "#/components/schemas/XboxDedupGameMerge"
+            },
+            "title": "Merged",
+            "type": "array"
+          },
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "merged"
+        ],
+        "title": "XboxDedupGamesResponse",
+        "type": "object"
+      },
+      "XboxDedupResponse": {
+        "properties": {
+          "kept": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept"
+          },
+          "kept_games": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Games"
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Removed"
+          },
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "kept",
+          "removed"
+        ],
+        "title": "XboxDedupResponse",
+        "type": "object"
+      },
       "XboxSetupPollResponse": {
         "properties": {
           "env_hint": {
@@ -3006,7 +3337,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Account"
+                  },
+                  "title": "Response List Accounts Api Accounts Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -3061,7 +3398,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectAccountResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3162,7 +3501,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5397,7 +5738,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlatformSchema"
+                  },
+                  "title": "Response List Platforms Api Platforms Get",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -5544,7 +5891,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceStatus"
+                }
               }
             },
             "description": "Successful Response"
@@ -5601,7 +5950,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PsnServiceTicketResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6398,7 +6749,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/XboxDedupResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6443,7 +6796,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/XboxDedupGamesResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6488,7 +6843,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceStatus"
+                }
               }
             },
             "description": "Successful Response"

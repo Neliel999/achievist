@@ -26,6 +26,16 @@ from app.db.admin import (
 )
 from app.deps import require_admin, require_user
 from app.platforms import PLATFORMS
+from app.schemas.accounts import (
+    Account,
+    ConnectAccountResponse,
+    PlatformSchema,
+    PsnServiceTicketResponse,
+    ServiceStatus,
+    XboxDedupGamesResponse,
+    XboxDedupResponse,
+)
+from app.schemas.common import SyncTriggerResponse
 
 router = APIRouter()
 
@@ -58,13 +68,18 @@ def _redact_account(row: dict) -> dict:
     }
 
 
-@router.get("/api/platforms")
+@router.get(
+    "/api/platforms",
+    response_model=list[PlatformSchema],
+    # CONNECT_FIELDS entries only carry the keys each platform sets
+    response_model_exclude_unset=True,
+)
 async def list_platforms(_user: dict = Depends(require_user)):
     """Connection schemas for every supported platform (drives the Settings UI)."""
     return [cls.connect_schema() for cls in PLATFORMS.values()]
 
 
-@router.get("/api/accounts")
+@router.get("/api/accounts", response_model=list[Account])
 async def list_accounts(user: dict = Depends(require_user)):
     pool = await get_pool()
     async with pool.connection() as conn:
@@ -72,7 +87,7 @@ async def list_accounts(user: dict = Depends(require_user)):
     return [_redact_account(r) for r in rows]
 
 
-@router.post("/api/accounts", status_code=201)
+@router.post("/api/accounts", status_code=201, response_model=ConnectAccountResponse)
 async def connect_account(payload: dict, user: dict = Depends(require_user)):
     """
     Connect (or update) an account for the logged-in user.
@@ -129,7 +144,7 @@ async def disconnect_account(account_id: int, user: dict = Depends(require_user)
     return None
 
 
-@router.post("/api/accounts/{account_id}/sync", status_code=202)
+@router.post("/api/accounts/{account_id}/sync", status_code=202, response_model=SyncTriggerResponse)
 async def sync_account(account_id: int, user: dict = Depends(require_user)):
     if sync._sync_lock.locked():
         raise HTTPException(status_code=409, detail="Sync already in progress")
@@ -142,7 +157,12 @@ async def sync_account(account_id: int, user: dict = Depends(require_user)):
     return {"status": "started"}
 
 
-@router.post("/api/xbox-dedup")
+@router.post(
+    "/api/xbox-dedup",
+    response_model=XboxDedupResponse,
+    # the no-duplicates branch omits kept_games — don't emit it as null
+    response_model_exclude_unset=True,
+)
 async def xbox_dedup(user: dict = Depends(require_user)):
     """
     Consolidate this user's duplicate Xbox accounts: keep the linked account
@@ -162,7 +182,7 @@ async def xbox_dedup(user: dict = Depends(require_user)):
     return {"status": "ok", "kept": keep["external_id"], "kept_games": keep["games"], "removed": removed}
 
 
-@router.post("/api/xbox-dedup-games")
+@router.post("/api/xbox-dedup-games", response_model=XboxDedupGamesResponse)
 async def xbox_dedup_games(admin: dict = Depends(require_admin)):
     """
     Merge duplicate Xbox games: Xbox's titleHistory returns a separate titleId
@@ -186,14 +206,14 @@ async def xbox_dedup_games(admin: dict = Depends(require_admin)):
     return {"status": "ok", "merged": merged}
 
 
-@router.get("/api/psn-service-status")
+@router.get("/api/psn-service-status", response_model=ServiceStatus)
 async def psn_service_status(_user: dict = Depends(require_user)):
     """Whether the backend PlayStation session is present and still valid."""
     from app.psn_auth import service_ticket_valid
     return {"signed_in": await service_ticket_valid()}
 
 
-@router.post("/api/psn-service-ticket")
+@router.post("/api/psn-service-ticket", response_model=PsnServiceTicketResponse)
 async def psn_service_ticket(payload: dict, admin: dict = Depends(require_admin)):
     """
     Store the backend PlayStation credential from an npsso token.
@@ -214,7 +234,7 @@ async def psn_service_ticket(payload: dict, admin: dict = Depends(require_admin)
     return {"status": "ok", "message": "PlayStation session saved. You can now add accounts by Online ID."}
 
 
-@router.get("/api/xbox-service-status")
+@router.get("/api/xbox-service-status", response_model=ServiceStatus)
 async def xbox_service_status(_user: dict = Depends(require_user)):
     """Whether a backend Xbox sign-in exists (so gamertag lookups can work)."""
     from app.xbox_auth import load_refresh_token
