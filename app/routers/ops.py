@@ -8,19 +8,26 @@ freeze the progress view.
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import FileResponse
 
 from app import backup, config, jobs, sync
 from app.db import get_pool
 from app.db.export import get_user_export
 from app.deps import require_admin, require_user
+from app.schemas.ops import (
+    BackupsResponse,
+    CreateBackupResponse,
+    RecentUnlocksResponse,
+    SyncProgress,
+    SyncTriggerResponse,
+    UserExport,
+)
 
 router = APIRouter()
 
 
-@router.get("/api/sync/progress")
+@router.get("/api/sync/progress", response_model=SyncProgress)
 async def sync_progress(user: dict = Depends(require_user)):
     # Scoped per-user: each account entry carries that account's error string,
     # so serving the whole mapping would show one household member another's
@@ -41,7 +48,7 @@ async def sync_progress(user: dict = Depends(require_user)):
     }
 
 
-@router.get("/api/unlocks/recent")
+@router.get("/api/unlocks/recent", response_model=RecentUnlocksResponse)
 async def recent_unlocks(since: str = "", user: dict = Depends(require_user)):
     """
     Achievement-unlock events collected during syncs, for the frontend to
@@ -54,7 +61,7 @@ async def recent_unlocks(since: str = "", user: dict = Depends(require_user)):
     return {"events": events[-15:]}
 
 
-@router.post("/api/sync", status_code=202)
+@router.post("/api/sync", status_code=202, response_model=SyncTriggerResponse)
 async def trigger_sync(user: dict = Depends(require_user)):
     if sync._sync_lock.locked():
         raise HTTPException(status_code=409, detail="Sync already in progress")
@@ -67,7 +74,7 @@ async def trigger_sync(user: dict = Depends(require_user)):
 # credentials alike — lives in Postgres, so a pg_dump backup covers all of it.
 
 
-@router.get("/api/backups")
+@router.get("/api/backups", response_model=BackupsResponse)
 async def get_backups(admin: dict = Depends(require_admin)):
     return {
         "backups": backup.list_backups(),
@@ -76,7 +83,7 @@ async def get_backups(admin: dict = Depends(require_admin)):
     }
 
 
-@router.post("/api/backups", status_code=201)
+@router.post("/api/backups", status_code=201, response_model=CreateBackupResponse)
 async def create_backup_now(admin: dict = Depends(require_admin)):
     try:
         path = await backup.create_backup()
@@ -112,20 +119,18 @@ async def remove_backup(filename: str, admin: dict = Depends(require_admin)):
 # out of scope) — full restore is the admin-level pg_dump/pg_restore above.
 
 
-@router.get("/api/export")
-async def export_my_data(user: dict = Depends(require_user)):
+@router.get("/api/export", response_model=UserExport)
+async def export_my_data(response: Response, user: dict = Depends(require_user)):
     pool = await get_pool()
     async with pool.connection() as conn:
         data = await get_user_export(conn, user["id"])
     payload = {
-        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "exported_at": datetime.now(timezone.utc),
         "username": user["username"],
         "display_name": user["display_name"],
         **data,
     }
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     filename = f"achievist-export-{user['username']}-{stamp}.json"
-    return JSONResponse(
-        content=jsonable_encoder(payload),
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return payload

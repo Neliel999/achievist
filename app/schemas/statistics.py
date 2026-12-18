@@ -20,7 +20,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel
 
-from app.schemas.common import NonNullFloat, NonNullInt
+from app.schemas.common import NonNullFloat, NonNullInt, UnlockEvent
 
 
 class GeneralStats(BaseModel):
@@ -169,19 +169,6 @@ class PlatformGameStats(BaseModel):
     earned_achievements: int | None
     total_achievements: int | None
     completion_pct: float | None
-
-
-class UnlockEvent(BaseModel):
-    user_id: int
-    # Already an ISO-8601 string in the in-memory event store (app/sync.py) —
-    # kept a plain string so the wire bytes don't move.
-    unlocked_at: str
-    game_name: str
-    platform: str
-    platform_game_id: int
-    achievement_name: str | None
-    icon_url: str | None
-    points: int | None
 
 
 class FamilyUnlockEvent(UnlockEvent):
