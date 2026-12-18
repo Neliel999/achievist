@@ -175,6 +175,8 @@ TYPED_ROUTES: set[tuple[str, str]] = {
     ("/api/activity", "GET"),
     ("/api/statistics/platform/{platform}", "GET"),
     ("/api/activity/family", "GET"),
+    ("/api/diagnostics", "GET"),
+    ("/api/diagnostics/logs", "GET"),
 }
 
 UNTYPED_ROUTES: set[tuple[str, str]] = {
