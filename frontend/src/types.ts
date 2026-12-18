@@ -205,7 +205,6 @@ export interface SgdbSearchResult {
 
 export interface SgdbSearchResponse {
   games?: SgdbSearchResult[];
-  error?: string;
 }
 
 export interface Achievement {

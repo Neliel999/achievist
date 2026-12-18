@@ -138,6 +138,16 @@ export interface AchievementSearchQuery {
   page_size?: number;
 }
 
+// POST /api/games/{id}/import-exophase-catalog. Failures (no owner, no
+// Exophase match) come back as non-2xx and throw here — there is no
+// `error` field on the success body.
+export interface ImportExophaseCatalogResponse {
+  game_name?: string;
+  exo_slug?: string;
+  awards_found?: number;
+  achievements_created?: number;
+}
+
 export const api = {
   authStatus: () => get<AuthStatus>("/api/auth/status"),
   authSetup: (username: string, password: string) =>
@@ -197,7 +207,7 @@ export const api = {
   gameAchievements: (id: number) => get<Achievement[]>(`/api/games/${id}/achievements`),
   refreshGuideLinks: (id: number) => send<{ guide_url: string | null }>(`/api/games/${id}/refresh-guide-links`, "POST"),
   importExophaseCatalog: (id: number, altTitle?: string) =>
-    send<{ error?: string; game_name?: string; exo_slug?: string; awards_found?: number; achievements_created?: number }>(
+    send<ImportExophaseCatalogResponse>(
       `/api/games/${id}/import-exophase-catalog`, "POST", altTitle ? { alt_title: altTitle } : undefined,
     ),
 

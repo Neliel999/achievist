@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Trophy, Clock, Calendar, Coins, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud, Timer } from "lucide-react";
 import { api } from "../../api";
+import type { ImportExophaseCatalogResponse } from "../../api";
 import type { Achievement, GameDetail } from "../../types";
 import { fmtPlaytime, fmtDate, fmtNum, fmtHours } from "../../lib/format";
 import { PlatformBadge } from "../../components/PlatformBadge";
@@ -77,20 +78,21 @@ export function GameDetailPage() {
   async function importExophaseCatalog() {
     setImportingCatalog(true);
     try {
-      const result = await api.importExophaseCatalog(gameId);
-      if (result.error) {
+      // Failures arrive as a thrown Error (the server's `detail` message),
+      // not as an `error` field on a 200 body.
+      let result: ImportExophaseCatalogResponse | Error = await api
+        .importExophaseCatalog(gameId)
+        .catch((e: unknown) => e as Error);
+      if (result instanceof Error) {
         const altTitle = window.prompt(
-          `${result.error}\n\nEnter the game's exact title as listed on exophase.com, or cancel to give up:`,
+          `${result.message}\n\nEnter the game's exact title as listed on exophase.com, or cancel to give up:`,
         );
         if (altTitle) {
-          const retry = await api.importExophaseCatalog(gameId, altTitle);
-          if (retry.error) {
-            window.alert(retry.error);
-          } else {
-            window.alert(`Imported ${retry.achievements_created} achievement(s) from "${retry.game_name}".`);
-          }
+          // A failed retry throws and lands in the outer catch below.
+          result = await api.importExophaseCatalog(gameId, altTitle);
         }
-      } else {
+      }
+      if (!(result instanceof Error)) {
         window.alert(
           result.achievements_created
             ? `Imported ${result.achievements_created} achievement(s) from "${result.game_name}".`

@@ -111,9 +111,10 @@ async def test_reports_an_error_when_no_slug_matches(monkeypatch, db_conn):
         await c.post("/api/auth/login", json={"username": admin["username"], "password": "password1234"})
         resp = await c.post(f"/api/games/{pg_id}/import-exophase-catalog")
 
-    assert resp.status_code == 200
+    assert resp.status_code == 404
     body = resp.json()
-    assert "error" in body
+    assert "No Exophase awards found" in body["detail"]
+    assert "error" not in body
 
 
 async def test_no_owner_reports_an_error_instead_of_attaching_to_an_arbitrary_account(monkeypatch, db_conn):
@@ -134,8 +135,10 @@ async def test_no_owner_reports_an_error_instead_of_attaching_to_an_arbitrary_ac
         await c.post("/api/auth/login", json={"username": admin["username"], "password": "password1234"})
         resp = await c.post(f"/api/games/{pg_id}/import-exophase-catalog")
 
-    assert resp.status_code == 200
-    assert "error" in resp.json()
+    assert resp.status_code == 409
+    body = resp.json()
+    assert "No xbox account owns this game" in body["detail"]
+    assert "error" not in body
 
     count = await _fetchrow(
         db_conn, "SELECT count(*) AS n FROM achievements WHERE platform_game_id = %s", pg_id,
