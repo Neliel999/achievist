@@ -1,0 +1,73 @@
+#!/bin/sh
+# Allowlisted wrapper around `toolbox run -c achievist-dev` for the test loop
+# (listed in [tools.bash] allowlist_extra in .vibe/config.toml). Raw
+# `toolbox run` is deliberately NOT allowlisted: Vibe matches allow/deny
+# patterns on the outer shell command only and never unwraps toolbox, so a
+# prefix entry would auto-approve ANY inner command verbatim — including
+# git push / gh pr merge / podman — bypassing the deny layer in every
+# session, workers included. This wrapper whitelists the inner command name.
+#
+# Accepted risk: the whitelist scopes the command NAME, not what it executes.
+# Whitelisted interpreters (python/node/npm/npx/pip/pytest) still run
+# arbitrary, agent-writable code inside a container with host $HOME
+# bind-mounted; the deny layer gates direct commands, it is not a hard
+# boundary around toolbox usage.
+#
+# Usage (from the repo root):  .vibe/bin/toolbox-dev <cmd...> <args...>
+# From one level down:         ../.vibe/bin/toolbox-dev <cmd...> <args...>
+# Non-whitelisted inner commands (or a bare command with no args) exit 2 —
+# run `toolbox run -c achievist-dev ...` directly then and answer the prompt.
+set -eu
+
+if [ $# -eq 0 ]; then
+  echo "usage: .vibe/bin/toolbox-dev <cmd...> <args...>" >&2
+  exit 2
+fi
+
+first="$1"
+shift
+if [ "$first" = "--" ]; then
+  if [ $# -gt 0 ]; then first="$1"; shift; else first=""; fi
+fi
+
+inner="$first"
+has_args=0
+if [ "$inner" = "env" ]; then
+  # env VAR=... <cmd> <args...>: validate the first non-assignment argument
+  # and require at least one argument after it (rejects a bare REPL).
+  total=$#
+  n=0
+  for a in "$@"; do
+    n=$((n + 1))
+    case "$a" in
+      *=*) ;;
+      *)
+        inner="$a"
+        if [ "$n" -lt "$total" ]; then has_args=1; fi
+        break
+        ;;
+    esac
+  done
+else
+  if [ $# -gt 0 ]; then has_args=1; fi
+fi
+
+ok=0
+case "$inner" in
+  python|python3|python3.12|pip|pip3|pytest|npm|npx|node)
+    ok=1
+    ;;
+  /tmp/*/bin/*)
+    case "${inner##*/}" in
+      python|python3|python3.12|pip|pip3|pytest|npm|npx|node) ok=1 ;;
+    esac
+    ;;
+esac
+
+if [ "$ok" -ne 1 ] || [ "$has_args" -ne 1 ]; then
+  echo "toolbox-dev: inner command '${inner:-<none>}' is not whitelisted (or has no arguments)." >&2
+  echo "Run 'toolbox run -c achievist-dev ...' directly and answer the prompt." >&2
+  exit 2
+fi
+
+exec toolbox run -c achievist-dev "$first" "$@"

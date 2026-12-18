@@ -141,7 +141,9 @@ agents in `.omp/agents/`
 `rebase-stable`, `release-prep`, `beta-test-plan`), model roles in `.omp/config.yml`.
 Workstation facts the skills encode: `gh`, `python3.12` and node/npm live in
 the `achievist-dev` toolbox on the Kinoite workstation (`toolbox run -c
-achievist-dev ...`; human setup docs in the README Development section);
+achievist-dev ...`; in agent sessions use the allowlisted `.vibe/bin/toolbox-dev`
+wrapper from the repo root instead — raw `toolbox run` is not allowlisted and
+prompts; human setup docs in the README Development section);
 podman runs on the host — in-toolbox podman is force-wrapped to remote mode;
 intake is issues + PRs on this repo (Neliel999/achievist) plus issues/PRs on
 upstream mayberts/achievist.
