@@ -15,11 +15,12 @@ from app.db.admin import (
 )
 from app.deps import require_admin
 from app.http import make_client
+from app.schemas.debug import ExophaseDebugResponse, Xbox360DebugResponse
 
 router = APIRouter()
 
 
-@router.get("/api/xbox-360-debug")
+@router.get("/api/xbox-360-debug", response_model=Xbox360DebugResponse)
 async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict = Depends(require_admin)):
     """
     Return raw contract v1/v2 achievement API responses for a 360 game (use
@@ -141,7 +142,7 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
     }
 
 
-@router.get("/api/exophase-debug")
+@router.get("/api/exophase-debug", response_model=ExophaseDebugResponse)
 async def exophase_debug(admin: dict = Depends(require_admin)):
     """Debug Exophase integration: show games list fetch result and sample icon lookup."""
     from app.platforms.exophase import (

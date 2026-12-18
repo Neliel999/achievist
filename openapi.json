@@ -538,6 +538,83 @@
         "title": "DiagnosticsLogs",
         "type": "object"
       },
+      "ExophaseDebugResponse": {
+        "properties": {
+          "db_xbox_games_with_missing_icons": {
+            "items": {
+              "$ref": "#/components/schemas/ExophaseMissingIconMatch"
+            },
+            "title": "Db Xbox Games With Missing Icons",
+            "type": "array"
+          },
+          "exophase_360_games": {
+            "title": "Exophase 360 Games",
+            "type": "integer"
+          },
+          "exophase_360_titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exophase 360 Titles",
+            "type": "array"
+          },
+          "exophase_total_games": {
+            "title": "Exophase Total Games",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exophase_total_games",
+          "exophase_360_games",
+          "exophase_360_titles",
+          "db_xbox_games_with_missing_icons"
+        ],
+        "title": "ExophaseDebugResponse",
+        "type": "object"
+      },
+      "ExophaseMissingIconMatch": {
+        "properties": {
+          "db_game": {
+            "title": "Db Game",
+            "type": "string"
+          },
+          "exo_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exo Slug"
+          },
+          "exophase_match": {
+            "title": "Exophase Match"
+          },
+          "is_360_match": {
+            "title": "Is 360 Match"
+          },
+          "missing_icons": {
+            "title": "Missing Icons",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "db_game",
+          "slug",
+          "exo_slug",
+          "missing_icons",
+          "exophase_match",
+          "is_360_match"
+        ],
+        "title": "ExophaseMissingIconMatch",
+        "type": "object"
+      },
       "ExportAccount": {
         "properties": {
           "created_at": {
@@ -2648,6 +2725,142 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "Xbox360AccountCheck": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "other_titleids_same_name": {
+            "items": {
+              "$ref": "#/components/schemas/Xbox360OtherTitleId"
+            },
+            "title": "Other Titleids Same Name",
+            "type": "array"
+          },
+          "user_v1_sample": {
+            "title": "User V1 Sample"
+          },
+          "user_v1_status": {
+            "title": "User V1 Status",
+            "type": "integer"
+          },
+          "user_v2_sample": {
+            "title": "User V2 Sample"
+          },
+          "user_v2_status": {
+            "title": "User V2 Status",
+            "type": "integer"
+          },
+          "xuid": {
+            "title": "Xuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "xuid",
+          "account",
+          "user_v1_status",
+          "user_v1_sample",
+          "user_v2_status",
+          "user_v2_sample",
+          "other_titleids_same_name"
+        ],
+        "title": "Xbox360AccountCheck",
+        "type": "object"
+      },
+      "Xbox360DebugResponse": {
+        "properties": {
+          "accounts_checked": {
+            "items": {
+              "$ref": "#/components/schemas/Xbox360AccountCheck"
+            },
+            "title": "Accounts Checked",
+            "type": "array"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "integer"
+          },
+          "signed_in_xuid": {
+            "title": "Signed In Xuid",
+            "type": "string"
+          },
+          "title_v1_sample": {
+            "title": "Title V1 Sample"
+          },
+          "title_v1_status": {
+            "title": "Title V1 Status",
+            "type": "integer"
+          },
+          "title_v2_sample": {
+            "title": "Title V2 Sample"
+          },
+          "title_v2_status": {
+            "title": "Title V2 Status",
+            "type": "integer"
+          },
+          "xbox_title_id": {
+            "title": "Xbox Title Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id",
+          "xbox_title_id",
+          "signed_in_xuid",
+          "title_v1_status",
+          "title_v1_sample",
+          "title_v2_status",
+          "title_v2_sample",
+          "accounts_checked"
+        ],
+        "title": "Xbox360DebugResponse",
+        "type": "object"
+      },
+      "Xbox360OtherTitleId": {
+        "properties": {
+          "currentAchievements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currentachievements"
+          },
+          "titleId": {
+            "title": "Titleid"
+          },
+          "totalAchievements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalachievements"
+          }
+        },
+        "required": [
+          "titleId",
+          "currentAchievements",
+          "totalAchievements"
+        ],
+        "title": "Xbox360OtherTitleId",
+        "type": "object"
+      },
       "XboxSetupPollResponse": {
         "properties": {
           "env_hint": {
@@ -3852,7 +4065,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ExophaseDebugResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -6136,7 +6351,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Xbox360DebugResponse"
+                }
               }
             },
             "description": "Successful Response"

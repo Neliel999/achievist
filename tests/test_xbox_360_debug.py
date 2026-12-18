@@ -19,6 +19,7 @@ from app.db.accounts import upsert_linked_account
 from app.db.games import upsert_platform_game, upsert_user_game
 from app.db.users import create_user
 from app.main import app
+from app.schemas.debug import Xbox360DebugResponse
 from app.xbox_auth import XboxTokens
 from tests.conftest import requires_db
 
@@ -76,6 +77,9 @@ async def test_debug_checks_the_games_actual_owner_not_the_signed_in_account(
 
     assert resp.status_code == 200
     body = resp.json()
+    # The served body validates against the declared contract.
+    Xbox360DebugResponse.model_validate(body)
+    assert set(body) == set(Xbox360DebugResponse.model_fields)
     assert body["signed_in_xuid"] == SIGNED_IN_XUID
 
     accounts = body["accounts_checked"]
