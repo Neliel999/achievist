@@ -79,4 +79,35 @@ describe("useModal", () => {
     await user.keyboard("{Shift>}{Tab}{/Shift}");
     expect(document.activeElement).toBe(last);
   });
+
+  it("skips tabindex=-1 elements when trapping Tab", async () => {
+    // Combobox options are exactly this: reachable via aria-activedescendant,
+    // not via Tab.
+    function DialogWithSkipped({ onClose }: { onClose: () => void }) {
+      const { titleId, dialogProps } = useModal(onClose);
+      return (
+        <div {...dialogProps}>
+          <h2 id={titleId}>Edit Profile</h2>
+          <button>First</button>
+          <button tabIndex={-1}>Skipped</button>
+          <button>Last</button>
+        </div>
+      );
+    }
+    const user = userEvent.setup();
+    render(
+      <>
+        <button>Opener</button>
+        <DialogWithSkipped onClose={vi.fn()} />
+      </>,
+    );
+    const first = screen.getByRole("button", { name: "First" });
+    const last = screen.getByRole("button", { name: "Last" });
+
+    last.focus();
+    await user.keyboard("{Tab}");
+    expect(document.activeElement).toBe(first);
+    await user.keyboard("{Tab}");
+    expect(document.activeElement).toBe(last);
+  });
 });

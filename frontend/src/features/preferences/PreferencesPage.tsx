@@ -1,5 +1,5 @@
 import { Monitor, Image, Sparkles, Bell, Palette } from "lucide-react";
-import { SectionHeading, Surface, Tag } from "../../components/ui";
+import { SectionHeading, Segmented, Surface, Tag } from "../../components/ui";
 import { ACCENT_PRESETS, useSettings, type BackdropPref, type MotionPref } from "../../store/settingsStore";
 
 /**
@@ -40,35 +40,6 @@ function Row({
         </div>
       </div>
       <div className="flex items-center gap-2 sm:justify-end">{children}</div>
-    </div>
-  );
-}
-
-function Segmented<T extends string>({
-  options,
-  value,
-  onChange,
-}: {
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="inline-flex rounded-lg border border-line bg-ink-900/60 p-0.5" role="group">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          onClick={() => onChange(o.value)}
-          aria-pressed={value === o.value}
-          className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-            value === o.value
-              ? "bg-gradient-to-r from-accent/25 to-accent-violet/25 text-accent"
-              : "text-muted hover:text-slate-200"
-          }`}
-        >
-          {o.label}
-        </button>
-      ))}
     </div>
   );
 }
@@ -115,6 +86,7 @@ export function PreferencesPage() {
         <div className="divide-y divide-line/60">
           <Row icon={<Monitor size={16} />} label="Motion" hint="Page transitions and animations">
             <Segmented
+              label="Motion"
               options={MOTION_OPTIONS}
               value={motion}
               onChange={(v) => set({ motion: v })}
@@ -122,6 +94,7 @@ export function PreferencesPage() {
           </Row>
           <Row icon={<Image size={16} />} label="Game backdrop" hint="Full-page art on game pages">
             <Segmented
+              label="Game backdrop"
               options={BACKDROP_OPTIONS}
               value={backdrop}
               onChange={(v) => set({ backdrop: v })}

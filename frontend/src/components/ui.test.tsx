@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { Button, ProgressBar, ProgressRing, SectionHeading, StatTile, Surface, Tag } from "./ui";
+import userEvent from "@testing-library/user-event";
+import { Button, ProgressBar, ProgressRing, SectionHeading, Segmented, StatTile, Surface, Tag } from "./ui";
 
 /**
  * Contract tests for the shared primitives: these are what every page now
@@ -106,6 +107,47 @@ describe("StatTile", () => {
     expect(document.querySelector("linearGradient")).not.toBeNull();
     expect(document.querySelector('circle[stroke^="url(#"]')).not.toBeNull();
     expect(screen.getByText("40%")).toBeInTheDocument();
+  });
+});
+
+describe("Segmented", () => {
+  it("renders a named group whose buttons expose aria-pressed", () => {
+    render(
+      <Segmented
+        label="View"
+        options={[
+          { value: "list", label: "List" },
+          { value: "grid", label: "Grid" },
+        ]}
+        value="grid"
+        onChange={() => {}}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "View" });
+    const list = screen.getByRole("button", { name: "List" });
+    const grid = screen.getByRole("button", { name: "Grid" });
+    expect(group.contains(list)).toBe(true);
+    expect(group.contains(grid)).toBe(true);
+    expect(list.getAttribute("aria-pressed")).toBe("false");
+    expect(grid.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("calls onChange with the clicked option's value", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Segmented
+        label="Sort games"
+        options={[
+          { value: "recent", label: "Recent" },
+          { value: "name", label: "Name" },
+        ]}
+        value="recent"
+        onChange={onChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Name" }));
+    expect(onChange).toHaveBeenCalledWith("name");
   });
 });
 
