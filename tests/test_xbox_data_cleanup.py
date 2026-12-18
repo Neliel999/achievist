@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 import httpx
 
 from app import auth
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 from app.db.accounts import upsert_linked_account
 from app.db.achievements import upsert_achievement, upsert_user_achievement
 from app.db.games import upsert_platform_game, upsert_user_game
@@ -70,7 +70,7 @@ async def test_fake_1753_dates_are_cleared_but_unlock_status_is_preserved(db_con
 
     assert counts["fake_dates_cleared"] == 1
 
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT unlocked, unlocked_at FROM user_achievements WHERE achievement_id = %s AND linked_account_id = %s",
         ach_id, linked_id,
@@ -97,7 +97,7 @@ async def test_fake_dates_with_a_drifted_sentinel_time_are_also_cleared(db_conn)
     await db_conn.commit()
 
     assert counts["fake_dates_cleared"] == 1
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT unlocked, unlocked_at FROM user_achievements WHERE achievement_id = %s AND linked_account_id = %s",
         ach_id, linked_id,
@@ -117,7 +117,7 @@ async def test_real_unlocks_with_other_dates_are_untouched(db_conn):
     await db_conn.commit()
 
     assert counts["fake_dates_cleared"] == 0
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT unlocked, unlocked_at FROM user_achievements WHERE achievement_id = %s AND linked_account_id = %s",
         ach_id, linked_id,
@@ -145,7 +145,7 @@ async def test_duplicate_numeric_and_exo_achievements_are_merged(db_conn):
 
     assert counts["duplicate_achievements_merged"] == 1
 
-    remaining = await _fetch(
+    remaining = await fetch(
         db_conn,
         "SELECT platform_ach_id, icon_url FROM achievements WHERE platform_game_id = %s",
         pg_id,
@@ -154,7 +154,7 @@ async def test_duplicate_numeric_and_exo_achievements_are_merged(db_conn):
     assert remaining[0]["platform_ach_id"] == "10"
     assert remaining[0]["icon_url"] == "https://example.com/icon.png"
 
-    ua = await _fetchrow(
+    ua = await fetchrow(
         db_conn,
         "SELECT unlocked FROM user_achievements ua "
         "JOIN achievements a ON a.id = ua.achievement_id "
@@ -181,7 +181,7 @@ async def test_numeric_achievement_keeps_its_own_icon_if_it_already_has_one(db_c
     await cleanup_legacy_xbox_achievement_data(db_conn)
     await db_conn.commit()
 
-    remaining = await _fetch(
+    remaining = await fetch(
         db_conn,
         "SELECT icon_url FROM achievements WHERE platform_game_id = %s",
         pg_id,
@@ -211,7 +211,7 @@ async def test_misattributed_exo_rows_for_non_owning_accounts_are_removed(db_con
 
     assert counts["misattributed_rows_removed"] == 1
 
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT 1 AS present FROM user_achievements ua "
         "JOIN achievements a ON a.id = ua.achievement_id "
@@ -270,7 +270,7 @@ async def test_exophase_import_creates_rows_for_every_real_owner_not_an_arbitrar
     assert resp.status_code == 200
     assert resp.json()["achievements_created"] == 1
 
-    rows = await _fetch(
+    rows = await fetch(
         db_conn,
         "SELECT ua.linked_account_id FROM user_achievements ua "
         "JOIN achievements a ON a.id = ua.achievement_id "
@@ -294,7 +294,7 @@ async def test_repair_restores_wrongly_locked_360_achievements(db_conn):
     await db_conn.commit()
 
     assert restored == 1
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT unlocked FROM user_achievements WHERE achievement_id = %s AND linked_account_id = %s",
         ach_id, linked_id,
@@ -315,7 +315,7 @@ async def test_repair_leaves_modern_title_locked_achievements_alone(db_conn):
     await db_conn.commit()
 
     assert restored == 0
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT unlocked FROM user_achievements WHERE achievement_id = %s AND linked_account_id = %s",
         ach_id, linked_id,

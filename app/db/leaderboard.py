@@ -1,7 +1,7 @@
 """Achievist Points leaderboard, shared games and game comparison."""
 
 from app import milestones
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 
 
 _ACH_MILESTONE_VALUES = milestones.sql_points_values(milestones.achievement_point_pairs())
@@ -37,7 +37,7 @@ async def get_leaderboard(
     week or a month, so adding an all-time figure to a windowed unlock total
     would swamp it and leave the window meaning nothing.
     """
-    return await _fetch(
+    return await fetch(
         conn,
         f"""
         WITH ach_stats AS (
@@ -140,7 +140,7 @@ async def get_shared_games(conn, requesting_user_id: int, platform: str | None =
     last_activity (the max across owners), so the frontend can offer a
     "most recently played" sort alongside completion-gap/alphabetical.
     """
-    return await _fetch(
+    return await fetch(
         conn,
         """
         WITH visible AS (
@@ -201,7 +201,7 @@ async def get_game_comparison(conn, requesting_user_id: int, platform_game_id: i
     access check so a user_id can't be used to snoop on games they've never
     touched.
     """
-    game = await _fetchrow(
+    game = await fetchrow(
         conn,
         "SELECT id, platform, name, COALESCE(icon_url_override, icon_url) AS icon_url, sgdb_cover_url, guide_url FROM platform_games WHERE id = %s",
         platform_game_id,
@@ -209,7 +209,7 @@ async def get_game_comparison(conn, requesting_user_id: int, platform_game_id: i
     if not game:
         return None
 
-    owners = await _fetch(
+    owners = await fetch(
         conn,
         """
         SELECT DISTINCT la.user_id, u.username, u.display_name, u.avatar_url
@@ -224,7 +224,7 @@ async def get_game_comparison(conn, requesting_user_id: int, platform_game_id: i
     if not any(o["user_id"] == requesting_user_id for o in owners):
         return None
 
-    achievements = await _fetch(
+    achievements = await fetch(
         conn,
         """
         SELECT

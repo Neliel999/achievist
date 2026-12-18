@@ -6,7 +6,7 @@ scraper) and the guide-link caching plumbing in app/db.py.
 import httpx
 
 from app import config
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 from app.db.achievements import (
     clear_guide_links,
     guide_links_need_refresh,
@@ -170,7 +170,7 @@ async def test_set_achievement_guide_urls_updates_the_right_rows(db_conn):
     await db_conn.commit()
 
     names = await list_achievement_names(db_conn, game)
-    rows = await _fetch(db_conn, "SELECT id, guide_url FROM achievements WHERE platform_game_id = %s", game)
+    rows = await fetch(db_conn, "SELECT id, guide_url FROM achievements WHERE platform_game_id = %s", game)
     by_id = {r["id"]: r["guide_url"] for r in rows}
     assert by_id[a1] == "https://truesteamachievements.com/a1/first-blood"
     assert by_id[a2] is None
@@ -191,9 +191,9 @@ async def test_clear_guide_links_resets_the_30_day_cache(db_conn):
     await db_conn.commit()
 
     assert await guide_links_need_refresh(db_conn, game) is True
-    row = await _fetchrow(db_conn, "SELECT guide_url FROM platform_games WHERE id = %s", game)
+    row = await fetchrow(db_conn, "SELECT guide_url FROM platform_games WHERE id = %s", game)
     assert row["guide_url"] is None
-    ach_row = await _fetchrow(db_conn, "SELECT guide_url FROM achievements WHERE id = %s", a1)
+    ach_row = await fetchrow(db_conn, "SELECT guide_url FROM achievements WHERE id = %s", a1)
     assert ach_row["guide_url"] is None
 
 

@@ -39,7 +39,7 @@ from app.db.games import (
     platform_game_exists,
 )
 from app.deps import require_admin, require_user
-from app.guide_links import _maybe_schedule_guide_refresh, _refresh_guide_links
+from app.guide_links import maybe_schedule_guide_refresh, refresh_guide_links
 from app.schemas.games import (
     AchievementSearchResponse,
     DismissGroupingResponse,
@@ -251,7 +251,7 @@ async def refresh_guide_links(platform_game_id: int, user: dict = Depends(requir
         if not await platform_game_exists(conn, platform_game_id):
             raise HTTPException(status_code=404, detail="Game not found")
         await clear_guide_links(conn, platform_game_id)
-        await _refresh_guide_links(platform_game_id)
+        await refresh_guide_links(platform_game_id)
         guide_url = await get_platform_game_guide_url(conn, platform_game_id)
     return {"guide_url": guide_url}
 
@@ -260,7 +260,7 @@ async def refresh_guide_links(platform_game_id: int, user: dict = Depends(requir
 async def game_achievements(platform_game_id: int, user: dict = Depends(require_user)):
     pool = await get_pool()
     async with pool.connection() as conn:
-        await _maybe_schedule_guide_refresh(conn, platform_game_id)
+        await maybe_schedule_guide_refresh(conn, platform_game_id)
         rows = await list_game_achievements(conn, user["id"], platform_game_id)
     return [dict(r) for r in rows]
 
@@ -281,7 +281,7 @@ async def import_exophase_catalog(
     that doesn't match Exophase's listing for it (e.g. a name that differs
     slightly from Xbox's own).
     """
-    from app.platforms.exophase import fetch_game_page_awards, _to_slug, _to_int, _to_float
+    from app.platforms.exophase import fetch_game_page_awards, to_slug, to_int, to_float
 
     pool = await get_pool()
     async with pool.connection() as conn:
@@ -290,7 +290,7 @@ async def import_exophase_catalog(
             raise HTTPException(status_code=404, detail="No xbox game with that id")
 
         existing = await list_raw_achievement_names(conn, platform_game_id)
-        existing_slugs = {_to_slug(a["name"]) for a in existing}
+        existing_slugs = {to_slug(a["name"]) for a in existing}
 
         owner_ids = await list_xbox_owner_ids(conn, platform_game_id)
         if not owner_ids:
@@ -302,14 +302,14 @@ async def import_exophase_catalog(
     awards: list[dict] = []
     used_slug = None
     for title in candidate_titles:
-        exo_slug = f"{_to_slug(title)}-xbox-360"
+        exo_slug = f"{to_slug(title)}-xbox-360"
         awards = await fetch_game_page_awards(exo_slug)
         if awards:
             used_slug = exo_slug
             break
 
     if not awards:
-        tried = ", ".join(f"{_to_slug(t)}-xbox-360" for t in candidate_titles)
+        tried = ", ".join(f"{to_slug(t)}-xbox-360" for t in candidate_titles)
         raise HTTPException(
             status_code=404,
             detail=f"No Exophase awards found for '{game['name']}' (tried: {tried}). "
@@ -319,14 +319,14 @@ async def import_exophase_catalog(
     created = 0
     async with pool.connection() as conn:
         for award in awards:
-            slug = _to_slug(award["name"])
+            slug = to_slug(award["name"])
             if slug in existing_slugs:
                 continue
             synth_id = f"exo-{slug}"
             ach_id = await upsert_achievement(
                 conn, platform_game_id, synth_id, award["name"],
                 award.get("description"), award.get("icon"),
-                _to_int(award.get("points")), _to_float(award.get("rarity_pct")),
+                to_int(award.get("points")), to_float(award.get("rarity_pct")),
             )
             for linked_id in owner_ids:
                 await upsert_user_achievement(conn, linked_id, ach_id, False, None)

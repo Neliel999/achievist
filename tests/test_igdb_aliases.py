@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from app import config, igdb
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 from app.db.games import set_igdb_aliases, upsert_igdb_game
 from tests.conftest import requires_db
 
@@ -75,7 +75,7 @@ async def test_set_igdb_aliases_replaces_the_cached_names_and_stamps_the_game(db
     await set_igdb_aliases(db_conn, 42, ["B", "C"])
     await db_conn.commit()
 
-    names = await _fetch(db_conn, "SELECT name FROM igdb_game_aliases WHERE igdb_id = %s ORDER BY name", 42)
+    names = await fetch(db_conn, "SELECT name FROM igdb_game_aliases WHERE igdb_id = %s ORDER BY name", 42)
     assert [r["name"] for r in names] == ["B", "C"]
-    row = await _fetchrow(db_conn, "SELECT aliases_fetched_at AS f FROM igdb_games WHERE id = %s", 42)
+    row = await fetchrow(db_conn, "SELECT aliases_fetched_at AS f FROM igdb_games WHERE id = %s", 42)
     assert row["f"] is not None

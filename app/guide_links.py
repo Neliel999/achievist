@@ -5,7 +5,7 @@ importing the application module (which imports the routers in turn).
 """
 
 from app import jobs
-from app.db import _fetchrow, get_pool
+from app.db import fetchrow, get_pool
 from app.db.achievements import (
     guide_links_need_refresh,
     has_unmatched_achievements,
@@ -41,7 +41,7 @@ async def _refresh_guide_links_via_search(conn, platform_game_id: int, game: dic
         await set_achievement_guide_urls(conn, mapping)
 
 
-async def _refresh_guide_links(platform_game_id: int) -> None:
+async def refresh_guide_links(platform_game_id: int) -> None:
     """
     Finds TrueSteamAchievements/TrueAchievements per-achievement links for
     this game and caches the result on the achievements themselves. Runs
@@ -53,13 +53,13 @@ async def _refresh_guide_links(platform_game_id: int) -> None:
     """
     pool = await get_pool()
     async with pool.connection() as conn:
-        game = await _fetchrow(conn, "SELECT platform, name FROM platform_games WHERE id = %s", platform_game_id)
+        game = await fetchrow(conn, "SELECT platform, name FROM platform_games WHERE id = %s", platform_game_id)
         if not game:
             return
 
         if trueachievements.search_api_configured():
             await _refresh_guide_links_via_search(conn, platform_game_id, game)
-            return  # no 30-day gate for this path — see _maybe_schedule_guide_refresh
+            return  # no 30-day gate for this path — see maybe_schedule_guide_refresh
 
         # Fallback: the direct-scrape approach. TA/TSA's bot protection
         # blocks this in practice (see app/platforms/trueachievements.py's
@@ -85,12 +85,12 @@ async def _refresh_guide_links(platform_game_id: int) -> None:
         await mark_guide_links_fetched(conn, platform_game_id)
 
 
-async def _maybe_schedule_guide_refresh(conn, platform_game_id: int) -> None:
+async def maybe_schedule_guide_refresh(conn, platform_game_id: int) -> None:
     if trueachievements.search_api_configured():
         # No 30-day gate here — only ever looks up achievements still
         # missing a link (bounded per call), so repeat views just
         # naturally taper off to zero work once everything's matched.
         if await has_unmatched_achievements(conn, platform_game_id):
-            jobs.spawn(_refresh_guide_links(platform_game_id), name=f"guide-links:{platform_game_id}")
+            jobs.spawn(refresh_guide_links(platform_game_id), name=f"guide-links:{platform_game_id}")
     elif await guide_links_need_refresh(conn, platform_game_id):
-        jobs.spawn(_refresh_guide_links(platform_game_id), name=f"guide-links:{platform_game_id}")
+        jobs.spawn(refresh_guide_links(platform_game_id), name=f"guide-links:{platform_game_id}")

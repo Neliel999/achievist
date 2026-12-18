@@ -1,13 +1,13 @@
 """Achievements, per-account unlocks, guide links and achievement search."""
 
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 
 
 async def upsert_achievement(conn, platform_game_id: int, platform_ach_id: str,
                               name: str, description: str | None,
                               icon_url: str | None, points: int | None,
                               rarity_pct: float | None) -> int:
-    row = await _fetchrow(
+    row = await fetchrow(
         conn,
         """
         INSERT INTO achievements
@@ -46,7 +46,7 @@ async def unlocks_since(conn, linked_account_id: int, since) -> list[dict]:
     call entirely if that's None, i.e. this is the account's first-ever
     sync, to avoid treating a whole synced-in backlog as "new").
     """
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT a.name AS achievement_name, a.icon_url, a.points,
@@ -64,7 +64,7 @@ _GUIDE_REFRESH_INTERVAL = "30 days"
 
 
 async def guide_links_need_refresh(conn, platform_game_id: int) -> bool:
-    row = await _fetchrow(
+    row = await fetchrow(
         conn,
         "SELECT platform, guide_links_fetched_at FROM platform_games WHERE id = %s",
         platform_game_id,
@@ -79,7 +79,7 @@ async def guide_links_need_refresh(conn, platform_game_id: int) -> bool:
         return False
     if row["guide_links_fetched_at"] is None:
         return True
-    stale = await _fetchrow(
+    stale = await fetchrow(
         conn,
         f"SELECT (guide_links_fetched_at < now() - interval '{_GUIDE_REFRESH_INTERVAL}') AS stale "
         "FROM platform_games WHERE id = %s",
@@ -89,7 +89,7 @@ async def guide_links_need_refresh(conn, platform_game_id: int) -> bool:
 
 
 async def list_achievement_names(conn, platform_game_id: int) -> list[dict]:
-    return await _fetch(
+    return await fetch(
         conn,
         "SELECT id, name FROM achievements WHERE platform_game_id = %s AND name IS NOT NULL",
         platform_game_id,
@@ -98,7 +98,7 @@ async def list_achievement_names(conn, platform_game_id: int) -> list[dict]:
 
 async def list_unmatched_achievement_names(conn, platform_game_id: int, limit: int) -> list[dict]:
     """Achievements still missing a guide_url, oldest/lowest-id first, capped for quota-bounded lookups."""
-    return await _fetch(
+    return await fetch(
         conn,
         "SELECT id, name FROM achievements "
         "WHERE platform_game_id = %s AND name IS NOT NULL AND guide_url IS NULL "
@@ -108,7 +108,7 @@ async def list_unmatched_achievement_names(conn, platform_game_id: int, limit: i
 
 
 async def has_unmatched_achievements(conn, platform_game_id: int) -> bool:
-    row = await _fetchrow(
+    row = await fetchrow(
         conn,
         "SELECT EXISTS (SELECT 1 FROM achievements WHERE platform_game_id = %s AND guide_url IS NULL) AS has_any",
         platform_game_id,
@@ -159,11 +159,11 @@ async def set_platform_game_guide_url(conn, platform_game_id: int, url: str) -> 
 
 
 async def get_platform_game_guide_url(conn, platform_game_id: int) -> str | None:
-    row = await _fetchrow(conn, "SELECT guide_url FROM platform_games WHERE id = %s", platform_game_id)
+    row = await fetchrow(conn, "SELECT guide_url FROM platform_games WHERE id = %s", platform_game_id)
     return row["guide_url"] if row else None
 async def get_earned_counts(conn, linked_account_id: int) -> dict[str, dict]:
     """Return {platform_app_id: {earned, stored}} only for games that have achievement records stored."""
-    rows = await _fetch(
+    rows = await fetch(
         conn,
         """
         SELECT pg.platform_app_id, ug.earned_achievements,
@@ -187,7 +187,7 @@ async def set_achievement_icon(conn, achievement_id: int, icon_url: str) -> None
     )
 async def list_game_achievement_ids(conn, platform_game_id: int) -> list[dict]:
     """id + name of one game's achievements (by id, not by game name)."""
-    return await _fetch(
+    return await fetch(
         conn,
         "SELECT a.id, a.name FROM achievements a WHERE a.platform_game_id = %s",
         platform_game_id,
@@ -236,7 +236,7 @@ async def search_achievements(
     where = ("WHERE " + " AND ".join(filters)) if filters else ""
     offset = (page - 1) * page_size
 
-    total_row = await _fetchrow(
+    total_row = await fetchrow(
         conn,
         f"""
         SELECT COUNT(*) AS cnt
@@ -249,7 +249,7 @@ async def search_achievements(
         """,
         *params,
     )
-    rows = await _fetch(
+    rows = await fetch(
         conn,
         f"""
         SELECT

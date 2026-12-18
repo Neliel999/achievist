@@ -32,10 +32,10 @@ from app.db.games import list_xbox_owner_ids
 from app.deps import require_admin, require_user
 from app.http import make_client
 from app.jobs import (
-    _enrich_exophase_360_icons,
-    _enrich_hltb,
-    _enrich_igdb,
-    _enrich_sgdb,
+    enrich_exophase_360_icons,
+    enrich_hltb,
+    enrich_igdb,
+    enrich_sgdb,
     kick_job,
 )
 from app.schemas.admin import (
@@ -79,7 +79,7 @@ async def exophase_refresh(admin: dict = Depends(require_admin)):
     pool = await get_pool()
     async with pool.connection() as conn:
         await clear_exophase_icons(conn)
-    kick_job("exophase_360_icons", _enrich_exophase_360_icons)
+    kick_job("exophase_360_icons", enrich_exophase_360_icons)
     return {"status": "started"}
 
 
@@ -89,7 +89,7 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
     Accept a JSON body {game_name: str, icons: {achievement_name: icon_url}}
     and update matching achievements in the DB.
     """
-    from app.platforms.exophase import _to_slug
+    from app.platforms.exophase import to_slug
 
     game_name = payload.get("game_name", "")
     icons: dict = payload.get("icons") or {}
@@ -105,10 +105,10 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
         # Try slug match, then prefix match (e.g. DB "Guitar Hero III" vs Exophase "Guitar Hero III: Legends of Rock")
         async with pool.connection() as conn:
             all_games = await list_xbox_platform_games(conn)
-        db_slug = _to_slug(game_name)
-        matched = next((g for g in all_games if _to_slug(g["name"]) == db_slug), None)
+        db_slug = to_slug(game_name)
+        matched = next((g for g in all_games if to_slug(g["name"]) == db_slug), None)
         if not matched:
-            matched = next((g for g in all_games if db_slug.startswith(_to_slug(g["name"]) + "-") or _to_slug(g["name"]).startswith(db_slug + "-")), None)
+            matched = next((g for g in all_games if db_slug.startswith(to_slug(g["name"]) + "-") or to_slug(g["name"]).startswith(db_slug + "-")), None)
         if not matched:
             raise HTTPException(status_code=404, detail=f"No xbox game found matching '{game_name}'")
         async with pool.connection() as conn:
@@ -116,7 +116,7 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
 
     updated = 0
     created = 0
-    slug_icons = {_to_slug(k): v for k, v in icons.items()}
+    slug_icons = {to_slug(k): v for k, v in icons.items()}
 
     # Determine platform_game_id for potential inserts
     async with pool.connection() as conn:
@@ -140,9 +140,9 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
         owner_ids = (await list_xbox_owner_ids(conn, pg_id)) if pg_id else []
 
     async with pool.connection() as conn:
-        existing_slugs = {_to_slug(ach["name"]) for ach in rows}
+        existing_slugs = {to_slug(ach["name"]) for ach in rows}
         for ach in rows:
-            icon_url = slug_icons.get(_to_slug(ach["name"]))
+            icon_url = slug_icons.get(to_slug(ach["name"]))
             if icon_url:
                 await set_achievement_icon(conn, ach["id"], icon_url)
                 updated += 1
@@ -150,7 +150,7 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
         # Create achievements that don't exist in DB yet
         if pg_id and owner_ids:
             for name, icon_url in icons.items():
-                slug = _to_slug(name)
+                slug = to_slug(name)
                 if slug not in existing_slugs:
                     synth_id = f"exo-{slug}"
                     ach_id = await upsert_achievement(
@@ -169,7 +169,7 @@ async def hltb_refresh(admin: dict = Depends(require_admin)):
     pool = await get_pool()
     async with pool.connection() as conn:
         await clear_hltb(conn)
-    kick_job("hltb", _enrich_hltb)
+    kick_job("hltb", enrich_hltb)
     return {"status": "started"}
 
 
@@ -184,7 +184,7 @@ async def igdb_refresh(platform: str | None = None, *, admin: dict = Depends(req
         async with pool.connection() as conn:
             await reset_failed_igdb_ids(conn, platform)
         log.info("Reset failed IGDB lookups for platform=%s", platform)
-    kick_job("igdb", partial(_enrich_igdb, retry_failed=True))
+    kick_job("igdb", partial(enrich_igdb, retry_failed=True))
     return {"status": "started"}
 
 
@@ -195,7 +195,7 @@ async def sgdb_refresh(force: bool = False, *, admin: dict = Depends(require_adm
     have a cover yet; pass ?force=true to re-fetch every cover from scratch
     (e.g. after a change to which SGDB asset type is preferred).
     """
-    kick_job("sgdb", partial(_enrich_sgdb, retry_failed=True, force=force))
+    kick_job("sgdb", partial(enrich_sgdb, retry_failed=True, force=force))
     return {"status": "started"}
 
 

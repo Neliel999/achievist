@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app import auth, backup, jobs, sync
+from app import auth, backup, jobs
 from app.db.users import create_user
 from app.main import app
 from app.schemas.ops import (
@@ -24,17 +24,19 @@ from app.schemas.ops import (
     SyncTriggerResponse,
     UserExport,
 )
-from app.sync import _record_unlock_events, _unlock_events
+from app.sync import SyncService
 from tests.conftest import requires_db
 
 pytestmark = requires_db
 
 
 @pytest.fixture(autouse=True)
-def clear_unlock_events():
-    _unlock_events.clear()
-    yield
-    _unlock_events.clear()
+def sync_service(monkeypatch):
+    """A fresh SyncService on app.state per test: the routes under test read
+    the same instance the test seeds — no module-global sync state involved."""
+    service = SyncService()
+    monkeypatch.setattr(app.state, "sync_service", service)
+    return service
 
 
 @pytest.fixture
@@ -51,9 +53,9 @@ async def _login(db_conn, client, username="parent", is_admin=True) -> int:
     return user["id"]
 
 
-async def test_sync_progress_validates_and_scopes_accounts(db_conn, client, monkeypatch):
+async def test_sync_progress_validates_and_scopes_accounts(db_conn, client, sync_service):
     user_id = await _login(db_conn, client)
-    monkeypatch.setattr(sync, "_sync_progress", {
+    sync_service._progress.update({
         "running": True,
         "started_at": "2026-12-18T10:00:00+00:00",
         "accounts": {
@@ -84,9 +86,9 @@ async def test_sync_progress_validates_and_scopes_accounts(db_conn, client, monk
         assert body["accounts"] == {}
 
 
-async def test_recent_unlocks_validates(db_conn, client):
+async def test_recent_unlocks_validates(db_conn, client, sync_service):
     user_id = await _login(db_conn, client)
-    _record_unlock_events([{
+    sync_service.record_unlock_events([{
         "achievement_name": "First", "icon_url": None, "points": 10,
         "game_name": "Some Game", "platform": "steam", "platform_game_id": 1,
         "unlocked_at": datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
@@ -102,14 +104,10 @@ async def test_recent_unlocks_validates(db_conn, client):
     assert event["unlocked_at"] == "2026-01-01T12:00:00+00:00"
 
 
-async def test_trigger_sync_returns_started(db_conn, client, monkeypatch):
+async def test_trigger_sync_returns_started(db_conn, client, monkeypatch, sync_service):
     await _login(db_conn, client)
-
-    class _Lock:
-        def locked(self):
-            return False
-
-    monkeypatch.setattr(sync, "_sync_lock", _Lock())
+    # the fresh sync_service's lock is free, so the trigger is accepted
+    assert sync_service.is_running() is False
     spawned = []
 
     def fake_spawn(coro, name=None):

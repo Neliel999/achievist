@@ -31,7 +31,8 @@ from app.db.statistics import (
     list_milestone_unlocks,
 )
 from app.db.users import list_visible_users
-from app.deps import require_user
+from app.deps import get_sync_service, require_user
+from app.sync import SyncService
 from app.schemas.statistics import (
     Activity,
     ChaseListItem,
@@ -40,7 +41,6 @@ from app.schemas.statistics import (
     PlatformGameStats,
     Stats,
 )
-from app.sync import _unlock_events
 
 log = logging.getLogger(__name__)
 
@@ -334,7 +334,11 @@ async def statistics_platform(platform: str, user: dict = Depends(require_user))
 
 
 @router.get("/api/activity/family", response_model=FamilyActivityResponse)
-async def family_activity(since: str = "", user: dict = Depends(require_user)):
+async def family_activity(
+    since: str = "",
+    user: dict = Depends(require_user),
+    sync_service: SyncService = Depends(get_sync_service),
+):
     """
     Like /api/unlocks/recent, but across every family member who has opted
     in via share_stats (plus the requester themself, always) — same
@@ -347,7 +351,7 @@ async def family_activity(since: str = "", user: dict = Depends(require_user)):
         visible = await list_visible_users(conn, user["id"])
     visible_map = {u["id"]: u for u in visible}
 
-    events = [e for e in _unlock_events if e["user_id"] in visible_map]
+    events = sync_service.events_for(visible_map.keys())
     if since:
         events = [e for e in events if e["unlocked_at"] > since]
     events = events[-30:]

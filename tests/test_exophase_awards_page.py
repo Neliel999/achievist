@@ -142,7 +142,7 @@ def test_dedupe_awards_collapses_identical_name_and_description():
          "description": "Music was played in harmony.", "icon": "https://cdn/b.png",
          "points": "20", "rarity_pct": "28.21", "locked": False},
     ]
-    deduped = exophase_module._dedupe_awards(awards)
+    deduped = exophase_module.dedupe_awards(awards)
     assert len(deduped) == 2
 
     bm = next(a for a in deduped if a["name"] == "Backseat Mechanic")
@@ -168,23 +168,23 @@ def test_dedupe_awards_matches_despite_case_and_punctuation_differences():
         {"slug": "4-amunet", "name": "Amunets Gift", "description": None,
          "icon": None, "points": None, "rarity_pct": None, "locked": True},
     ]
-    deduped = exophase_module._dedupe_awards(awards)
+    deduped = exophase_module.dedupe_awards(awards)
     assert len(deduped) == 2
 
-    diy = next(a for a in deduped if exophase_module._to_slug(a["name"]) == "diy")
+    diy = next(a for a in deduped if exophase_module.to_slug(a["name"]) == "diy")
     assert set(diy["alt_slugs"]) == {"1-diy", "2-diy"}
     assert diy["icon"] == "https://cdn/diy.png"  # backfilled from the copy that had one
     assert diy["description"] == "Acquire 5 of Juan's Resolver Weapons"
 
-    amunet = next(a for a in deduped if exophase_module._to_slug(a["name"]) == "amunets-gift")
+    amunet = next(a for a in deduped if exophase_module.to_slug(a["name"]) == "amunets-gift")
     assert set(amunet["alt_slugs"]) == {"3-amunet", "4-amunet"}
 
 
 @pytest.mark.parametrize("val,expected", [("10", 10), ("10.0", 10), (None, None), ("garbage", None)])
 def test_to_int(val, expected):
-    assert exophase_module._to_int(val) == expected
+    assert exophase_module.to_int(val) == expected
 
 
 @pytest.mark.parametrize("val,expected", [("50.95", 50.95), (None, None), ("garbage", None)])
 def test_to_float(val, expected):
-    assert exophase_module._to_float(val) == expected
+    assert exophase_module.to_float(val) == expected

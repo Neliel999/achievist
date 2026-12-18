@@ -1,6 +1,6 @@
 """The platform game catalog, libraries, IGDB refs and the games page queries."""
 
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 
 
 async def upsert_platform_game(conn, platform: str, platform_app_id: str, name: str,
@@ -9,7 +9,7 @@ async def upsert_platform_game(conn, platform: str, platform_app_id: str, name: 
                                 xbox_pfn: str | None = None,
                                 is_360: bool | None = None,
                                 psn_console: str | None = None) -> int:
-    row = await _fetchrow(
+    row = await fetchrow(
         conn,
         """
         INSERT INTO platform_games (platform, platform_app_id, name, icon_url, total_achievements, store_id, xbox_pfn, is_360, psn_console)
@@ -71,7 +71,7 @@ async def remove_user_game(conn, linked_account_id: int, platform: str, platform
         (linked_account_id, platform, platform_app_id),
     )
 async def get_platform_game_by_key(conn, platform: str, platform_app_id: str) -> dict | None:
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         "SELECT id, platform, platform_app_id, name, icon_url, total_achievements, gog_client_id "
         "FROM platform_games WHERE platform = %s AND platform_app_id = %s",
@@ -79,7 +79,7 @@ async def get_platform_game_by_key(conn, platform: str, platform_app_id: str) ->
     )
 async def owned_platform_game_ids(conn, user_id: int, ids: list[int]) -> set[int]:
     """The subset of `ids` that is in `user_id`'s library."""
-    rows = await _fetch(
+    rows = await fetch(
         conn,
         """
         SELECT DISTINCT pg.id
@@ -156,7 +156,7 @@ async def get_psn_games_missing_trophy_details(conn) -> set[str]:
     or icon, so every trophy it stored looked like this — and its "nothing
     new earned" shortcut would otherwise leave them that way for good.
     """
-    rows = await _fetch(
+    rows = await fetch(
         conn,
         """
         SELECT DISTINCT pg.platform_app_id
@@ -248,7 +248,7 @@ _DECK_ORDER = {
 
 async def get_deck_members(conn, user_id: int, gkeys: list[int]) -> list[dict]:
     """Every member of the user's groups, whatever the active filters are."""
-    return await _fetch(
+    return await fetch(
         conn,
         _BASE_CTE
         + """
@@ -262,7 +262,7 @@ async def get_deck_members(conn, user_id: int, gkeys: list[int]) -> list[dict]:
 
 async def get_deck_progress_rows(conn, user_id: int, gkeys: list[int]) -> list[dict]:
     """One row per achievement of the given groups, with its unlock state."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT pg.canonical_game_id AS gkey, pg.id AS platform_game_id,
@@ -312,12 +312,12 @@ async def get_games_page(
     if filters:
         hit += " WHERE " + " AND ".join(filters)
 
-    total_row = await _fetchrow(
+    total_row = await fetchrow(
         conn,
         _BASE_CTE + f"SELECT COUNT(*) AS cnt FROM ({hit}) AS hit",
         *params,
     )
-    rows = await _fetch(
+    rows = await fetch(
         conn,
         _BASE_CTE
         + f"""
@@ -334,7 +334,7 @@ async def get_games_page(
 
 async def get_psn_consoles(conn, user_id: int) -> list[dict]:
     """Distinct individual PSN console tokens (PS5/PS4/PSVITA/PS3) across the user's games."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT DISTINCT trim(t) AS console
@@ -351,7 +351,7 @@ async def get_psn_consoles(conn, user_id: int) -> list[dict]:
 
 async def get_game_detail(conn, user_id: int, platform_game_id: int) -> dict | None:
     """One game's row as the user sees it: their own progress, plus the catalog art."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         """
         SELECT
@@ -387,7 +387,7 @@ async def get_game_detail(conn, user_id: int, platform_game_id: int) -> dict | N
 
 async def get_game_rarity_summary(conn, platform_game_id: int, linked_account_id: int) -> list[dict]:
     """Unlocked-achievement counts per rarity tier, rarest tier first."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT tier, COUNT(*) AS cnt FROM (
@@ -415,7 +415,7 @@ async def get_game_rarity_summary(conn, platform_game_id: int, linked_account_id
 
 async def get_game_points_total(conn, platform_game_id: int, linked_account_id: int) -> int:
     """Points from the achievements this account has unlocked in one game."""
-    row = await _fetchrow(
+    row = await fetchrow(
         conn,
         """
         SELECT SUM(a.points) AS total_points
@@ -430,14 +430,14 @@ async def get_game_points_total(conn, platform_game_id: int, linked_account_id: 
 
 
 async def platform_game_exists(conn, platform_game_id: int) -> bool:
-    return await _fetchrow(
+    return await fetchrow(
         conn, "SELECT id FROM platform_games WHERE id = %s", platform_game_id,
     ) is not None
 
 
 async def list_game_achievements(conn, user_id: int, platform_game_id: int) -> list[dict]:
     """One game's achievements as the user sees them: unlocked first, then by name."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT
@@ -463,7 +463,7 @@ async def list_game_achievements(conn, user_id: int, platform_game_id: int) -> l
 
 async def get_xbox_platform_game(conn, platform_game_id: int) -> dict | None:
     """The row's name, only when that id belongs to an Xbox game."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         "SELECT name FROM platform_games WHERE id = %s AND platform = 'xbox'",
         platform_game_id,
@@ -472,7 +472,7 @@ async def get_xbox_platform_game(conn, platform_game_id: int) -> dict | None:
 
 async def list_raw_achievement_names(conn, platform_game_id: int) -> list[dict]:
     """Every stored achievement name for a game, NULLs included."""
-    return await _fetch(
+    return await fetch(
         conn,
         "SELECT name FROM achievements WHERE platform_game_id = %s",
         platform_game_id,
@@ -481,7 +481,7 @@ async def list_raw_achievement_names(conn, platform_game_id: int) -> list[dict]:
 
 async def list_xbox_owner_ids(conn, platform_game_id: int) -> list[int]:
     """linked_account ids of the Xbox accounts that actually own this game."""
-    rows = await _fetch(
+    rows = await fetch(
         conn,
         "SELECT DISTINCT ug.linked_account_id FROM user_games ug "
         "JOIN linked_accounts la ON la.id = ug.linked_account_id "

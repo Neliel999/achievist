@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from app import auth, config, jobs, sync
+from app import auth, config, jobs
 from app.db.accounts import upsert_account
 from app.db.games import upsert_platform_game, upsert_user_game
 from app.db.users import create_user
@@ -31,6 +31,7 @@ from app.schemas.accounts import (
     XboxDedupResponse,
 )
 from app.schemas.common import SyncTriggerResponse
+from app.sync import SyncService
 from tests.conftest import requires_db
 
 pytestmark = requires_db
@@ -130,11 +131,9 @@ async def test_sync_account_202_shape_and_ownership(db_conn, client, monkeypatch
     other_acct = await upsert_account(db_conn, other["id"], "steam", "222", {})
     await db_conn.commit()
 
-    class _Lock:
-        def locked(self):
-            return False
-
-    monkeypatch.setattr(sync, "_sync_lock", _Lock())
+    # a fresh, not-running SyncService on app.state — the route's 409 guard
+    # reads it instead of a module-level lock
+    monkeypatch.setattr(app.state, "sync_service", SyncService())
     monkeypatch.setattr(jobs, "spawn", lambda coro, name=None: coro.close())
 
     resp = await client.post(f"/api/accounts/{acct}/sync")
