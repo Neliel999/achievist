@@ -51,20 +51,20 @@ async def hltb_test(name: str = Query(...), admin: dict = Depends(require_admin)
     query = hltb_names.clean_name(name)
     try:
         results = await HowLongToBeat(0.0).async_search(query)
-        if not results:
-            raise HTTPException(status_code=404, detail=f"no results for '{name}' (searched '{query}')")
-        best = max(results, key=lambda r: r.similarity)
-        return {
-            "name": name,
-            "searched": query,
-            "matched": best.game_name,
-            "similarity": best.similarity,
-            "main_story": best.main_story,
-            "main_extra": best.main_extra,
-            "completionist": best.completionist,
-        }
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
+    if not results:
+        raise HTTPException(status_code=404, detail=f"no results for '{name}' (searched '{query}')")
+    best = max(results, key=lambda r: r.similarity)
+    return {
+        "name": name,
+        "searched": query,
+        "matched": best.game_name,
+        "similarity": best.similarity,
+        "main_story": best.main_story,
+        "main_extra": best.main_extra,
+        "completionist": best.completionist,
+    }
 
 
 @router.post("/api/exophase-refresh", status_code=202)
