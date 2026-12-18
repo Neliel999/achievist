@@ -215,7 +215,7 @@ class PSNPlatform(Platform):
         # when nothing new was earned, or they'd keep their placeholder names.
         missing_details = await get_psn_games_missing_trophy_details(conn)
 
-        async with make_client(timeout=30) as client:
+        async with make_client() as client:
             account_id = await _resolve_account_id(client, headers, online_id)
 
             titles: list[dict] = []

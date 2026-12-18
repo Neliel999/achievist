@@ -63,7 +63,7 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
         else (owners or [{"xuid": tokens.xuid, "display_name": None, "username": "(signed-in account; no owner found)"}])
     )
 
-    async with make_client(timeout=30) as client:
+    async with make_client() as client:
         title_v1_resp = await client.get(
             f"{_ACH}/titles/{title_id}/achievements",
             params={"maxItems": 5},
@@ -159,7 +159,7 @@ async def exophase_debug(admin: dict = Depends(require_admin)):
         raise HTTPException(status_code=500, detail="EXOPHASE_ACCESS_TOKEN not set — copy the ACCESS_TOKEN cookie from your browser on exophase.com")
 
     pool = await get_pool()
-    async with make_client(timeout=30) as client:
+    async with make_client() as client:
         try:
             exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
         except Exception as e:
