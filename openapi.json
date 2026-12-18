@@ -210,6 +210,55 @@
         "title": "ActivityFeedItem",
         "type": "object"
       },
+      "BackupInfo": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filename",
+          "size_bytes",
+          "created_at"
+        ],
+        "title": "BackupInfo",
+        "type": "object"
+      },
+      "BackupsResponse": {
+        "properties": {
+          "backups": {
+            "items": {
+              "$ref": "#/components/schemas/BackupInfo"
+            },
+            "title": "Backups",
+            "type": "array"
+          },
+          "interval_hours": {
+            "title": "Interval Hours",
+            "type": "integer"
+          },
+          "keep_count": {
+            "title": "Keep Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "backups",
+          "keep_count",
+          "interval_hours"
+        ],
+        "title": "BackupsResponse",
+        "type": "object"
+      },
       "ChaseListItem": {
         "properties": {
           "game_name": {
@@ -283,6 +332,19 @@
           "cnt"
         ],
         "title": "CompletionBracket",
+        "type": "object"
+      },
+      "CreateBackupResponse": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename"
+        ],
+        "title": "CreateBackupResponse",
         "type": "object"
       },
       "Diagnostics": {
@@ -375,6 +437,220 @@
           "buffer_capacity"
         ],
         "title": "DiagnosticsLogs",
+        "type": "object"
+      },
+      "ExportAccount": {
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "external_id": {
+            "title": "External Id",
+            "type": "string"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "platform",
+          "external_id",
+          "display_name",
+          "status",
+          "last_synced_at",
+          "created_at"
+        ],
+        "title": "ExportAccount",
+        "type": "object"
+      },
+      "ExportAchievement": {
+        "properties": {
+          "achievement_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achievement Name"
+          },
+          "game_name": {
+            "title": "Game Name",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points"
+          },
+          "rarity_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rarity Pct"
+          },
+          "unlocked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unlocked At"
+          }
+        },
+        "required": [
+          "platform",
+          "game_name",
+          "achievement_name",
+          "points",
+          "rarity_pct",
+          "unlocked_at"
+        ],
+        "title": "ExportAchievement",
+        "type": "object"
+      },
+      "ExportGame": {
+        "properties": {
+          "completion_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Pct"
+          },
+          "earned_achievements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earned Achievements"
+          },
+          "last_played_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Played At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "playtime_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playtime Minutes"
+          },
+          "total_achievements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Achievements"
+          }
+        },
+        "required": [
+          "platform",
+          "name",
+          "playtime_minutes",
+          "earned_achievements",
+          "total_achievements",
+          "completion_pct",
+          "last_played_at"
+        ],
+        "title": "ExportGame",
         "type": "object"
       },
       "FamilyActivityResponse": {
@@ -1511,6 +1787,22 @@
         "title": "RarityCount",
         "type": "object"
       },
+      "RecentUnlocksResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/UnlockEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "RecentUnlocksResponse",
+        "type": "object"
+      },
       "SharedGame": {
         "properties": {
           "icon_url": {
@@ -1794,6 +2086,199 @@
         "title": "Summary",
         "type": "object"
       },
+      "SyncAccountProgress": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "achievements_synced": {
+            "title": "Achievements Synced",
+            "type": "integer"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "games_seen": {
+            "title": "Games Seen",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "account_id",
+          "platform",
+          "display_name",
+          "user_id",
+          "status",
+          "games_seen",
+          "achievements_synced",
+          "error"
+        ],
+        "title": "SyncAccountProgress",
+        "type": "object"
+      },
+      "SyncProgress": {
+        "properties": {
+          "accounts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SyncAccountProgress"
+            },
+            "title": "Accounts",
+            "type": "object"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          }
+        },
+        "required": [
+          "running",
+          "started_at",
+          "accounts"
+        ],
+        "title": "SyncProgress",
+        "type": "object"
+      },
+      "SyncTriggerResponse": {
+        "properties": {
+          "status": {
+            "const": "started",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "SyncTriggerResponse",
+        "type": "object"
+      },
+      "UnlockEvent": {
+        "description": "One newly-unlocked achievement in the in-memory feed (app/sync.py).\n\n`unlocked_at` is already an ISO-8601 string in the event store \u2014 kept a\nplain string so the wire bytes don't move.",
+        "properties": {
+          "achievement_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achievement Name"
+          },
+          "game_name": {
+            "title": "Game Name",
+            "type": "string"
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "platform_game_id": {
+            "title": "Platform Game Id",
+            "type": "integer"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points"
+          },
+          "unlocked_at": {
+            "title": "Unlocked At",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "unlocked_at",
+          "game_name",
+          "platform",
+          "platform_game_id",
+          "achievement_name",
+          "icon_url",
+          "points"
+        ],
+        "title": "UnlockEvent",
+        "type": "object"
+      },
       "User": {
         "properties": {
           "avatar_url": {
@@ -1845,6 +2330,61 @@
           "created_at"
         ],
         "title": "User",
+        "type": "object"
+      },
+      "UserExport": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/ExportAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "achievements": {
+            "items": {
+              "$ref": "#/components/schemas/ExportAchievement"
+            },
+            "title": "Achievements",
+            "type": "array"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "exported_at": {
+            "format": "date-time",
+            "title": "Exported At",
+            "type": "string"
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/ExportGame"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exported_at",
+          "username",
+          "display_name",
+          "accounts",
+          "games",
+          "achievements"
+        ],
+        "title": "UserExport",
         "type": "object"
       },
       "UserListItem": {
@@ -2776,7 +3316,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/BackupsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2818,7 +3360,9 @@
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CreateBackupResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3283,7 +3827,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/UserExport"
+                }
               }
             },
             "description": "Successful Response"
@@ -5082,7 +5628,9 @@
           "202": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5126,7 +5674,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SyncProgress"
+                }
               }
             },
             "description": "Successful Response"
@@ -5181,7 +5731,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RecentUnlocksResponse"
+                }
               }
             },
             "description": "Successful Response"

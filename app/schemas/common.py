@@ -19,3 +19,20 @@ class StatusOk(BaseModel):
     """The {"status": "ok"} acknowledgement body of the mutation routes."""
 
     status: Literal["ok"]
+
+
+class UnlockEvent(BaseModel):
+    """One newly-unlocked achievement in the in-memory feed (app/sync.py).
+
+    `unlocked_at` is already an ISO-8601 string in the event store — kept a
+    plain string so the wire bytes don't move.
+    """
+
+    user_id: int
+    unlocked_at: str
+    game_name: str
+    platform: str
+    platform_game_id: int
+    achievement_name: str | None
+    icon_url: str | None
+    points: int | None
