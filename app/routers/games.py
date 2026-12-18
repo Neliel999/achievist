@@ -276,7 +276,7 @@ async def import_exophase_catalog(
 
         owner_ids = await list_xbox_owner_ids(conn, platform_game_id)
         if not owner_ids:
-            return {"error": "No xbox account owns this game — nothing to attach imported rows to."}
+            raise HTTPException(status_code=409, detail="No xbox account owns this game — nothing to attach imported rows to.")
 
     alt_title = (payload or {}).get("alt_title")
     candidate_titles = [game["name"]] + ([alt_title] if alt_title else [])
@@ -291,11 +291,12 @@ async def import_exophase_catalog(
             break
 
     if not awards:
-        return {
-            "error": f"No Exophase awards found for '{game['name']}'. "
-                     f"Check the game's exact title on exophase.com and retry with {{\"alt_title\": \"...\"}}.",
-            "tried": [f"{_to_slug(t)}-xbox-360" for t in candidate_titles],
-        }
+        tried = ", ".join(f"{_to_slug(t)}-xbox-360" for t in candidate_titles)
+        raise HTTPException(
+            status_code=404,
+            detail=f"No Exophase awards found for '{game['name']}' (tried: {tried}). "
+                   f"Check the game's exact title on exophase.com and retry with {{\"alt_title\": \"...\"}}.",
+        )
 
     created = 0
     async with pool.connection() as conn:

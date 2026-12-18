@@ -69,7 +69,13 @@ async def guide_links_need_refresh(conn, platform_game_id: int) -> bool:
         "SELECT platform, guide_links_fetched_at FROM platform_games WHERE id = %s",
         platform_game_id,
     )
-    if not row or row["platform"] not in ("steam", "xbox"):
+    if not row:
+        return False
+    # Lazy import: the platform modules import this module at module level,
+    # so importing the registry here at top level would be circular.
+    from app.platforms import PLATFORMS
+    cls = PLATFORMS.get(row["platform"])
+    if cls is None or cls.GUIDE_SITE is None:
         return False
     if row["guide_links_fetched_at"] is None:
         return True
