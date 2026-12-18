@@ -81,6 +81,8 @@ class XboxPlatform(Platform):
     LABEL = "Xbox"
     AUTH_TYPE = "oauth"
     EXTERNAL_ID = "xbox"
+    GUIDE_SITE = "www.trueachievements.com"
+    IGDB_PLATFORM_IDS = (12, 49, 169)  # Xbox 360, Xbox One, Xbox Series X/S
     CONNECT_FIELDS = [
         {"name": "external_id", "label": "Xbox Gamertag", "type": "text", "required": False,
          "help": "Your Xbox profile and achievement history must be set to public."},

@@ -18,6 +18,7 @@ import httpx
 
 from app import config
 from app.http import make_client
+from app.platforms import PLATFORMS
 
 log = logging.getLogger(__name__)
 
@@ -40,18 +41,10 @@ _HEADERS = {
     "Upgrade-Insecure-Requests": "1",
 }
 
-_GAME_URL_TEMPLATE = {
-    "steam": "https://truesteamachievements.com/game/{slug}/achievements",
-    "xbox": "https://www.trueachievements.com/game/{slug}/achievements",
-}
-_BASE_URL = {
-    "steam": "https://truesteamachievements.com",
-    "xbox": "https://www.trueachievements.com",
-}
-_SEARCH_DOMAIN = {
-    "steam": "truesteamachievements.com",
-    "xbox": "trueachievements.com",
-}
+def _guide_host(platform: str) -> str | None:
+    """The guide-site host declared on `platform`'s Platform class, or None."""
+    cls = PLATFORMS.get(platform)
+    return cls.GUIDE_SITE if cls else None
 
 # A real achievement permalink on either site, e.g.
 # https://truesteamachievements.com/a2453/and-theyll-tell-two-friends-achievement
@@ -114,16 +107,19 @@ def normalize_name(name: str) -> str:
 
 
 def game_url(platform: str, game_name: str) -> str | None:
-    template = _GAME_URL_TEMPLATE.get(platform)
-    if not template:
+    host = _guide_host(platform)
+    if not host:
         return None
     override = _SLUG_OVERRIDES.get((platform, normalize_name(game_name)))
     slug = override or slugify(game_name)
-    return template.format(slug=slug)
+    return f"https://{host}/game/{slug}/achievements"
 
 
 async def fetch_achievement_links(platform: str, game_name: str) -> dict[str, str]:
     """Return {normalized_achievement_name: full_url} scraped from the game's page."""
+    host = _guide_host(platform)
+    if not host:
+        return {}
     url = game_url(platform, game_name)
     if not url:
         return {}
@@ -139,7 +135,7 @@ async def fetch_achievement_links(platform: str, game_name: str) -> dict[str, st
         log.warning("TrueAchievements HTTP %d for %r (%s)", resp.status_code, game_name, url)
         return {}
 
-    base = _BASE_URL[platform]
+    base = f"https://{host}"
     links: dict[str, str] = {}
     for m in _ACH_LINK_RE.finditer(resp.text):
         href, display_name = m.group(1), m.group(2)
@@ -166,9 +162,10 @@ async def search_achievement_url(platform: str, game_name: str, achievement_name
     """
     if not search_api_configured():
         return None
-    domain = _SEARCH_DOMAIN.get(platform)
-    if not domain:
+    host = _guide_host(platform)
+    if not host:
         return None
+    domain = host.removeprefix("www.")
 
     query = f'site:{domain} "{game_name}" "{achievement_name}"'
     params = {
