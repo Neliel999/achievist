@@ -15,11 +15,12 @@ from app import config, logbuf
 from app.db import get_pool
 from app.db.accounts import list_all_accounts
 from app.deps import require_admin
+from app.schemas.diagnostics import Diagnostics, DiagnosticsLogs
 
 router = APIRouter()
 
 
-@router.get("/api/diagnostics")
+@router.get("/api/diagnostics", response_model=Diagnostics)
 async def diagnostics(response: Response, user: dict = Depends(require_admin)):
     """Install-level facts for a bug report, none of them user data."""
     response.headers["Cache-Control"] = "no-store"
@@ -32,7 +33,7 @@ async def diagnostics(response: Response, user: dict = Depends(require_admin)):
     }
 
 
-@router.get("/api/diagnostics/logs")
+@router.get("/api/diagnostics/logs", response_model=DiagnosticsLogs)
 async def diagnostics_logs(
     response: Response,
     limit: int = Query(200, ge=1, le=logbuf.MAX_LINES),

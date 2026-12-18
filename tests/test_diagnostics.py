@@ -15,6 +15,7 @@ from app import auth, config, logbuf
 from app.db.users import create_user
 from app.main import app
 from app.redact import PLACEHOLDER, scrub
+from app.schemas.diagnostics import Diagnostics, DiagnosticsLogLine, DiagnosticsLogs
 from tests.conftest import requires_db
 
 
@@ -59,17 +60,27 @@ async def test_diagnostics_serves_an_admin(db_conn, client):
 
     info = await client.get("/api/diagnostics")
     assert info.status_code == 200
+    # no-store must survive response_model — the payload is a bug report
+    assert info.headers["cache-control"] == "no-store"
     body = info.json()
-    assert set(body) >= {"version", "log_buffer_size", "log_buffer_capacity"}
+    # The served body validates against the declared contract.
+    Diagnostics.model_validate(body)
+    assert set(body) == set(Diagnostics.model_fields)
     assert body["log_buffer_capacity"] == logbuf.MAX_LINES
     assert isinstance(body["log_buffer_size"], int)
 
     logs = await client.get("/api/diagnostics/logs")
     assert logs.status_code == 200
+    assert logs.headers["cache-control"] == "no-store"
     payload = logs.json()
+    DiagnosticsLogs.model_validate(payload)
+    assert set(payload) == set(DiagnosticsLogs.model_fields)
     assert isinstance(payload["lines"], list)
     for line in payload["lines"]:
-        assert set(line) == {"time", "level", "logger", "message"}
+        DiagnosticsLogLine.model_validate(line)
+        assert set(line) == set(DiagnosticsLogLine.model_fields)
+        # time stays the exact string the ring buffer stores ("+00:00")
+        assert line["time"].endswith("+00:00")
 
 
 # --- bounded -----------------------------------------------------------------

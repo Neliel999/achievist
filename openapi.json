@@ -285,6 +285,98 @@
         "title": "CompletionBracket",
         "type": "object"
       },
+      "Diagnostics": {
+        "properties": {
+          "log_buffer_capacity": {
+            "title": "Log Buffer Capacity",
+            "type": "integer"
+          },
+          "log_buffer_size": {
+            "title": "Log Buffer Size",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "python": {
+            "title": "Python",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "python",
+          "platform",
+          "log_buffer_size",
+          "log_buffer_capacity"
+        ],
+        "title": "Diagnostics",
+        "type": "object"
+      },
+      "DiagnosticsLogLine": {
+        "properties": {
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "logger": {
+            "title": "Logger",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "level",
+          "logger",
+          "message"
+        ],
+        "title": "DiagnosticsLogLine",
+        "type": "object"
+      },
+      "DiagnosticsLogs": {
+        "properties": {
+          "buffer_capacity": {
+            "title": "Buffer Capacity",
+            "type": "integer"
+          },
+          "buffer_size": {
+            "title": "Buffer Size",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticsLogLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines",
+          "count",
+          "buffer_size",
+          "buffer_capacity"
+        ],
+        "title": "DiagnosticsLogs",
+        "type": "object"
+      },
       "FamilyActivityResponse": {
         "properties": {
           "events": {
@@ -2761,7 +2853,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Diagnostics"
+                }
               }
             },
             "description": "Successful Response"
@@ -2836,7 +2930,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticsLogs"
+                }
               }
             },
             "description": "Successful Response"
