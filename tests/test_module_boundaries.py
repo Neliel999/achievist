@@ -53,11 +53,22 @@ def test_no_cross_module_private_imports_in_app():
 
 
 def _imports_of(path: Path, target_module: str) -> list[int]:
+    """Line numbers of every import that binds `target_module` (e.g. app.jobs)
+    in `path` — including the indirect forms `from app import jobs`,
+    `from app import jobs as j` and `from . import jobs`, which bind the same
+    module and would reintroduce the same cycle."""
+    leaf = target_module.rsplit(".", 1)[-1]
     tree = ast.parse(path.read_text())
     hits = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == target_module:
-            hits.append(node.lineno)
+        if isinstance(node, ast.ImportFrom):
+            if node.module == target_module:
+                hits.append(node.lineno)
+            elif (node.module == "app" or node.module is None) and any(
+                a.name == leaf for a in node.names
+            ):
+                # from app import jobs / from . import jobs
+                hits.append(node.lineno)
         elif isinstance(node, ast.Import) and any(a.name == target_module for a in node.names):
             hits.append(node.lineno)
     return hits

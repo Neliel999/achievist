@@ -366,7 +366,8 @@ def register(sync_service) -> None:
     hung on it here. The periodic sync job itself is scheduled from the same
     service instance — see schedule_jobs().
     """
-    sync_service.on_finished.append(kick_enrichment)
+    if kick_enrichment not in sync_service.on_finished:
+        sync_service.on_finished.append(kick_enrichment)
 
 
 def schedule_jobs(scheduler, sync_service) -> None:
