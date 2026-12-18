@@ -3,6 +3,7 @@ import time
 
 from app import config
 from app.http import make_client
+from app.platforms import PLATFORMS
 
 log = logging.getLogger(__name__)
 
@@ -37,12 +38,6 @@ async def _get_token() -> str | None:
 import re
 
 
-_PLATFORM_IDS: dict[str, list[int]] = {
-    "xbox": [12, 49, 169],   # Xbox 360, Xbox One, Xbox Series X/S
-    "steam": [6],            # PC (Windows)
-    "retroachievements": [], # many old platforms — don't filter
-}
-
 _CLEAN_RE = re.compile(r'[®™©]')
 
 
@@ -56,7 +51,8 @@ async def search_cover(name: str, platform: str = "") -> tuple[int, str] | None:
         "Authorization": f"Bearer {token}",
     }
     clean_name = _CLEAN_RE.sub('', name).strip()
-    platform_ids = _PLATFORM_IDS.get(platform, [])
+    cls = PLATFORMS.get(platform)
+    platform_ids = cls.IGDB_PLATFORM_IDS if cls else ()
     if platform_ids:
         plat_filter = " | ".join(f"platforms = ({pid})" for pid in platform_ids)
         body = f'search "{clean_name}"; fields id,name,cover.url; where ({plat_filter}); limit 5;'

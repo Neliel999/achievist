@@ -52,3 +52,15 @@ def test_connect_schema_serializes(key, cls):
     assert schema["label"] == cls.LABEL
     assert schema["auth_type"] in ("form", "oauth")
     assert schema["fields"] == cls.CONNECT_FIELDS
+
+
+@pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))
+def test_platform_declares_platform_specific_fact_attributes(key, cls):
+    # Guide-site and IGDB-filter facts live on the Platform class (not in
+    # side tables in other modules), so adding a platform only touches its
+    # own module and the registry.
+    assert hasattr(cls, "GUIDE_SITE"), f"{cls.__name__} must define GUIDE_SITE"
+    assert cls.GUIDE_SITE is None or isinstance(cls.GUIDE_SITE, str)
+    assert hasattr(cls, "IGDB_PLATFORM_IDS"), f"{cls.__name__} must define IGDB_PLATFORM_IDS"
+    assert isinstance(cls.IGDB_PLATFORM_IDS, tuple)
+    assert all(isinstance(pid, int) and not isinstance(pid, bool) for pid in cls.IGDB_PLATFORM_IDS)

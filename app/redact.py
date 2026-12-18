@@ -12,7 +12,7 @@ Four layers, applied in this order:
 
 1. **Known values** — the caller's own secrets (an account's credentials), every
    configured secret in app/config.py, and the server-side token files
-   (Xbox/PSN/Ubisoft, see `runtime_secret_values`), replaced literally. This is
+   (Xbox/PSN, see `runtime_secret_values`), replaced literally. This is
    the layer that matters most, because parameter *names* are not reliable:
    RetroAchievements sends its key as ``?y=``, Guild Wars 2 as ``?access_token=``,
    Steam as ``?key=`` — and UI-entered credentials can appear in a log line
@@ -165,8 +165,8 @@ def register_secret_loader(loader) -> None:
 
 def runtime_secret_values() -> list[str]:
     """Secrets that live outside app.config: the server-side platform token
-    files under /data (Xbox/PSN refresh tokens, Ubisoft remember-me and
-    session ticket) plus whatever other modules registered. Loaded lazily and
+    files under /data (Xbox/PSN refresh tokens) plus whatever other modules
+    registered. Loaded lazily and
     failure-tolerant — a missing or unreadable file must never break
     redaction. Credentials stored per-account in the multi-user UI are not
     here; the diagnostics route reads them from the DB and passes them as
@@ -183,13 +183,6 @@ def runtime_secret_values() -> list[str]:
         from app import psn_auth
 
         values.append(psn_auth.load_refresh_token() or "")
-    except Exception:
-        pass
-    try:
-        from app import ubisoft_auth
-
-        values.append(ubisoft_auth.load_remember_me() or "")
-        values.append(ubisoft_auth.load_session_ticket() or "")
     except Exception:
         pass
     for loader in _extra_secret_loaders:

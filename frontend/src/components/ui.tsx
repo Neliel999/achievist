@@ -49,6 +49,51 @@ export function Button({
 }
 
 /**
+ * A labeled group of mutually exclusive toggle buttons (sort order, view
+ * mode, motion preference). `label` is required so the group always has an
+ * accessible name, and every button exposes its state via `aria-pressed`
+ * rather than leaving screen readers to infer it from the styling.
+ */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+  className = "",
+}: {
+  options: { value: T; label: ReactNode }[];
+  value: T;
+  onChange: (v: T) => void;
+  /** Accessible name for the group. Required — an anonymous group is a bug. */
+  label: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`inline-flex rounded-lg border border-line bg-ink-900/60 p-0.5 ${className}`}
+      role="group"
+      aria-label={label}
+    >
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          onClick={() => onChange(o.value)}
+          aria-pressed={value === o.value}
+          className={`flex-shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition ${
+            value === o.value
+              ? "bg-gradient-to-r from-accent/25 to-accent-violet/25 text-accent"
+              : "text-muted hover:text-slate-200"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
  * Card wrapper. `glass` is the translucent variant the summary bar uses over
  * the ambient backdrop; `hover` adds the lift + glow used by clickable cards
  * (`hover-lift` is what the reduced-motion block in theme.css pins back).

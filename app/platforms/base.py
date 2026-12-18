@@ -18,6 +18,17 @@ class Platform(ABC):
     # CONNECT_FIELDS is empty (oauth platforms store tokens in credentials JSON).
     SECRET_CRED_KEYS: set = set()
 
+    # ── Platform-specific facts (read through the PLATFORMS registry) ───────
+    # Keeping these here means adding a platform only touches its own module
+    # and the registry — no edits to unrelated modules (igdb, db, scrapers).
+    # Host of the site serving per-achievement guide pages, as used in guide
+    # URLs, e.g. "truesteamachievements.com". None = no guide site, so guide
+    # links are never fetched for this platform.
+    GUIDE_SITE: str | None = None
+    # IGDB platform ids used to filter cover search for this platform.
+    # Empty = don't filter (multi-platform catalogs like RetroAchievements).
+    IGDB_PLATFORM_IDS: tuple[int, ...] = ()
+
     def __init__(self):
         self._progress: dict | None = None
 
