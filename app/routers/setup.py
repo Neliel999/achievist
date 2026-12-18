@@ -7,13 +7,19 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.db import get_pool
 from app.db.accounts import delete_other_accounts_for_platform, upsert_account
 from app.deps import require_admin, require_user
+from app.schemas.setup import (
+    GogSetupResponse,
+    GogSetupSubmitResponse,
+    XboxSetupPollResponse,
+    XboxSetupResponse,
+)
 
 log = logging.getLogger(__name__)
 
 router = APIRouter()
 
 
-@router.get("/api/xbox-setup")
+@router.get("/api/xbox-setup", response_model=XboxSetupResponse)
 async def xbox_setup(admin: dict = Depends(require_admin)):
     """Start device code flow. Returns a user_code to enter at microsoft.com/devicelogin.
 
@@ -39,7 +45,13 @@ async def xbox_setup(admin: dict = Depends(require_admin)):
     }
 
 
-@router.get("/api/xbox-setup-poll")
+@router.get(
+    "/api/xbox-setup-poll",
+    response_model=XboxSetupPollResponse,
+    # The pending body is exactly {"status": "pending"} — fields the handler
+    # doesn't set must not be emitted as nulls on the wire.
+    response_model_exclude_unset=True,
+)
 async def xbox_setup_poll(device_code: str, admin: dict = Depends(require_admin)):
     """Poll for device code flow completion. Call repeatedly until status=done.
 
@@ -67,7 +79,7 @@ async def xbox_setup_poll(device_code: str, admin: dict = Depends(require_admin)
     }
 
 
-@router.get("/api/gog-setup")
+@router.get("/api/gog-setup", response_model=GogSetupResponse)
 async def gog_setup(_user: dict = Depends(require_user)):
     """
     Start GOG sign-in: returns the GOG authorize URL to open in a browser.
@@ -81,7 +93,7 @@ async def gog_setup(_user: dict = Depends(require_user)):
     return {"authorize_url": gog_auth.authorize_url()}
 
 
-@router.post("/api/gog-setup")
+@router.post("/api/gog-setup", response_model=GogSetupSubmitResponse)
 async def gog_setup_submit(payload: dict, user: dict = Depends(require_user)):
     """
     Exchange a pasted GOG authorization code for tokens and connect the account.

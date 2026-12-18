@@ -884,6 +884,54 @@
         "title": "GeneralStats",
         "type": "object"
       },
+      "GogSetupResponse": {
+        "properties": {
+          "authorize_url": {
+            "title": "Authorize Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorize_url"
+        ],
+        "title": "GogSetupResponse",
+        "type": "object"
+      },
+      "GogSetupSubmitResponse": {
+        "properties": {
+          "external_id": {
+            "title": "External Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "status",
+          "id",
+          "external_id",
+          "username"
+        ],
+        "title": "GogSetupSubmitResponse",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1895,6 +1943,118 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "XboxSetupPollResponse": {
+        "properties": {
+          "env_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Env Hint"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "xuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xuid"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "XboxSetupPollResponse",
+        "type": "object"
+      },
+      "XboxSetupResponse": {
+        "properties": {
+          "device_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Code"
+          },
+          "expires_in_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Seconds"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "interval": {
+            "title": "Interval",
+            "type": "integer"
+          },
+          "user_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Code"
+          },
+          "verification_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Uri"
+          }
+        },
+        "required": [
+          "user_code",
+          "verification_uri",
+          "device_code",
+          "expires_in_seconds",
+          "interval",
+          "instructions"
+        ],
+        "title": "XboxSetupResponse",
         "type": "object"
       }
     }
@@ -3759,7 +3919,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GogSetupResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3814,7 +3976,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GogSetupSubmitResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5429,7 +5593,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/XboxSetupResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -5483,7 +5649,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/XboxSetupPollResponse"
+                }
               }
             },
             "description": "Successful Response"
