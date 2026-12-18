@@ -14,6 +14,8 @@ from app.db.users import (
     get_user_by_username,
 )
 from app.deps import get_current_user
+from app.schemas.auth import AuthLoginResponse, AuthSetupResponse, AuthStatus
+from app.schemas.common import StatusOk
 
 router = APIRouter()
 
@@ -25,7 +27,7 @@ router = APIRouter()
 # (get_current_user/require_user/require_admin) live in app/deps.py.
 
 
-@router.get("/api/auth/status")
+@router.get("/api/auth/status", response_model=AuthStatus)
 async def auth_status(user: dict | None = Depends(get_current_user)):
     pool = await get_pool()
     async with pool.connection() as conn:
@@ -33,7 +35,7 @@ async def auth_status(user: dict | None = Depends(get_current_user)):
     return {"logged_in": user is not None, "user": user, "needs_setup": needs_setup}
 
 
-@router.post("/api/auth/setup")
+@router.post("/api/auth/setup", response_model=AuthSetupResponse)
 async def auth_setup(payload: dict, request: Request, response: Response):
     """Create the first (admin) account. Only allowed while no users exist."""
     pool = await get_pool()
@@ -49,7 +51,7 @@ async def auth_setup(payload: dict, request: Request, response: Response):
         return {"id": user["id"], "username": user["username"], "is_admin": True}
 
 
-@router.post("/api/auth/login")
+@router.post("/api/auth/login", response_model=AuthLoginResponse)
 async def auth_login(payload: dict, request: Request, response: Response):
     username = (payload.get("username") or "").strip()
     password = payload.get("password") or ""
@@ -100,7 +102,7 @@ async def auth_login(payload: dict, request: Request, response: Response):
         }
 
 
-@router.post("/api/auth/logout")
+@router.post("/api/auth/logout", response_model=StatusOk)
 async def auth_logout(
     request: Request, response: Response, achievist_session: str | None = Cookie(None),
 ):
