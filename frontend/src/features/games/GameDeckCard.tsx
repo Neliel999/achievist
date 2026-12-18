@@ -5,8 +5,6 @@ import { GameCard } from "./GameCard.tsx";
 import { Surface } from "../../components/ui";
 import { SPRING_CARD, STAGGER, useMotionReduced, usePageTransition } from "../../lib/motion";
 
-type DeckGame = Game & { deck: GameDeck };
-
 // How far each stack layer is offset down-right, in px.
 const STACK_STEP = 6;
 
@@ -73,7 +71,7 @@ function choosePlacement(rect: DOMRect, count: number, vw: number, vh: number): 
  * (for all its members) instead.
  */
 export function GameDeckCard({
-  game,
+  deck,
   expanded,
   selecting = false,
   selected,
@@ -83,7 +81,7 @@ export function GameDeckCard({
   onOpen,
   onToggleSelect,
 }: {
-  game: DeckGame;
+  deck: GameDeck;
   expanded: boolean;
   selecting?: boolean;
   selected?: boolean;
@@ -93,12 +91,12 @@ export function GameDeckCard({
   onOpen: () => void;
   onToggleSelect?: () => void;
 }) {
-  const deck = game.deck;
-  const frontName = game.canonical_name ?? game.name;
+  // The front card stands for the whole deck: the best-progressed member's
+  // art/platform, with the deck's canonical name and shared cover.
   const front: Game = {
-    ...game,
-    name: frontName,
-    sgdb_cover_url: game.sgdb_cover_url ?? deck.cover_url,
+    ...deck.members[0],
+    name: deck.name,
+    sgdb_cover_url: deck.members[0].sgdb_cover_url ?? deck.cover_url,
   };
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<Placement>("down");
@@ -135,7 +133,7 @@ export function GameDeckCard({
   const layers = expanded ? 0 : Math.min(deck.members.length - 1, 3);
 
   return (
-    <LayoutGroup id={`deck-${game.canonical_game_id}`}>
+    <LayoutGroup id={`deck-${deck.canonical_game_id}`}>
       <motion.div
         ref={wrapperRef}
         layout

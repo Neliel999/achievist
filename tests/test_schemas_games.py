@@ -23,6 +23,7 @@ from app.schemas.games import (
     GroupingSuggestionsResponse,
     GroupResponse,
     ImportExophaseCatalogResponse,
+    LibraryItem,
     PsnConsolesResponse,
     RefreshGuideLinksResponse,
     UngroupResponse,
@@ -31,6 +32,7 @@ from app.schemas.games import (
 
 def _game_row(**overrides) -> dict:
     row = {
+        "type": "game",
         "platform_game_id": 1,
         "platform": "steam",
         "platform_app_id": "100",
@@ -48,7 +50,23 @@ def _game_row(**overrides) -> dict:
         "hltb_remaining": Decimal("12.5"),
         "canonical_game_id": None,
         "canonical_name": None,
-        "deck": None,
+    }
+    row.update(overrides)
+    return row
+
+
+def _deck_row(**overrides) -> dict:
+    row = {
+        "type": "deck",
+        "canonical_game_id": 9,
+        "name": "Hades Deluxe Edition",
+        "icon_url": None,
+        "sgdb_cover_url": None,
+        "cover_url": "https://cdn/steam.png",
+        "playtime_minutes": 15,
+        "completion_pct": Decimal("80.0"),
+        "progress": {"earned": 3, "total": 4, "pct": 75.0},
+        "members": [_game_row(platform_game_id=2), _game_row(platform_game_id=3)],
     }
     row.update(overrides)
     return row
@@ -62,27 +80,40 @@ def test_game_row_shape_and_coercions():
     assert dumped["completion_pct"] == 50.0
     assert dumped["hltb_remaining"] == 12.5
     assert dumped["last_played_at"] == "2026-12-18T10:00:00Z"
-    assert dumped["deck"] is None
+    assert dumped["type"] == "game"
+    # a Game never references its deck (issue #176)
+    assert "deck" not in Game.model_fields
 
 
 def test_game_row_drops_unknown_keys():
-    # the deck-helper columns (gkey/g_pct/rn/...) must not survive validation
-    g = Game.model_validate({**_game_row(), "gkey": 7, "g_pct": 50, "rn": 1, "raw_name": "Hades"})
+    # the deck-helper columns (gkey/g_pct/rn/...) and any deck key must not survive
+    g = Game.model_validate({**_game_row(), "gkey": 7, "g_pct": 50, "rn": 1, "raw_name": "Hades", "deck": {"members": []}})
     assert set(g.model_dump()) == set(Game.model_fields)
 
 
-def test_game_deck_recurses_into_members():
-    deck = GameDeck.model_validate({
-        "playtime_minutes": 15,
-        "cover_url": "https://cdn/steam.png",
-        "progress": {"earned": 3, "total": 4, "pct": 75.0},
-        "members": [_game_row(platform_game_id=2, deck=None), _game_row(platform_game_id=3, deck=None)],
-    })
+def test_game_deck_holds_member_games_without_recursion():
+    deck = GameDeck.model_validate(_deck_row())
+    assert deck.type == "deck"
     assert deck.progress.model_dump() == {"earned": 3, "total": 4, "pct": 75.0}
     assert [m.platform_game_id for m in deck.members] == [2, 3]
-    assert all(m.deck is None for m in deck.members)
-    g = Game.model_validate(_game_row(deck=deck.model_dump()))
-    assert g.deck is not None and g.deck.playtime_minutes == 15
+    assert all(m.type == "game" for m in deck.members)
+    # non-recursive: no forward refs left to rebuild
+    assert "deck" not in Game.model_fields and "members" not in Game.model_fields
+
+
+def test_library_item_discriminated_union():
+    # the union narrows on `type`: game rows and deck items in one list
+    resp = GamesResponse.model_validate({
+        "total": 2, "page": 1, "page_size": 20,
+        "games": [_game_row(), _deck_row()],
+    })
+    assert isinstance(resp.games[0], Game)
+    assert isinstance(resp.games[1], GameDeck)
+    # a row without a valid discriminator fails instead of guessing
+    with pytest.raises(ValidationError):
+        GamesResponse.model_validate({"total": 1, "page": 1, "page_size": 20, "games": [{**_game_row(), "type": "other"}]})
+    # the annotation is usable as a response_model union
+    assert LibraryItem is not None
 
 
 def test_games_response_requires_all_keys():

@@ -8,6 +8,7 @@ import { platformLabel } from "../../lib/platforms";
 import type { Game, GameDeck } from "../../types";
 
 const gog: Game = {
+  type: "game",
   platform_game_id: 2,
   platform: "gog",
   platform_app_id: "200",
@@ -26,10 +27,10 @@ const gog: Game = {
   hltb_remaining: null,
   canonical_game_id: 1,
   canonical_name: "Hades Deluxe Edition",
-  deck: null,
 };
 const steam: Game = {
   ...gog,
+  type: "game",
   platform_game_id: 1,
   platform: "steam",
   platform_app_id: "100",
@@ -40,8 +41,14 @@ const steam: Game = {
   completion_pct: 50,
 };
 const deck: GameDeck = {
-  playtime_minutes: 15,
+  type: "deck",
+  canonical_game_id: 1,
+  name: "Hades Deluxe Edition",
+  icon_url: null,
+  sgdb_cover_url: null,
   cover_url: "https://cdn/steam.png",
+  playtime_minutes: 15,
+  completion_pct: 80,
   progress: { earned: 1, total: 2, pct: 50 },
   members: [gog, steam],
 };
@@ -51,7 +58,7 @@ function renderDeck(expanded: boolean, handlers?: Partial<Parameters<typeof Game
   return render(
     <MemoryRouter>
       <GameDeckCard
-        game={{ ...gog, deck }}
+        deck={deck}
         expanded={expanded}
         onExpand={vi.fn()}
         onCollapse={vi.fn()}
@@ -93,7 +100,7 @@ describe("GameDeckCard", () => {
     const { rerender } = render(
       <MemoryRouter>
         <GameDeckCard
-          game={{ ...gog, deck }}
+          deck={deck}
           expanded={false}
           onExpand={onExpand}
           onCollapse={onCollapse}
@@ -109,7 +116,7 @@ describe("GameDeckCard", () => {
     rerender(
       <MemoryRouter>
         <GameDeckCard
-          game={{ ...gog, deck }}
+          deck={deck}
           expanded
           onExpand={onExpand}
           onCollapse={onCollapse}
@@ -132,7 +139,7 @@ describe("GameDeckCard", () => {
     rerender(
       <MemoryRouter>
         <GameDeckCard
-          game={{ ...gog, deck }}
+          deck={deck}
           expanded
           onExpand={vi.fn()}
           onCollapse={vi.fn()}
@@ -168,7 +175,7 @@ describe("GameDeckCard", () => {
     rerender(
       <MemoryRouter>
         <GameDeckCard
-          game={{ ...gog, deck }}
+          deck={deck}
           expanded={false}
           onExpand={vi.fn()}
           onCollapse={vi.fn()}

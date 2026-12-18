@@ -238,6 +238,7 @@ export function HomePage() {
       .then((r) => {
         setQuickWins(
           r.games
+            .flatMap((g) => (g.type === "deck" ? g.members : [g]))
             .map((g) => ({
               platform_game_id: g.platform_game_id,
               name: g.name,

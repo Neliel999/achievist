@@ -137,6 +137,9 @@ export interface Summary {
 }
 
 export interface Game {
+  // Discriminator of the LibraryItem union (issue #176): a Game never
+  // references its deck; a deck references its member games.
+  type: "game";
   platform_game_id: number;
   platform: string;
   platform_app_id: string;
@@ -159,11 +162,9 @@ export interface Game {
   // owned on several platforms (null = on its own).
   canonical_game_id: number | null;
   canonical_name: string | null;
-  // Aggregate view of the whole group; null unless the group has 2+ entries.
-  deck: GameDeck | null;
 }
 
-export interface GameDetail extends Game {
+export interface GameDetail extends Omit<Game, "type"> {
   hltb_main: number | null;
   hltb_extra: number | null;
   hltb_complete: number | null;
@@ -175,15 +176,32 @@ export interface GameDetail extends Game {
   portrait_cover_url: string | null;
 }
 
+export interface DeckProgress {
+  // Achievements matched across platforms by name; null when there are none.
+  earned: number;
+  total: number;
+  pct: number;
+}
+
+// A grouped library item: the deck aggregate plus its member games.
 export interface GameDeck {
-  // Summed over every member entry.
-  playtime_minutes: number;
+  type: "deck";
+  canonical_game_id: number;
+  // Canonical name when grouped, else the representative entry's name.
+  name: string;
+  icon_url: string | null;
+  sgdb_cover_url: string | null;
   // The first member cover, used for members that have none of their own.
   cover_url: string | null;
-  // Achievements matched across platforms by name; null when there are none.
-  progress: { earned: number; total: number; pct: number } | null;
+  // Summed over every member entry.
+  playtime_minutes: number;
+  completion_pct: number;
+  progress: DeckProgress | null;
   members: Game[];
 }
+
+// One entry of GET /api/games: a lone game, or a deck of same-game entries.
+export type LibraryItem = Game | GameDeck;
 
 // A cluster of the user's entries that look like the same game, to group or dismiss.
 export interface GroupingSuggestion {
@@ -276,7 +294,7 @@ export interface GamesResponse {
   total: number;
   page: number;
   page_size: number;
-  games: Game[];
+  games: LibraryItem[];
 }
 
 export interface ConnectField {

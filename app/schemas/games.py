@@ -6,9 +6,13 @@ lists in app/db/games.py, app/db/achievements.py and app/db/canonical.py. The
 models must list exactly the keys each handler returns — response_model drops
 unknown keys.
 
-GET /api/games rows and deck members share Game; the detail route selects a
-different column set (guide_url / hltb_* / portrait_cover_url /
-linked_account_id instead of hltb_remaining / canonical_* / deck), so
+GET /api/games returns a list of LibraryItem — a discriminated union on
+`type`: a Game for an ungrouped platform entry, a GameDeck for a grouped one
+(issue #176). That keeps the decoupling the domain wants: a Game never
+references its deck, the deck references its member games, and the grouped
+representative row is no longer duplicated inside members. The detail route
+selects a different column set (guide_url / hltb_* / portrait_cover_url /
+linked_account_id instead of type / hltb_remaining / canonical_*), so
 GameDetail is standalone rather than a subclass.
 
 DB timestamps (last_played_at, unlocked_at) are real datetimes and
@@ -17,8 +21,9 @@ hltb_*) coerce Decimal to float.
 """
 
 from datetime import datetime
+from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class DeckProgress(BaseModel):
@@ -30,8 +35,11 @@ class DeckProgress(BaseModel):
 
 
 class Game(BaseModel):
-    """One library row (GET /api/games) — also a deck member row."""
+    """One platform entry of a game — a library item when ungrouped, a deck
+    member when grouped. Carries canonical_game_id (membership) but never
+    a deck reference (issue #176)."""
 
+    type: Literal["game"] = "game"
     platform_game_id: int
     platform: str
     platform_app_id: str
@@ -49,24 +57,33 @@ class Game(BaseModel):
     hltb_remaining: float | None
     canonical_game_id: int | None
     canonical_name: str | None
-    deck: "GameDeck | None"
 
 
 class GameDeck(BaseModel):
-    playtime_minutes: int
+    """A grouped library item: the deck aggregate plus its member games."""
+
+    type: Literal["deck"] = "deck"
+    canonical_game_id: int
+    name: str
+    icon_url: str | None
+    sgdb_cover_url: str | None
+    # First member cover, used for members that have none of their own.
     cover_url: str | None
+    # Summed over every member entry.
+    playtime_minutes: int
+    completion_pct: float
     progress: DeckProgress | None
     members: list[Game]
 
 
-Game.model_rebuild()
+LibraryItem = Annotated[Union[Game, GameDeck], Field(discriminator="type")]
 
 
 class GamesResponse(BaseModel):
     total: int
     page: int
     page_size: int
-    games: list[Game]
+    games: list[LibraryItem]
 
 
 class PsnConsolesResponse(BaseModel):

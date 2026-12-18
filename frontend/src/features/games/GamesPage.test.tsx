@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Game, GroupingSuggestion } from "../../types";
+import type { Game, GameDeck, GroupingSuggestion } from "../../types";
 import { ToastProvider } from "../../lib/toast";
 import { platformLabel } from "../../lib/platforms";
 
@@ -22,6 +22,7 @@ const { api } = await import("../../api");
 const { GamesPage } = await import("./GamesPage.tsx");
 
 const gog: Game = {
+  type: "game",
   platform_game_id: 2,
   platform: "gog",
   platform_app_id: "200",
@@ -40,12 +41,19 @@ const gog: Game = {
   hltb_remaining: null,
   canonical_game_id: 1,
   canonical_name: "Hades Deluxe Edition",
-  deck: null,
 };
 const steam: Game = { ...gog, platform_game_id: 1, platform: "steam", platform_app_id: "100", name: "Hades", completion_pct: 50, earned_achievements: 5 };
-const deckGame: Game = {
-  ...gog,
-  deck: { playtime_minutes: 15, cover_url: null, progress: { earned: 1, total: 2, pct: 50 }, members: [gog, steam] },
+const deckItem: GameDeck = {
+  type: "deck",
+  canonical_game_id: 1,
+  name: "Hades Deluxe Edition",
+  icon_url: null,
+  sgdb_cover_url: null,
+  cover_url: null,
+  playtime_minutes: 15,
+  completion_pct: 80,
+  progress: { earned: 1, total: 2, pct: 50 },
+  members: [gog, steam],
 };
 const lone: Game = { ...gog, platform_game_id: 3, platform: "steam", name: "Long Game", canonical_game_id: null, canonical_name: null };
 const suggestion: GroupingSuggestion = {
@@ -64,7 +72,7 @@ function SearchProbe() {
 
 function setup(suggestions: GroupingSuggestion[] = []) {
   vi.mocked(api.accounts).mockResolvedValue([{ id: 1, platform: "steam" }] as never);
-  vi.mocked(api.games).mockResolvedValue({ total: 2, page: 1, page_size: 24, games: [deckGame, lone] });
+  vi.mocked(api.games).mockResolvedValue({ total: 2, page: 1, page_size: 24, games: [deckItem, lone] });
   vi.mocked(api.groupGames).mockResolvedValue({ canonical_game_id: 9 });
   vi.mocked(api.ungroupGames).mockResolvedValue({ ungrouped: 1 });
   vi.mocked(api.groupingSuggestions).mockResolvedValue({ suggestions });

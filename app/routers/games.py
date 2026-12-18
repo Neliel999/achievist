@@ -61,10 +61,8 @@ router = APIRouter()
 _DECK_HELPER_KEYS = frozenset({"gkey", "g_pct", "g_earned", "g_play", "g_last", "g_hltb", "rn", "raw_name"})
 
 
-def _clean_row(row: dict, deck: dict | None = None) -> dict:
-    out = {k: v for k, v in row.items() if k not in _DECK_HELPER_KEYS}
-    out["deck"] = deck
-    return out
+def _clean_row(row: dict) -> dict:
+    return {k: v for k, v in row.items() if k not in _DECK_HELPER_KEYS}
 
 
 def _games_page(total: int, page: int, page_size: int, games: list[dict]) -> dict:
@@ -72,7 +70,8 @@ def _games_page(total: int, page: int, page_size: int, games: list[dict]) -> dic
 
 
 async def _build_decks(conn, user_id: int, rows: list[dict]) -> list[dict]:
-    """Turn grouped page rows into response rows, each carrying its deck."""
+    """Turn page rows into library items: a deck item for a grouped entry
+    (aggregate + all member games), a plain game item otherwise (issue #176)."""
     gkeys = sorted({r["gkey"] for r in rows if r["gkey"] > 0})
     members: dict[int, list[dict]] = {}
     progress: dict[int, dict] = {}
@@ -86,16 +85,22 @@ async def _build_decks(conn, user_id: int, rows: list[dict]) -> list[dict]:
     out = []
     for r in rows:
         ms = members.get(r["gkey"], [])
-        deck = None
         if r["gkey"] > 0 and len(ms) >= 2:
-            deck = {
-                "playtime_minutes": r["g_play"],
+            out.append({
+                "type": "deck",
+                "canonical_game_id": r["canonical_game_id"],
+                "name": r["canonical_name"] or r["name"],
+                "icon_url": r["icon_url"],
+                "sgdb_cover_url": r["sgdb_cover_url"],
                 # A member without its own cover inherits the first one found.
                 "cover_url": next((m["sgdb_cover_url"] for m in ms if m["sgdb_cover_url"]), None),
+                "playtime_minutes": r["g_play"],
+                "completion_pct": r["g_pct"],
                 "progress": progress.get(r["gkey"]),
-                "members": [_clean_row(m) for m in ms],
-            }
-        out.append(_clean_row(r, deck))
+                "members": [{**_clean_row(m), "type": "game"} for m in ms],
+            })
+        else:
+            out.append({**_clean_row(r), "type": "game"})
     return out
 
 

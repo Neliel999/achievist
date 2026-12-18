@@ -33,39 +33,46 @@ async def _grouped_deck(db_conn, client) -> dict:
     return {**g, "target": target}
 
 
-async def test_grouped_entries_come_back_as_one_deck(db_conn, client):
+async def test_grouped_entries_come_back_as_one_deck_item(db_conn, client):
     g = await _grouped_deck(db_conn, client)
 
     body = await _library(client)
     assert body["total"] == 1
-    [row] = body["games"]
-    # the best-progressed entry represents the deck
-    assert row["platform_game_id"] == g["gog"]
-    assert row["platform"] == "gog"
-    assert row["canonical_game_id"] == g["target"]
-    assert row["canonical_name"] == "Hades Deluxe Edition"
-    assert row["deck"] == {
-        "playtime_minutes": 15,
-        "cover_url": "https://cdn/steam.png",
-        "progress": None,  # no achievement rows were seeded
-        "members": [
-            {**row, "platform_game_id": g["gog"], "platform": "gog", "name": "Hades Deluxe Edition",
-             "playtime_minutes": 5, "completion_pct": 80, "earned_achievements": 8, "deck": None},
-            {**row, "platform_game_id": g["steam"], "platform": "steam", "name": "Hades",
-             "platform_app_id": "100", "sgdb_cover_url": "https://cdn/steam.png",
-             "playtime_minutes": 10, "completion_pct": 50, "earned_achievements": 5, "deck": None},
-        ],
-    }
+    [item] = body["games"]
+    # a grouped entry is a deck item — not a game row carrying a deck (issue #176)
+    assert item["type"] == "deck"
+    assert item["canonical_game_id"] == g["target"]
+    assert item["name"] == "Hades Deluxe Edition"  # canonical name wins
+    assert item["playtime_minutes"] == 15  # summed over members
+    assert item["completion_pct"] == 80  # best member's
+    assert item["cover_url"] == "https://cdn/steam.png"
+    assert item["progress"] is None  # no achievement rows were seeded
+    members = item["members"]
+    # every member is a plain game item — no deck back-reference, no helper columns
+    assert [m["name"] for m in members] == ["Hades Deluxe Edition", "Hades"]
+    assert all(m["type"] == "game" and "deck" not in m for m in members)
+    assert not any({"gkey", "g_pct", "g_play", "rn", "raw_name"} & m.keys() for m in members)
+    # the best-progressed member comes first and is NOT duplicated at the top level
+    assert members[0]["platform_game_id"] == g["gog"]
+    assert members[0]["platform"] == "gog"
+    assert members[0]["completion_pct"] == 80
+    assert members[0]["earned_achievements"] == 8
+    assert members[1]["platform_game_id"] == g["steam"]
+    assert members[1]["sgdb_cover_url"] == "https://cdn/steam.png"
+    assert members[1]["completion_pct"] == 50
     # no deck-building column leaks into the payload
-    assert not {"gkey", "g_pct", "g_play", "rn", "raw_name"} & row.keys()
+    assert not {"gkey", "g_pct", "g_play", "rn", "raw_name"} & item.keys()
 
 
-async def test_ungrouped_entries_carry_no_deck(db_conn, client):
+async def test_ungrouped_entries_are_plain_game_items(db_conn, client):
     await _setup(db_conn, client)
 
     body = await _library(client)
     assert body["total"] == 2
-    assert all(g["deck"] is None and g["canonical_game_id"] is None for g in body["games"])
+    assert all(
+        g["type"] == "game" and "deck" not in g and g["canonical_game_id"] is None
+        for g in body["games"]
+    )
 
 
 async def test_decks_sort_by_their_total_playtime(db_conn, client):
@@ -76,7 +83,8 @@ async def test_decks_sort_by_their_total_playtime(db_conn, client):
     await _group(client, g["steam"], g["gog"])
 
     body = await _library(client, sort="playtime")
-    assert [(x["name"], x["deck"]["playtime_minutes"] if x["deck"] else x["playtime_minutes"]) for x in body["games"]] == [
+    # deck items and plain game items both expose the sorted field at the top level
+    assert [(x["name"], x["playtime_minutes"]) for x in body["games"]] == [
         ("Hades Deluxe Edition", 15), ("Long Game", 12),
     ]
 
@@ -86,7 +94,8 @@ async def test_a_deck_matches_a_search_on_any_member_and_keeps_all_members(db_co
 
     body = await _library(client, search="Hades")
     assert body["total"] == 1
-    assert [m["name"] for m in body["games"][0]["deck"]["members"]] == ["Hades Deluxe Edition", "Hades"]
+    assert body["games"][0]["type"] == "deck"
+    assert [m["name"] for m in body["games"][0]["members"]] == ["Hades Deluxe Edition", "Hades"]
 
 
 async def test_deck_completion_filters_look_at_every_member(db_conn, client):
@@ -108,7 +117,8 @@ async def test_deck_progress_merges_achievements_by_name(db_conn, client):
     await db_conn.commit()
     await _group(client, g["steam"], g["gog"])
 
-    [row] = (await _library(client))["games"]
+    [item] = (await _library(client))["games"]
+    assert item["type"] == "deck"
     # "Dedication" is shared (earned on Steam), "Only X" is Steam's own and locked
-    assert row["deck"]["progress"] == {"earned": 1, "total": 2, "pct": 50.0}
+    assert item["progress"] == {"earned": 1, "total": 2, "pct": 50.0}
 

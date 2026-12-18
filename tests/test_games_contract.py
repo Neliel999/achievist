@@ -22,6 +22,7 @@ from app.schemas.games import (
     DismissGroupingResponse,
     Game,
     GameAchievement,
+    GameDeck,
     GameDetail,
     GamesResponse,
     GroupingSuggestionsResponse,
@@ -61,8 +62,9 @@ async def test_games_page_body_validates(db_conn, client):
     GamesResponse.model_validate(body)
     assert set(body) == set(GamesResponse.model_fields)
     assert body["total"] == 3
+    # nothing grouped yet: every item is a plain game (issue #176 union)
     assert all(set(row) == set(Game.model_fields) for row in body["games"])
-    assert all(row["deck"] is None for row in body["games"])  # nothing grouped yet
+    assert all(row["type"] == "game" and "deck" not in row for row in body["games"])
 
 
 async def test_grouped_deck_body_validates(db_conn, client):
@@ -79,14 +81,15 @@ async def test_grouped_deck_body_validates(db_conn, client):
     resp = await client.get("/api/games")
     body = resp.json()
     GamesResponse.model_validate(body)
-    assert body["total"] == 2  # one deck + the PSN game
-    [deck_row] = [row for row in body["games"] if row["canonical_game_id"] is not None]
-    deck = deck_row["deck"]
-    assert deck is not None
-    assert set(deck) == {"playtime_minutes", "cover_url", "progress", "members"}
-    assert deck["progress"] == {"earned": 1, "total": 1, "pct": 100.0}
-    assert len(deck["members"]) == 2
-    assert all(m["deck"] is None for m in deck["members"])
+    assert body["total"] == 2  # one deck item + the PSN game item
+    [deck_item] = [row for row in body["games"] if row["type"] == "deck"]
+    assert set(deck_item) == set(GameDeck.model_fields)
+    assert deck_item["canonical_game_id"] == GroupResponse.model_validate(r.json()).canonical_game_id
+    assert deck_item["progress"] == {"earned": 1, "total": 1, "pct": 100.0}
+    assert deck_item["playtime_minutes"] == 15
+    assert len(deck_item["members"]) == 2
+    # members are plain games: no deck back-reference on them (issue #176)
+    assert all(set(m) == set(Game.model_fields) and m["type"] == "game" for m in deck_item["members"])
 
 
 async def test_game_detail_body_validates(db_conn, client):
