@@ -77,8 +77,8 @@ def test_install_wide_jobs_are_admin_only():
 
 def test_install_wide_signin_routes_are_admin_only():
     """These overwrite the install-wide credential files the whole household
-    syncs with — /data/xbox_refresh_token.txt and /data/psn_refresh_token.txt
-    (app/xbox_auth.py, app/psn_auth.py) — and xbox-setup-poll hands the fresh
+    syncs with — the xbox/psn refresh token files in config.DATA_DIR
+    (app/platforms/xbox_auth.py, app/platforms/psn_auth.py) — and xbox-setup-poll hands the fresh
     Xbox refresh token back in its response. Left on require_user, any
     signed-in family member could silently re-point every account's PSN/Xbox
     sync at their own sign-in and read the token."""

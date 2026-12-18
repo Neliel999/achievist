@@ -209,7 +209,7 @@ async def xbox_dedup_games(admin: dict = Depends(require_admin)):
 @router.get("/api/psn-service-status", response_model=ServiceStatus)
 async def psn_service_status(_user: dict = Depends(require_user)):
     """Whether the backend PlayStation session is present and still valid."""
-    from app.psn_auth import service_ticket_valid
+    from app.platforms.psn_auth import service_ticket_valid
     return {"signed_in": await service_ticket_valid()}
 
 
@@ -219,11 +219,12 @@ async def psn_service_ticket(payload: dict, admin: dict = Depends(require_admin)
     Store the backend PlayStation credential from an npsso token.
     Body: {"npsso": "<64-char token from ca.account.sony.com/api/v1/ssocookie>"}
 
-    Admin-only: this overwrites the install-wide /data/psn_refresh_token.txt
-    that every account's PSN sync reads, so any signed-in family member could
-    otherwise re-point the household's PlayStation sign-in at their account.
+    Admin-only: this overwrites the install-wide PSN refresh token file in
+    config.DATA_DIR that every account's PSN sync reads, so any signed-in
+    family member could otherwise re-point the household's PlayStation
+    sign-in at their account.
     """
-    from app.psn_auth import exchange_npsso
+    from app.platforms.psn_auth import exchange_npsso
     npsso = (payload.get("npsso") or "").strip()
     if not npsso:
         raise HTTPException(status_code=400, detail="npsso is required")
@@ -237,5 +238,5 @@ async def psn_service_ticket(payload: dict, admin: dict = Depends(require_admin)
 @router.get("/api/xbox-service-status", response_model=ServiceStatus)
 async def xbox_service_status(_user: dict = Depends(require_user)):
     """Whether a backend Xbox sign-in exists (so gamertag lookups can work)."""
-    from app.xbox_auth import load_refresh_token
+    from app.platforms.xbox_auth import load_refresh_token
     return {"signed_in": bool(config.XBOX_REFRESH_TOKEN or load_refresh_token())}

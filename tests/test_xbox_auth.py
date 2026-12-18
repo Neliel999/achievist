@@ -17,7 +17,8 @@ per call for exactly this reason). Every credential below is a throwaway stub.
 import httpx
 import pytest
 
-from app import auth, xbox_auth
+from app import auth
+from app.platforms import xbox_auth
 from app.db.users import create_user
 from app.main import app
 from tests.conftest import requires_db

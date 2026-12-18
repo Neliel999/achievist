@@ -5,7 +5,7 @@ parsing functions that have caused real bugs before (e.g. Epic's date
 parsing) so a future refactor can't silently break them.
 """
 
-from app.psn_auth import _extract_query_param
+from app.platforms.psn_auth import _extract_query_param
 from app.platforms.epic import _cover, _parse_date
 
 
