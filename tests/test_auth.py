@@ -17,6 +17,8 @@ from app.db import _fetchrow, get_pool, migrate_single_user_to_admin
 from app.db.accounts import upsert_account
 from app.db.users import create_user, get_user_by_username
 from app.main import app
+from app.schemas.auth import AuthLoginResponse, AuthSetupResponse, AuthStatus, SessionUser
+from app.schemas.common import StatusOk
 from tests.conftest import requires_db
 
 pytestmark = requires_db
@@ -46,6 +48,9 @@ async def client():
 async def test_setup_creates_admin_and_blocks_second_call(db_conn, client):
     resp = await client.post("/api/auth/setup", json={"username": "parent", "password": "hunter22222"})
     assert resp.status_code == 200
+    # The served body validates against the declared contract.
+    AuthSetupResponse.model_validate(resp.json())
+    assert set(resp.json()) == set(AuthSetupResponse.model_fields)
     assert resp.json()["is_admin"] is True
     assert "achievist_session" in resp.cookies
 
@@ -72,15 +77,28 @@ async def test_login_logout_flow(db_conn):
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         login = await c.post("/api/auth/login", json={"username": "parent", "password": "correctpassword"})
         assert login.status_code == 200
+        AuthLoginResponse.model_validate(login.json())
+        assert set(login.json()) == set(AuthLoginResponse.model_fields)
         assert "achievist_session" in c.cookies
 
         status = await c.get("/api/auth/status")
-        assert status.json()["logged_in"] is True
-        assert status.json()["user"]["username"] == "parent"
+        status_body = status.json()
+        AuthStatus.model_validate(status_body)
+        assert status_body["logged_in"] is True
+        assert status_body["user"]["username"] == "parent"
+        # the session user carries exactly the session-row keys
+        assert set(status_body["user"]) == set(SessionUser.model_fields)
 
-        await c.post("/api/auth/logout")
+        logout = await c.post("/api/auth/logout")
+        assert logout.status_code == 200
+        assert logout.json() == {"status": "ok"}
+        StatusOk.model_validate(logout.json())
+
         status2 = await c.get("/api/auth/status")
-        assert status2.json()["logged_in"] is False
+        status2_body = status2.json()
+        AuthStatus.model_validate(status2_body)
+        assert status2_body["logged_in"] is False
+        assert status2_body["user"] is None
 
 
 async def test_non_admin_cannot_create_users(db_conn):
