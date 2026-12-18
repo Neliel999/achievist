@@ -34,7 +34,7 @@ class RetroAchievementsPlatform(Platform):
         linked_id = await upsert_linked_account(conn, account["user_id"], "retroachievements", username)
         earned_cache = await get_earned_counts(conn, linked_id)
 
-        async with make_client(timeout=30) as client:
+        async with make_client() as client:
             resp = await client.get(
                 f"{_BASE}/API_GetUserCompletionProgress.php",
                 params={**auth, "u": username, "c": 500, "o": 0},

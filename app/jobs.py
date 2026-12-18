@@ -202,7 +202,7 @@ async def _enrich_exophase_360_icons() -> None:
         return
 
     pool = await get_pool()
-    async with make_client(timeout=30) as client:
+    async with make_client() as client:
         try:
             exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
         except Exception:

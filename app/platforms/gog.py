@@ -207,7 +207,7 @@ class GOGPlatform(Platform):
         await repair_legacy_gog_exophase_rows(conn, linked_id)
 
         delay = config.REQUEST_DELAY_SECONDS
-        async with make_client(timeout=30) as client:
+        async with make_client() as client:
             owned = await fetch_owned_product_ids(client, access_token)
             log.info("gog: %d owned products", len(owned))
             user_data = await gog_auth.fetch_user_data(access_token)

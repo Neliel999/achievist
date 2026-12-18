@@ -1,6 +1,7 @@
 """
 Tests for the IGDB alternative-names cache that feeds grouping suggestions:
-app/igdb.fetch_aliases (HTTP, stubbed with httpx.MockTransport) and
+app/igdb.fetch_aliases (HTTP stubbed via the mock_http transport hook — the
+reference pattern from issue #98, see tests/conftest.py) and
 app/set_igdb_aliases.
 """
 
@@ -12,25 +13,14 @@ from app.db import _fetch, _fetchrow
 from app.db.games import set_igdb_aliases, upsert_igdb_game
 from tests.conftest import requires_db
 
-_real_async_client = httpx.AsyncClient
 
-
-def _install(monkeypatch, handler) -> list[tuple[str, str]]:
-    """Route every httpx call (token + API) to `handler`; returns the request log."""
-    seen: list[tuple[str, str]] = []
-
-    def routed(request: httpx.Request) -> httpx.Response:
-        seen.append((str(request.url), request.content.decode()))
-        return handler(request)
-
+def _install(monkeypatch, mock_http, handler) -> list[httpx.Request]:
+    """Route every outbound call (token + API) to `handler`; returns the request log."""
+    seen = mock_http(handler)
     monkeypatch.setattr(config, "IGDB_CLIENT_ID", "client-id")
     monkeypatch.setattr(config, "IGDB_CLIENT_SECRET", "client-secret")
     monkeypatch.setattr(igdb, "_token", None)
     monkeypatch.setattr(igdb, "_token_expires", 0.0)
-    monkeypatch.setattr(
-        httpx, "AsyncClient",
-        lambda **kw: _real_async_client(transport=httpx.MockTransport(routed), **kw),
-    )
     return seen
 
 
@@ -40,22 +30,22 @@ def _token_or_api(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json=[{"name": "Hades II"}, {"game": 42}, {"name": "Hades 2"}])
 
 
-async def test_fetch_aliases_asks_igdb_for_one_games_alternative_names(monkeypatch):
-    seen = _install(monkeypatch, _token_or_api)
+async def test_fetch_aliases_asks_igdb_for_one_games_alternative_names(monkeypatch, mock_http):
+    seen = _install(monkeypatch, mock_http, _token_or_api)
 
     assert await igdb.fetch_aliases(42) == ["Hades II", "Hades 2"]
-    url, body = seen[-1]
+    url, body = str(seen[-1].url), seen[-1].content.decode()
     assert url == "https://api.igdb.com/v4/alternative_names"
     assert body == "fields name; where game = 42; limit 100;"
 
 
-async def test_fetch_aliases_raises_on_an_igdb_error_so_it_is_retried(monkeypatch):
+async def test_fetch_aliases_raises_on_an_igdb_error_so_it_is_retried(monkeypatch, mock_http):
     def handler(request: httpx.Request) -> httpx.Response:
         if "id.twitch.tv" in str(request.url):
             return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
         return httpx.Response(500, text="boom")
 
-    _install(monkeypatch, handler)
+    _install(monkeypatch, mock_http, handler)
 
     with pytest.raises(RuntimeError, match="500"):
         await igdb.fetch_aliases(42)

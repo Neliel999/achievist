@@ -21,6 +21,7 @@ exactly like a full pass. Two things guard against that now:
 
 import os
 
+import httpx
 import psycopg
 import pytest
 import pytest_asyncio
@@ -152,3 +153,30 @@ def _reset_login_limiter():
     ratelimit.limiter.clear()
     yield
     ratelimit.limiter.clear()
+
+
+def install_mock_transport(monkeypatch, handler) -> list[httpx.Request]:
+    """Point app.http's transport hook at an httpx.MockTransport serving `handler`.
+
+    Reference pattern for stubbing outbound HTTP (issue #98): every
+    `app.http.make_client` call in the test then rides on the MockTransport,
+    so no real network is touched and no `httpx.AsyncClient` monkeypatching is
+    needed. `handler` maps httpx.Request -> httpx.Response; the returned list
+    records every request seen, for assertions.
+    """
+    from app import http as http_module
+
+    seen: list[httpx.Request] = []
+
+    def routed(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return handler(request)
+
+    monkeypatch.setattr(http_module, "_transport", httpx.MockTransport(routed))
+    return seen
+
+
+@pytest.fixture
+def mock_http(monkeypatch):
+    """Fixture form of install_mock_transport: `seen = mock_http(handler)`."""
+    return lambda handler: install_mock_transport(monkeypatch, handler)

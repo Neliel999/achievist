@@ -2,10 +2,10 @@
 Tests for the same-origin image proxy (GET /api/img, app/imgproxy.py).
 
 No database needed: ASGI transport harness copied from test_api_smoke.py.
-Upstream HTTP is faked by monkeypatching imgproxy._make_client to return a
-client on httpx.MockTransport; the disk cache is pointed at tmp_path by
-monkeypatching config.IMG_PROXY_CACHE_DIR (imgproxy reads config at call
-time, so this works without reloading modules).
+Upstream HTTP is faked by pointing app.http's transport hook at an
+httpx.MockTransport (tests.conftest.install_mock_transport, issue #98); the
+disk cache is pointed at tmp_path by monkeypatching config.IMG_PROXY_CACHE_DIR
+(imgproxy reads config at call time, so this works without reloading modules).
 """
 
 import json
@@ -16,6 +16,7 @@ import pytest
 
 from app import config, imgproxy
 from app.main import app
+from tests.conftest import install_mock_transport
 
 
 ALLOWED = "https://cdn2.steamgriddb.com/grid/example.png"
@@ -37,18 +38,8 @@ async def client(tmp_path, monkeypatch):
 
 
 def mock_upstream(monkeypatch, handler):
-    """Point imgproxy at a MockTransport; returns a list recording requests."""
-    calls = []
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        calls.append(request)
-        return handler(request)
-
-    def _make_client(timeout):
-        return httpx.AsyncClient(transport=httpx.MockTransport(_handler))
-
-    monkeypatch.setattr(imgproxy, "_make_client", _make_client)
-    return calls
+    """Point outbound HTTP at a MockTransport; returns a list recording requests."""
+    return install_mock_transport(monkeypatch, handler)
 
 
 def ok_image(request: httpx.Request) -> httpx.Response:

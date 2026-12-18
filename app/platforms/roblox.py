@@ -36,7 +36,7 @@ class RobloxPlatform(Platform):
         username = account["external_id"]
         delay = config.REQUEST_DELAY_SECONDS
 
-        async with make_client(timeout=30) as client:
+        async with make_client() as client:
             resp = await client.post(
                 f"{_USERS}/usernames/users",
                 json={"usernames": [username], "excludeBannedUsers": True},

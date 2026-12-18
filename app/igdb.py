@@ -20,7 +20,7 @@ async def _get_token() -> str | None:
         return _token
     if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
         return None
-    async with make_client(timeout=10) as client:
+    async with make_client() as client:
         resp = await client.post(_AUTH_URL, params={
             "client_id": config.IGDB_CLIENT_ID,
             "client_secret": config.IGDB_CLIENT_SECRET,
@@ -58,7 +58,7 @@ async def search_cover(name: str, platform: str = "") -> tuple[int, str] | None:
         body = f'search "{clean_name}"; fields id,name,cover.url; where ({plat_filter}); limit 5;'
     else:
         body = f'search "{clean_name}"; fields id,name,cover.url; limit 5;'
-    async with make_client(timeout=15) as client:
+    async with make_client() as client:
         resp = await client.post(f"{_BASE}/games", headers=headers, content=body)
     if resp.status_code != 200:
         log.warning("IGDB search failed for '%s': %s", name, resp.text)
@@ -87,7 +87,7 @@ async def fetch_aliases(igdb_id: int) -> list[str]:
         "Authorization": f"Bearer {token}",
     }
     body = f"fields name; where game = {int(igdb_id)}; limit 100;"
-    async with make_client(timeout=15) as client:
+    async with make_client() as client:
         resp = await client.post(f"{_BASE}/alternative_names", headers=headers, content=body)
     if resp.status_code != 200:
         raise RuntimeError(f"IGDB alternative_names lookup for {igdb_id} failed: {resp.status_code} {resp.text}")

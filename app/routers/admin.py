@@ -246,7 +246,7 @@ async def sgdb_search(q: str, _user: dict = Depends(require_user)):
         raise HTTPException(status_code=500, detail="SGDB not configured")
     headers = {"Authorization": f"Bearer {config.SGDB_API_KEY}"}
     base = "https://www.steamgriddb.com/api/v2"
-    async with make_client(timeout=15) as client:
+    async with make_client() as client:
         # If query is a numeric ID, fetch art directly
         if q.strip().isdigit():
             game_id = int(q.strip())

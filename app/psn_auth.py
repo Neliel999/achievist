@@ -36,7 +36,7 @@ async def exchange_npsso(npsso: str) -> None:
     if not npsso:
         raise RuntimeError("No npsso token provided.")
 
-    async with make_client(timeout=20, follow_redirects=False) as client:
+    async with make_client(follow_redirects=False) as client:
         resp = await client.get(
             _AUTH_URL,
             params={
@@ -92,7 +92,7 @@ async def get_access_token() -> str:
         raise RuntimeError(
             "PlayStation not signed in. Paste an npsso token in the Accounts tab to connect."
         )
-    async with make_client(timeout=20) as client:
+    async with make_client() as client:
         resp = await client.post(
             _TOKEN_URL,
             data={

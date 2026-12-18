@@ -5,7 +5,7 @@ from html.parser import HTMLParser
 
 import httpx
 
-from app.http import make_client
+from app.http import BROWSER_UA, make_client
 
 log = logging.getLogger(__name__)
 
@@ -16,11 +16,11 @@ _BASE_HEADERS = {
     "Referer": "https://www.exophase.com/",
     "Accept": "application/json, text/plain, */*",
     "x-requested-with": "XMLHttpRequest",
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
+    "User-Agent": BROWSER_UA,
 }
 _PAGE_HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "User-Agent": _BASE_HEADERS["User-Agent"],
+    "User-Agent": BROWSER_UA,
 }
 
 
@@ -173,7 +173,7 @@ async def fetch_earned(master_playerid: int, game_id: int) -> dict[str, dict]:
     last = 9999999999999
     seen: set[int] = set()
 
-    async with make_client(timeout=30, headers=_BASE_HEADERS) as client:
+    async with make_client(headers=_BASE_HEADERS) as client:
         while True:
             resp = await client.get(
                 f"{_API}/public/player/{master_playerid}/game/{game_id}/earned",
@@ -323,7 +323,7 @@ async def fetch_game_page_awards(exo_slug: str, page_type: str = "achievements")
     (locked and unlocked), with name/description/points/rarity_pct/icon.
     """
     url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
-    async with make_client(timeout=30, follow_redirects=True) as client:
+    async with make_client(follow_redirects=True) as client:
         resp = await client.get(url, headers=_PAGE_HEADERS)
     if resp.status_code != 200:
         log.warning("Exophase game page HTTP %d for %s", resp.status_code, exo_slug)
@@ -467,7 +467,7 @@ async def sync_environment(
     await delete_other_accounts_for_platform(conn, account["user_id"], platform_key, account["external_id"])
     earned_cache = await get_earned_counts(conn, linked_id)
 
-    async with make_client(timeout=30) as client:
+    async with make_client() as client:
         games = await fetch_environment_games(
             client, player_id, access_token, environment,
         )
@@ -546,7 +546,7 @@ async def fetch_earned_icons(
     last = 9999999999999
     seen: set[int] = set()
 
-    async with make_client(timeout=30, headers=_BASE_HEADERS) as client:
+    async with make_client(headers=_BASE_HEADERS) as client:
         while True:
             resp = await client.get(
                 f"{_API}/public/player/{master_playerid}/game/{game_id}/earned",
