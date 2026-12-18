@@ -14,6 +14,8 @@ _BASE = "https://api.steampowered.com"
 class SteamPlatform(Platform):
     KEY = "steam"
     LABEL = "Steam"
+    GUIDE_SITE = "truesteamachievements.com"
+    IGDB_PLATFORM_IDS = (6,)  # PC (Windows)
     CONNECT_FIELDS = [
         {"name": "external_id", "label": "SteamID64", "type": "text", "required": True,
          "help": "Your 64-bit SteamID (the long number, e.g. 7656119…). Find it at steamid.io."},
