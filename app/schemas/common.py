@@ -21,6 +21,12 @@ class StatusOk(BaseModel):
     status: Literal["ok"]
 
 
+class SyncTriggerResponse(BaseModel):
+    """The {"status": "started"} body of the 202 sync-trigger routes."""
+
+    status: Literal["started"]
+
+
 class UnlockEvent(BaseModel):
     """One newly-unlocked achievement in the in-memory feed (app/sync.py).
 

@@ -12,11 +12,10 @@ lands in tests/test_route_inventory.py (tracked under epic #110).
 """
 
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel
 
-from app.schemas.common import UnlockEvent
+from app.schemas.common import SyncTriggerResponse, UnlockEvent
 
 
 class SyncAccountProgress(BaseModel):
@@ -39,10 +38,6 @@ class SyncProgress(BaseModel):
 
 class RecentUnlocksResponse(BaseModel):
     events: list[UnlockEvent]
-
-
-class SyncTriggerResponse(BaseModel):
-    status: Literal["started"]
 
 
 class BackupInfo(BaseModel):
