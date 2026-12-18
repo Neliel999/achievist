@@ -1,6 +1,6 @@
 """
 Tests for app/platforms/gog.py — direct GOG sync (no Exophase middleman):
-per-user OAuth tokens via app/gog_auth.py, owned library from
+per-user OAuth tokens via app/platforms/gog_auth.py, owned library from
 embed.gog.com/user/data/games, per-game achievements from
 gameplay.gog.com/clients/{clientId}/users/{userId}/achievements, with the
 per-game client id resolved from gogdb.org build data and cached in
@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app import config
-from app import gog_auth
+from app.platforms import gog_auth
 from app.db import _fetch, _fetchrow
 from app.db.accounts import get_account, upsert_account, upsert_linked_account
 from app.db.games import get_platform_game_by_key, upsert_platform_game, upsert_user_game

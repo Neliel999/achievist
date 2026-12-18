@@ -121,6 +121,7 @@ Copy `.env.example` to `.env` for these — none are required to start the app:
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Postgres DSN — set by docker-compose; override in `.env` only for non-compose runs (default `postgresql://pantheon:pantheon@db:5432/pantheon`) |
+| `DATA_DIR` | Container state dir: platform token files, the generated admin password file and the imgproxy cache live under here (default `/data`, the compose volume mount) |
 | `XBOX_CLIENT_ID` | Required for Xbox sign-in (see above) |
 | `SYNC_INTERVAL_HOURS`, `REQUEST_DELAY_SECONDS` | Sync scheduling / per-request throttling |
 | `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | Portrait cover art fallback (Twitch dev app) |
@@ -129,7 +130,7 @@ Copy `.env.example` to `.env` for these — none are required to start the app:
 | `EXOPHASE_PLAYER_ID` / `EXOPHASE_ACCESS_TOKEN` | Xbox 360 locked-achievement import from exophase.com |
 | `BACKUP_KEEP_COUNT`, `BACKUP_INTERVAL_HOURS` | Backup retention count / schedule (defaults: 14 kept, every 24h) |
 | `COOKIE_SECURE` | `auto` (default), `true`, or `false` — whether the session cookie carries the Secure flag |
-| `ADMIN_PASSWORD` | Password for the admin account created by the legacy single-user migration; unset = a random one written to `/data/admin_initial_password.txt` |
+| `ADMIN_PASSWORD` | Password for the admin account created by the legacy single-user migration; unset = a random one written to `admin_initial_password.txt` in `DATA_DIR` (default `/data/admin_initial_password.txt`) |
 | `APP_VERSION` | Version string reported by GET /api/diagnostics (default `dev`) |
 | `IMG_PROXY_*` | Same-origin image proxy tuning (see "Image proxy" below) |
 | `STEAM_API_KEY` + `STEAM_ID`, `RA_USERNAME` + `RA_API_KEY` (+ `RA_TARGET_USER`), `XBOX_REFRESH_TOKEN`, `WARGAMING_APP_ID` + `WARGAMING_NICKNAME` (+ `WARGAMING_REGION`), `GW2_API_KEY`, `GOG_CLIENT_ID` / `GOG_CLIENT_SECRET` | Legacy `.env` account credentials — read once at startup to migrate an old `.env` into the DB; accounts are connected in the UI now, so leave these unset on new installs |
@@ -147,7 +148,7 @@ on a VPN exit node) nothing renders. `GET /api/img?url=…` fixes that: the
 backend fetches the image server-side and serves it same-origin, behind a host
 allowlist (the CDN hosts the app actually stores, plus `IMG_PROXY_EXTRA_HOSTS`)
 so the endpoint cannot be used as an open proxy. Responses are cached on disk
-(`IMG_PROXY_CACHE_DIR`, default `/data/img_cache`) with a TTL, evicted oldest
+(`IMG_PROXY_CACHE_DIR`, default `img_cache` under `DATA_DIR` = `/data/img_cache`) with a TTL, evicted oldest
 first up to `IMG_PROXY_MAX_MB`; previously cached images keep rendering even
 when an upstream host is down (stale-if-error). The endpoint is public,
 rate-limited per IP (`IMG_PROXY_RATE_LIMIT` per `IMG_PROXY_RATE_WINDOW_SECONDS`),

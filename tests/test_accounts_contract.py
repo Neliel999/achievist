@@ -184,7 +184,7 @@ async def test_service_status_and_ticket(db_conn, client, monkeypatch):
     async def fake_valid():
         return True
 
-    import app.psn_auth as psn_auth
+    import app.platforms.psn_auth as psn_auth
     monkeypatch.setattr(psn_auth, "service_ticket_valid", fake_valid)
     resp = await client.get("/api/psn-service-status")
     assert resp.status_code == 200
@@ -192,7 +192,7 @@ async def test_service_status_and_ticket(db_conn, client, monkeypatch):
     ServiceStatus.model_validate(resp.json())
 
     monkeypatch.setattr(config, "XBOX_REFRESH_TOKEN", "stub")
-    import app.xbox_auth as xbox_auth
+    import app.platforms.xbox_auth as xbox_auth
     monkeypatch.setattr(xbox_auth, "load_refresh_token", lambda: None)
     resp = await client.get("/api/xbox-service-status")
     assert resp.json() == {"signed_in": True}

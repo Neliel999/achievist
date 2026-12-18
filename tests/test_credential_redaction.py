@@ -188,7 +188,7 @@ def test_oauth_platforms_declare_the_tokens_they_store(platform, platform_cls):
     """An oauth platform that keeps tokens in the account row must mask them."""
     if not _sync_reads_account_credentials(platform_cls):
         # Credentials live outside the account row (Xbox: server-side refresh
-        # token in app/xbox_auth.py / XBOX_REFRESH_TOKEN), so there is no
+        # token in app/platforms/xbox_auth.py / XBOX_REFRESH_TOKEN), so there is no
         # per-account secret to declare.
         return
     assert declared_secret_keys(platform_cls), (
