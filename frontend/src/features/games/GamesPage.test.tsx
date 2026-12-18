@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Game, GroupingSuggestion } from "../../types";
@@ -81,7 +81,12 @@ function setup(suggestions: GroupingSuggestion[] = []) {
 
 const frontCard = () => screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0];
 
-beforeEach(() => vi.clearAllMocks());
+// The view mode is persisted to localStorage; clear it so one test's toggle
+// can't leak into the next test's initial render.
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+});
 
 describe("GamesPage decks", () => {
   it("expands a deck on card click and collapses on a second click", async () => {
@@ -219,5 +224,38 @@ describe("GamesPage grouping suggestions", () => {
     setup();
     await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
     expect(screen.queryByRole("button", { name: /suggestions?/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("GamesPage toolbar toggles", () => {
+  it("exposes the sort tabs as a named group with aria-pressed on each option", async () => {
+    setup();
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
+
+    const group = screen.getByRole("group", { name: "Sort games" });
+    const recent = within(group).getByRole("button", { name: "Recent" });
+    const completion = within(group).getByRole("button", { name: "Completion" });
+    expect(recent.getAttribute("aria-pressed")).toBe("true");
+    expect(completion.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(completion);
+    expect(within(group).getByRole("button", { name: "Completion" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(group).getByRole("button", { name: "Recent" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("exposes the List/Grid view toggle as a named group with aria-pressed", async () => {
+    setup();
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
+
+    const group = screen.getByRole("group", { name: "View" });
+    const list = within(group).getByRole("button", { name: "List view" });
+    const grid = within(group).getByRole("button", { name: "Grid view" });
+    // default view is grid
+    expect(grid.getAttribute("aria-pressed")).toBe("true");
+    expect(list.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(list);
+    expect(within(group).getByRole("button", { name: "List view" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(group).getByRole("button", { name: "Grid view" }).getAttribute("aria-pressed")).toBe("false");
   });
 });

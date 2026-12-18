@@ -12,6 +12,7 @@ import { GameCard } from "./GameCard";
 import { GameRow } from "./GameRow";
 import { GameDeckCard } from "./GameDeckCard";
 import { GameCardSkeleton, GameRowSkeleton } from "../../components/Skeleton";
+import { Segmented } from "../../components/ui";
 import { platformLabel, psnConsoleLabel } from "../../lib/platforms";
 
 // Scroll position + how many items were loaded when we left, so returning via
@@ -305,28 +306,13 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
     <div>
       {/* toolbar */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex max-w-full overflow-x-auto rounded-lg border border-line bg-ink-850 p-1">
-          {SORTS.map((s) => (
-            <button
-              key={s.key}
-              onClick={() => updateParam("sort", s.key)}
-              className={`relative flex-shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                sort === s.key ? "text-slate-100" : "text-muted hover:text-slate-200"
-              }`}
-            >
-              {/* active-sort pill morphs between options via a shared layoutId
-                  (exactly one holder: only the active sort renders it) */}
-              {sort === s.key && (
-                <motion.span
-                  layoutId="sort-pill"
-                  className="absolute inset-0 rounded-md bg-ink-700"
-                  transition={flipTransition}
-                />
-              )}
-              <span className="relative">{s.label}</span>
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Sort games"
+          className="max-w-full overflow-x-auto"
+          options={SORTS.map((s) => ({ value: s.key, label: s.label }))}
+          value={sort}
+          onChange={(v) => updateParam("sort", v)}
+        />
 
         <select
           value={completion}
@@ -375,22 +361,31 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
           />
         </div>
 
-        <div className="flex rounded-lg border border-line bg-ink-850 p-1">
-          <button
-            onClick={() => changeView("list")}
-            title="List view"
-            className={`rounded-md p-1.5 transition ${view === "list" ? "bg-ink-700 text-slate-100" : "text-muted hover:text-slate-200"}`}
-          >
-            <List size={16} />
-          </button>
-          <button
-            onClick={() => changeView("grid")}
-            title="Grid view"
-            className={`rounded-md p-1.5 transition ${view === "grid" ? "bg-ink-700 text-slate-100" : "text-muted hover:text-slate-200"}`}
-          >
-            <LayoutGrid size={16} />
-          </button>
-        </div>
+        <Segmented
+          label="View"
+          value={view}
+          onChange={changeView}
+          options={[
+            {
+              value: "list",
+              label: (
+                <>
+                  <List size={16} aria-hidden="true" />
+                  <span className="sr-only">List view</span>
+                </>
+              ),
+            },
+            {
+              value: "grid",
+              label: (
+                <>
+                  <LayoutGrid size={16} aria-hidden="true" />
+                  <span className="sr-only">Grid view</span>
+                </>
+              ),
+            },
+          ]}
+        />
 
         <div className="flex rounded-lg border border-line bg-ink-850 p-1">
           <button

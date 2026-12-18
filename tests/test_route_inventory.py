@@ -152,18 +152,24 @@ def test_route_inventory_is_unchanged():
         )
 
 
-# API routes still returning untyped dicts. Issue #96 converts one router per
-# PR: remove a route's entry here in the same PR that gives it a
-# response_model. The assertion compares sets in both directions, so a route
-# added without a response_model fails, and converting a router without
-# updating this set fails too. When the set is empty the assertion covers
+# API routes already converted to a response_model (issue #96, one router per
+# PR). The assertion compares sets in both directions, so a route added
+# without a response_model fails, and converting a router without adding its
+# entries here fails too. When UNTYPED_ROUTES is empty the assertion covers
 # every API route. The SPA catch-all is exempt: it is not part of the API
 # schema (include_in_schema=False) and returns a Response object, not a
 # JSON body, so a response_model does not apply to it.
+TYPED_ROUTES: set[tuple[str, str]] = {
+    ("/api/summary", "GET"),
+    ("/api/leaderboard", "GET"),
+    ("/api/leaderboard/games", "GET"),
+    ("/api/leaderboard/games/{platform_game_id}/compare", "GET"),
+}
+
 UNTYPED_ROUTES: set[tuple[str, str]] = {
     (path, method)
     for path, method, _name in EXPECTED_ROUTES
-    if path != "/{full_path:path}" and (path, method) != ("/api/summary", "GET")
+    if path != "/{full_path:path}" and (path, method) not in TYPED_ROUTES
 }
 
 

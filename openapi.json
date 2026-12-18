@@ -1,6 +1,264 @@
 {
   "components": {
     "schemas": {
+      "GameComparison": {
+        "properties": {
+          "achievements": {
+            "items": {
+              "$ref": "#/components/schemas/GameComparisonAchievement"
+            },
+            "title": "Achievements",
+            "type": "array"
+          },
+          "game": {
+            "$ref": "#/components/schemas/GameComparisonGame"
+          },
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/GameComparisonOwner"
+            },
+            "title": "Owners",
+            "type": "array"
+          }
+        },
+        "required": [
+          "game",
+          "owners",
+          "achievements"
+        ],
+        "title": "GameComparison",
+        "type": "object"
+      },
+      "GameComparisonAchievement": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "guide_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guide Url"
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "per_user": {
+            "items": {
+              "$ref": "#/components/schemas/GameComparisonUnlock"
+            },
+            "title": "Per User",
+            "type": "array"
+          },
+          "platform_ach_id": {
+            "title": "Platform Ach Id",
+            "type": "string"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points"
+          },
+          "rarity_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rarity Pct"
+          }
+        },
+        "required": [
+          "id",
+          "platform_ach_id",
+          "name",
+          "description",
+          "icon_url",
+          "points",
+          "rarity_pct",
+          "guide_url",
+          "per_user"
+        ],
+        "title": "GameComparisonAchievement",
+        "type": "object"
+      },
+      "GameComparisonGame": {
+        "properties": {
+          "guide_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guide Url"
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "sgdb_cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sgdb Cover Url"
+          }
+        },
+        "required": [
+          "id",
+          "platform",
+          "name",
+          "icon_url",
+          "sgdb_cover_url",
+          "guide_url"
+        ],
+        "title": "GameComparisonGame",
+        "type": "object"
+      },
+      "GameComparisonOwner": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "display_name",
+          "avatar_url"
+        ],
+        "title": "GameComparisonOwner",
+        "type": "object"
+      },
+      "GameComparisonUnlock": {
+        "properties": {
+          "unlocked": {
+            "title": "Unlocked",
+            "type": "boolean"
+          },
+          "unlocked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unlocked At"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "unlocked",
+          "unlocked_at"
+        ],
+        "title": "GameComparisonUnlock",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -12,6 +270,94 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "LeaderboardEntry": {
+        "properties": {
+          "achievements_unlocked": {
+            "title": "Achievements Unlocked",
+            "type": "integer"
+          },
+          "achievist_points": {
+            "title": "Achievist Points",
+            "type": "integer"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "games_completed": {
+            "title": "Games Completed",
+            "type": "integer"
+          },
+          "games_played": {
+            "title": "Games Played",
+            "type": "integer"
+          },
+          "milestone_points": {
+            "title": "Milestone Points",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "display_name",
+          "avatar_url",
+          "achievist_points",
+          "milestone_points",
+          "achievements_unlocked",
+          "games_played",
+          "games_completed"
+        ],
+        "title": "LeaderboardEntry",
+        "type": "object"
+      },
+      "LeaderboardResponse": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LeaderboardEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "you_share": {
+            "title": "You Share",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entries",
+          "you_share"
+        ],
+        "title": "LeaderboardResponse",
         "type": "object"
       },
       "PlatformSummary": {
@@ -73,6 +419,165 @@
           "most_played"
         ],
         "title": "PlatformSummary",
+        "type": "object"
+      },
+      "SharedGame": {
+        "properties": {
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "last_activity": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "platform_game_id": {
+            "title": "Platform Game Id",
+            "type": "integer"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/SharedGamePlayer"
+            },
+            "title": "Players",
+            "type": "array"
+          },
+          "sgdb_cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sgdb Cover Url"
+          }
+        },
+        "required": [
+          "platform_game_id",
+          "platform",
+          "name",
+          "icon_url",
+          "sgdb_cover_url",
+          "last_activity",
+          "players"
+        ],
+        "title": "SharedGame",
+        "type": "object"
+      },
+      "SharedGamePlayer": {
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "completion_pct": {
+            "title": "Completion Pct",
+            "type": "number"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "earned": {
+            "title": "Earned",
+            "type": "integer"
+          },
+          "last_played_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Played At"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "display_name",
+          "avatar_url",
+          "earned",
+          "total",
+          "completion_pct",
+          "last_played_at"
+        ],
+        "title": "SharedGamePlayer",
+        "type": "object"
+      },
+      "SharedGamesResponse": {
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/SharedGame"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "you_share": {
+            "title": "You Share",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "games",
+          "you_share"
+        ],
+        "title": "SharedGamesResponse",
         "type": "object"
       },
       "Summary": {
@@ -2335,7 +2840,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LeaderboardResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2395,7 +2902,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SharedGamesResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2448,7 +2957,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GameComparison"
+                }
               }
             },
             "description": "Successful Response"

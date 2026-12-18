@@ -17,6 +17,11 @@ thinking = "high"
 [models."deepseek-v4-1-flash-1017"]
 thinking = "max"
 
+# Mistral Flash 5 (review pair, 2026-12-18 routing) -> max: validated by the
+# 4-leg benchmark against external strong-model reviews.
+[models."mistral-flash-5-0"]
+thinking = "max"
+
 [tools.bash]
 # Replaces the stock default denylist, so the stock entries are re-enumerated first
 # (deep-merge replaces a list set by a layer; there is no denylist_extra concat).
