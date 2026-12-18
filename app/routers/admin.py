@@ -38,13 +38,19 @@ from app.jobs import (
     _enrich_sgdb,
     kick_job,
 )
+from app.schemas.admin import (
+    ExophaseImportIconsResponse,
+    HltbTestResult,
+    SgdbSearchResponse,
+)
+from app.schemas.common import StatusOk, SyncTriggerResponse
 
 log = logging.getLogger(__name__)
 
 router = APIRouter()
 
 
-@router.get("/api/hltb-test")
+@router.get("/api/hltb-test", response_model=HltbTestResult)
 async def hltb_test(name: str = Query(...), admin: dict = Depends(require_admin)):
     """Test HLTB search for a game name. Use to verify the library works."""
     from howlongtobeatpy import HowLongToBeat
@@ -67,7 +73,7 @@ async def hltb_test(name: str = Query(...), admin: dict = Depends(require_admin)
     }
 
 
-@router.post("/api/exophase-refresh", status_code=202)
+@router.post("/api/exophase-refresh", status_code=202, response_model=SyncTriggerResponse)
 async def exophase_refresh(admin: dict = Depends(require_admin)):
     """Clear all Exophase-sourced icons and re-enrich from scratch."""
     pool = await get_pool()
@@ -77,7 +83,7 @@ async def exophase_refresh(admin: dict = Depends(require_admin)):
     return {"status": "started"}
 
 
-@router.post("/api/exophase-import-icons")
+@router.post("/api/exophase-import-icons", response_model=ExophaseImportIconsResponse)
 async def exophase_import_icons(payload: dict, admin: dict = Depends(require_admin)):
     """
     Accept a JSON body {game_name: str, icons: {achievement_name: icon_url}}
@@ -157,7 +163,7 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
     return {"game_name": game_name, "achievements_found": len(rows), "icons_updated": updated, "achievements_created": created}
 
 
-@router.post("/api/hltb-refresh", status_code=202)
+@router.post("/api/hltb-refresh", status_code=202, response_model=SyncTriggerResponse)
 async def hltb_refresh(admin: dict = Depends(require_admin)):
     """Reset all HLTB data and re-enrich from scratch."""
     pool = await get_pool()
@@ -167,7 +173,7 @@ async def hltb_refresh(admin: dict = Depends(require_admin)):
     return {"status": "started"}
 
 
-@router.post("/api/igdb-refresh", status_code=202)
+@router.post("/api/igdb-refresh", status_code=202, response_model=SyncTriggerResponse)
 async def igdb_refresh(platform: str | None = None, *, admin: dict = Depends(require_admin)):
     """Re-run IGDB enrichment across all platforms, including previously
     failed (-1) lookups. ?platform=xbox only resets that platform's failed
@@ -182,7 +188,7 @@ async def igdb_refresh(platform: str | None = None, *, admin: dict = Depends(req
     return {"status": "started"}
 
 
-@router.post("/api/sgdb-refresh", status_code=202)
+@router.post("/api/sgdb-refresh", status_code=202, response_model=SyncTriggerResponse)
 async def sgdb_refresh(force: bool = False, *, admin: dict = Depends(require_admin)):
     """
     Re-run SteamGridDB enrichment. By default only fills in games that don't
@@ -228,7 +234,7 @@ async def _sgdb_art_for(client, headers: dict, base: str, game_id: int) -> dict:
     return {"heroes": heroes, "grids": grids, "verticals": verticals, "icons": icons}
 
 
-@router.get("/api/sgdb-search")
+@router.get("/api/sgdb-search", response_model=SgdbSearchResponse)
 async def sgdb_search(q: str, _user: dict = Depends(require_user)):
     """
     Search SteamGridDB by name or numeric game ID. Returns Heroes (wide banner
@@ -258,7 +264,7 @@ async def sgdb_search(q: str, _user: dict = Depends(require_user)):
         return {"games": results}
 
 
-@router.post("/api/sgdb-set")
+@router.post("/api/sgdb-set", response_model=StatusOk)
 async def sgdb_set(platform_game_id: int, url: str, _user: dict = Depends(require_user)):
     """Manually set the SGDB cover URL for a game."""
     pool = await get_pool()
@@ -267,7 +273,7 @@ async def sgdb_set(platform_game_id: int, url: str, _user: dict = Depends(requir
     return {"status": "ok"}
 
 
-@router.post("/api/art-set")
+@router.post("/api/art-set", response_model=StatusOk)
 async def art_set(platform_game_id: int, field: str, url: str, _user: dict = Depends(require_user)):
     """
     Set or reset a per-game art override: field is 'cover', 'portrait' or 'icon'.

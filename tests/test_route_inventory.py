@@ -202,6 +202,15 @@ TYPED_ROUTES: set[tuple[str, str]] = {
     ("/api/psn-service-status", "GET"),
     ("/api/psn-service-ticket", "POST"),
     ("/api/xbox-service-status", "GET"),
+    ("/api/hltb-test", "GET"),
+    ("/api/exophase-refresh", "POST"),
+    ("/api/exophase-import-icons", "POST"),
+    ("/api/hltb-refresh", "POST"),
+    ("/api/igdb-refresh", "POST"),
+    ("/api/sgdb-refresh", "POST"),
+    ("/api/sgdb-search", "GET"),
+    ("/api/sgdb-set", "POST"),
+    ("/api/art-set", "POST"),
 }
 
 UNTYPED_ROUTES: set[tuple[str, str]] = {
