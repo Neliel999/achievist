@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.db import _fetch, apply_schema, get_pool
+from app.db import fetch, apply_schema, get_pool
 from app.db.accounts import (
     delete_other_accounts_for_platform,
     get_account,
@@ -101,7 +101,7 @@ async def test_schema_migration_dedupes_pre_existing_orphan_rows(db_conn):
         "INSERT INTO linked_accounts (platform, external_id) VALUES (%s, %s)",
         ("ubisoft", "profile-2"),
     )
-    rows_before = await _fetch(db_conn, "SELECT id FROM linked_accounts WHERE platform = 'ubisoft'")
+    rows_before = await fetch(db_conn, "SELECT id FROM linked_accounts WHERE platform = 'ubisoft'")
     assert len(rows_before) == 2
     newest_id = max(r["id"] for r in rows_before)
 
@@ -113,7 +113,7 @@ async def test_schema_migration_dedupes_pre_existing_orphan_rows(db_conn):
     pool = await get_pool()
     await apply_schema(pool)
 
-    rows_after = await _fetch(db_conn, "SELECT id FROM linked_accounts WHERE platform = 'ubisoft'")
+    rows_after = await fetch(db_conn, "SELECT id FROM linked_accounts WHERE platform = 'ubisoft'")
     assert len(rows_after) == 1
     assert rows_after[0]["id"] == newest_id
 

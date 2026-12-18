@@ -1,6 +1,6 @@
 """Canonical games: cross-platform grouping, its suggestions and dismissals."""
 
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 from app.db.games import delete_orphan_games
 
 
@@ -18,7 +18,7 @@ async def group_games(conn, user_id: int, ids: list[int]) -> int:
     into it; otherwise a new canonical game is created, named after the
     representative entry (highest completion, then most playtime).
     """
-    existing = await _fetch(
+    existing = await fetch(
         conn,
         """
         SELECT DISTINCT canonical_game_id
@@ -31,7 +31,7 @@ async def group_games(conn, user_id: int, ids: list[int]) -> int:
     if existing:
         target = existing[0]["canonical_game_id"]
     else:
-        rows = await _fetch(
+        rows = await fetch(
             conn,
             """
             SELECT pg.id, pg.name, pg.igdb_id, ug.completion_pct, ug.playtime_minutes
@@ -44,7 +44,7 @@ async def group_games(conn, user_id: int, ids: list[int]) -> int:
             user_id, ids,
         )
         igdb_ids = [r["igdb_id"] for r in rows if r["igdb_id"] and r["igdb_id"] > 0]
-        target = await _fetchrow(
+        target = await fetchrow(
             conn,
             "INSERT INTO games (name, igdb_id) VALUES (%s, %s) RETURNING id",
             rows[0]["name"], min(igdb_ids) if igdb_ids else None,
@@ -75,7 +75,7 @@ async def ungroup_games(conn, ids: list[int]) -> None:
 
 async def get_grouping_suggestion_rows(conn, user_id: int) -> list[dict]:
     """The user's platform entries, with what grouping needs to compare them."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT pg.id AS platform_game_id, pg.platform, pg.psn_console, pg.name,
@@ -97,7 +97,7 @@ async def get_grouping_suggestion_rows(conn, user_id: int) -> list[dict]:
 
 async def list_dismissed_group_pairs(conn, user_id: int) -> list[dict]:
     """Game pairs this user has already said are not the same game."""
-    return await _fetch(
+    return await fetch(
         conn,
         "SELECT pg_a, pg_b FROM game_group_dismissed WHERE user_id = %s",
         user_id,

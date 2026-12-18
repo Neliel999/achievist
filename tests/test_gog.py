@@ -17,7 +17,7 @@ import pytest
 
 from app import config
 from app.platforms import gog_auth
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 from app.db.accounts import get_account, upsert_account, upsert_linked_account
 from app.db.games import get_platform_game_by_key, upsert_platform_game, upsert_user_game
 from app.db.repair import repair_legacy_gog_exophase_rows
@@ -139,7 +139,7 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
     assert await get_platform_game_by_key(db_conn, "gog", "999999999") is None
 
     linked_id = account["id"]
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT ug.earned_achievements, ug.total_achievements, ug.last_played_at "
         "FROM user_games ug JOIN platform_games pg ON pg.id = ug.platform_game_id "
@@ -150,7 +150,7 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
     assert row["total_achievements"] == 2
     assert row["last_played_at"] is not None
 
-    rows = await _fetch(
+    rows = await fetch(
         db_conn,
         "SELECT a.platform_ach_id, a.name, a.icon_url, a.rarity_pct, ua.unlocked, ua.unlocked_at "
         "FROM user_achievements ua JOIN achievements a ON a.id = ua.achievement_id "
@@ -185,7 +185,7 @@ async def test_second_sync_uses_cached_client_id(monkeypatch, db_conn):
     await db_conn.commit()
     pg = await get_platform_game_by_key(db_conn, "gog", "1207658924")
     assert pg is not None and pg["gog_client_id"] == "48384666369469807"
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT ug.earned_achievements, ug.total_achievements FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "
@@ -236,7 +236,7 @@ async def test_legacy_exophase_rows_repaired(db_conn):
 
     assert await get_platform_game_by_key(db_conn, "gog", "dredge-gog") is None
     assert await get_platform_game_by_key(db_conn, "gog", "1207658924") is not None
-    remaining = await _fetch(
+    remaining = await fetch(
         db_conn,
         "SELECT platform_game_id FROM user_games WHERE linked_account_id = %s",
         linked_id,
@@ -333,7 +333,7 @@ async def test_sync_writes_profile_playtime(monkeypatch, db_conn):
     await GOGPlatform().sync(account, db_conn)
     await db_conn.commit()
 
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT ug.playtime_minutes, ug.last_played_at FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "
@@ -353,7 +353,7 @@ async def test_sync_without_profile_stats_keeps_playtime_zero(monkeypatch, db_co
     await GOGPlatform().sync(account, db_conn)
     await db_conn.commit()
 
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT ug.playtime_minutes FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "

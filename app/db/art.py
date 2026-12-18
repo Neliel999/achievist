@@ -1,6 +1,6 @@
 """Cover/portrait/icon art overrides for a platform game."""
 
-from app.db import _fetchrow
+from app.db import fetchrow
 
 
 # Per-game art override fields accepted by set_game_art / POST /api/art-set.
@@ -20,7 +20,7 @@ async def set_game_art(conn, platform_game_id: int, field: str, url: str) -> int
     Returns the game id, or None if platform_game_id does not exist."""
     column = _ART_COLUMNS[field]
     value = url if (field == "cover" or url) else None
-    row = await _fetchrow(
+    row = await fetchrow(
         conn,
         f"UPDATE platform_games SET {column} = %s WHERE id = %s RETURNING id",
         value, platform_game_id,

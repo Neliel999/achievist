@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app import backup, config, hltb as hltb_names
-from app.db import _fetch, get_pool
+from app.db import fetch, get_pool
 from app.db.art import set_sgdb_cover
 from app.db.games import set_igdb_aliases, set_igdb_id, update_hltb, upsert_igdb_game
 from app.db.users import delete_expired_sessions
@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 _scheduler = AsyncIOScheduler()
 
 
-async def _enrich_igdb(retry_failed: bool = False) -> None:
+async def enrich_igdb(retry_failed: bool = False) -> None:
     """Fetch IGDB cover art for games that don't have it yet (parallel with semaphore)."""
     if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
         return
@@ -32,12 +32,12 @@ async def _enrich_igdb(retry_failed: bool = False) -> None:
     pool = await get_pool()
     async with pool.connection() as conn:
         if retry_failed:
-            rows = await _fetch(
+            rows = await fetch(
                 conn,
                 "SELECT id, name, platform FROM platform_games WHERE (igdb_id IS NULL OR igdb_id = -1) AND total_achievements > 0",
             )
         else:
-            rows = await _fetch(
+            rows = await fetch(
                 conn,
                 "SELECT id, name, platform FROM platform_games WHERE igdb_id IS NULL AND total_achievements > 0",
             )
@@ -66,14 +66,14 @@ async def _enrich_igdb(retry_failed: bool = False) -> None:
     await asyncio.gather(*[_lookup(row) for row in rows])
 
 
-async def _enrich_igdb_aliases() -> None:
+async def enrich_igdb_aliases() -> None:
     """Cache IGDB alternative names for matched games (feeds grouping suggestions)."""
     if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
         return
     from app.igdb import fetch_aliases
     pool = await get_pool()
     async with pool.connection() as conn:
-        rows = await _fetch(
+        rows = await fetch(
             conn,
             """
             SELECT id FROM igdb_games
@@ -99,7 +99,7 @@ async def _enrich_igdb_aliases() -> None:
     await asyncio.gather(*[_lookup(row) for row in rows])
 
 
-async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
+async def enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
     """Fetch SteamGridDB landscape cover art for games that don't have it yet."""
     if not config.SGDB_API_KEY:
         return
@@ -113,17 +113,17 @@ async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
             await conn.execute(
                 "UPDATE platform_games SET sgdb_cover_url = NULL WHERE total_achievements > 0"
             )
-            rows = await _fetch(
+            rows = await fetch(
                 conn,
                 "SELECT id, name FROM platform_games WHERE total_achievements > 0",
             )
         elif retry_failed:
-            rows = await _fetch(
+            rows = await fetch(
                 conn,
                 "SELECT id, name FROM platform_games WHERE (sgdb_cover_url IS NULL OR sgdb_cover_url = '') AND total_achievements > 0",
             )
         else:
-            rows = await _fetch(
+            rows = await fetch(
                 conn,
                 "SELECT id, name FROM platform_games WHERE sgdb_cover_url IS NULL AND total_achievements > 0",
             )
@@ -145,13 +145,13 @@ async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
     await asyncio.gather(*[_lookup(row) for row in rows])
 
 
-async def _enrich_hltb() -> None:
+async def enrich_hltb() -> None:
     """Fetch How Long To Beat times for games that don't have them yet (parallel with semaphore)."""
     from howlongtobeatpy import HowLongToBeat
 
     pool = await get_pool()
     async with pool.connection() as conn:
-        rows = await _fetch(
+        rows = await fetch(
             conn,
             "SELECT id, name FROM platform_games WHERE hltb_main IS NULL AND total_achievements > 0",
         )
@@ -184,16 +184,16 @@ async def _enrich_hltb() -> None:
     await asyncio.gather(*[_lookup(row) for row in rows])
 
 
-async def _enrich_exophase_360_icons() -> None:
+async def enrich_exophase_360_icons() -> None:
     """Fetch Xbox 360 achievement icons from Exophase (earned + locked via page scrape)."""
     if not config.EXOPHASE_PLAYER_ID:
         return
 
     from app.platforms.exophase import (
-        _EXOPHASE_TITLE_ALIASES,
-        _to_slug,
         fetch_earned_icons,
         fetch_games_list,
+        match_title,
+        to_slug,
     )
 
     access_token = config.EXOPHASE_ACCESS_TOKEN
@@ -212,14 +212,14 @@ async def _enrich_exophase_360_icons() -> None:
         # Build title→exo_game map for ALL games
         exo_by_title: dict[str, dict] = {}
         for g in exo_games:
-            exo_by_title[_to_slug(g["title"])] = g
+            exo_by_title[to_slug(g["title"])] = g
 
         if not exo_by_title:
             return
 
         # Find ALL Xbox achievements without icons (earned and locked)
         async with pool.connection() as conn:
-            rows = await _fetch(
+            rows = await fetch(
                 conn,
                 """
                 SELECT a.id, a.name, pg.name AS game_name
@@ -242,9 +242,9 @@ async def _enrich_exophase_360_icons() -> None:
 
         updated = 0
         for game_name, achs in by_game.items():
-            db_slug = _to_slug(game_name)
-            exo_slug = _EXOPHASE_TITLE_ALIASES.get(db_slug, db_slug)
-            exo_game = exo_by_title.get(exo_slug)
+            # match_title() is the one place the DB-title -> Exophase-slug
+            # alias mapping lives.
+            exo_game = exo_by_title.get(match_title(game_name))
             if not exo_game:
                 continue
 
@@ -263,7 +263,7 @@ async def _enrich_exophase_360_icons() -> None:
 
             async with pool.connection() as conn:
                 for ach in achs:
-                    slug = _to_slug(ach["name"])
+                    slug = to_slug(ach["name"])
                     icon_url = icons.get(slug)
                     if icon_url:
                         await conn.execute(
@@ -322,11 +322,11 @@ def _on_task_done(task: asyncio.Task) -> None:
 # post-sync kicks used to overlap exactly like this).
 
 _ENRICHMENT_JOBS: dict[str, Callable[[], Awaitable[None]]] = {
-    "hltb": _enrich_hltb,
-    "igdb": _enrich_igdb,
-    "igdb_aliases": _enrich_igdb_aliases,
-    "sgdb": _enrich_sgdb,
-    "exophase_360_icons": _enrich_exophase_360_icons,
+    "hltb": enrich_hltb,
+    "igdb": enrich_igdb,
+    "igdb_aliases": enrich_igdb_aliases,
+    "sgdb": enrich_sgdb,
+    "exophase_360_icons": enrich_exophase_360_icons,
 }
 _enrichment_locks: dict[str, asyncio.Lock] = {name: asyncio.Lock() for name in _ENRICHMENT_JOBS}
 
@@ -358,26 +358,34 @@ def kick_enrichment() -> None:
         kick_job(name, job)
 
 
-def schedule_jobs(scheduler) -> None:
+def register(sync_service) -> None:
+    """Subscribe this module's post-sync kick to the sync service's hooks.
+
+    app.sync must not import this module (that was the import cycle), so the
+    service carries an on_finished callback list and the enrichment kick is
+    hung on it here. The periodic sync job itself is scheduled from the same
+    service instance — see schedule_jobs().
+    """
+    sync_service.on_finished.append(kick_enrichment)
+
+
+def schedule_jobs(scheduler, sync_service) -> None:
     """Register the periodic jobs on `scheduler`; starting it is not our call.
 
     Kept separate from register_jobs() so the job set can be inspected without
     starting a timer (tests/test_jobs.py) and so scheduling stays independent of
-    the one-off boot sweep.
+    the one-off boot sweep. The sync job is the injected service's run(), so
+    this module never needs to import app.sync.
     """
-    # Deferred import: app.sync imports this module for its post-sync enrichment
-    # tasks, so importing app.sync at module level here would be circular.
-    from app.sync import run_sync
-
     scheduler.add_job(_purge_expired_sessions, "interval", hours=24)
-    scheduler.add_job(run_sync, "interval", hours=config.SYNC_INTERVAL_HOURS)
+    scheduler.add_job(sync_service.run, "interval", hours=config.SYNC_INTERVAL_HOURS)
     scheduler.add_job(backup.create_backup_safe, "interval", hours=config.BACKUP_INTERVAL_HOURS)
 
 
-async def register_jobs() -> None:
+async def register_jobs(sync_service) -> None:
     """Run the boot sweep, then schedule the periodic jobs and start up."""
     await _purge_expired_sessions()
-    schedule_jobs(_scheduler)
+    schedule_jobs(_scheduler, sync_service)
     _scheduler.start()
 
 

@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from app import auth
-from app.db import _fetchrow
+from app.db import fetchrow
 from app.db.accounts import upsert_account
 from app.db.achievements import upsert_achievement, upsert_user_achievement
 from app.db.games import upsert_platform_game, upsert_user_game
@@ -51,12 +51,12 @@ async def test_art_set_portrait_icon_cover_roundtrip_and_reset(db_conn, client):
     for field, column in (("portrait", "portrait_cover_url"), ("icon", "icon_url_override"), ("cover", "sgdb_cover_url")):
         r = await client.post("/api/art-set", params={"platform_game_id": game_id, "field": field, "url": "https://cdn/custom.png"})
         assert r.status_code == 200, (field, r.text)
-        row = await _fetchrow(db_conn, f"SELECT {column} AS v FROM platform_games WHERE id = %s", game_id)
+        row = await fetchrow(db_conn, f"SELECT {column} AS v FROM platform_games WHERE id = %s", game_id)
         assert row["v"] == "https://cdn/custom.png"
 
         r = await client.post("/api/art-set", params={"platform_game_id": game_id, "field": field, "url": ""})
         assert r.status_code == 200, (field, r.text)
-        row = await _fetchrow(db_conn, f"SELECT {column} AS v FROM platform_games WHERE id = %s", game_id)
+        row = await fetchrow(db_conn, f"SELECT {column} AS v FROM platform_games WHERE id = %s", game_id)
         # cover keeps the historic '' reset marker; portrait/icon store NULL
         assert row["v"] == ("" if field == "cover" else None)
 
@@ -95,7 +95,7 @@ async def test_art_set_rejects_non_http_url(db_conn, client):
     for bad in ("javascript:alert(1)", "ftp://cdn/x.png", "not a url"):
         r = await client.post("/api/art-set", params={"platform_game_id": game_id, "field": "icon", "url": bad})
         assert r.status_code == 400, (bad, r.text)
-    row = await _fetchrow(db_conn, "SELECT icon_url_override AS v FROM platform_games WHERE id = %s", game_id)
+    row = await fetchrow(db_conn, "SELECT icon_url_override AS v FROM platform_games WHERE id = %s", game_id)
     assert row["v"] is None
 
 

@@ -22,6 +22,7 @@ The one credential below is a throwaway stub.
 
 from app import sync
 from app.routers import ops
+from app.sync import SyncService
 
 # Stub only: it exists to prove an error message cannot carry it into the feed.
 _STUB_STEAM_KEY = "STUBSTEAMKEY0123456789"
@@ -102,17 +103,17 @@ async def test_two_accounts_on_one_platform_each_keep_their_own_progress(monkeyp
     """The second account's failure must not erase the first account's entry."""
     status_calls = _stub_account_db(monkeypatch)
     monkeypatch.setattr(sync, "PLATFORMS", {"steam": _StubSteam})
-    monkeypatch.setitem(sync._sync_progress, "accounts", {})
+    service = SyncService()
 
     healthy = _account(
         11, _HEALTHY_EXTERNAL_ID, {"api_key": "STUBSTEAMKEYHEALTHY0001"}, display_name="dad"
     )
     failing = _account(12, _FAILING_EXTERNAL_ID, {"api_key": _STUB_STEAM_KEY})
 
-    await sync._sync_one_account(_Pool(), healthy)
-    await sync._sync_one_account(_Pool(), failing)
+    await service.sync_one_account(_Pool(), healthy)
+    await service.sync_one_account(_Pool(), failing)
 
-    accounts = sync.sync_progress()["accounts"]
+    accounts = service.progress_for({"id": 1, "is_admin": True})["accounts"]
     assert set(accounts) == {"11", "12"}, "one entry per account, not one per platform"
 
     done = accounts["11"]
@@ -146,8 +147,8 @@ async def test_two_accounts_on_one_platform_each_keep_their_own_progress(monkeyp
 
 def test_progress_key_falls_back_to_platform_and_external_id():
     """Only an id-less account row needs the fallback key."""
-    assert sync._progress_key(_account(7, "stub-ext")) == "7"
-    assert sync._progress_key({"platform": "steam", "external_id": "stub-ext"}) == "steam:stub-ext"
+    assert SyncService.progress_key(_account(7, "stub-ext")) == "7"
+    assert SyncService.progress_key({"platform": "steam", "external_id": "stub-ext"}) == "steam:stub-ext"
 
 
 _OTHER_USER_ERROR = "stub failure: another household member's account"
@@ -178,13 +179,10 @@ def _entry(
     }
 
 
-def _seed_progress(monkeypatch) -> None:
-    monkeypatch.setitem(sync._sync_progress, "running", False)
-    monkeypatch.setitem(sync._sync_progress, "started_at", "2026-01-02T03:04:05+00:00")
-    monkeypatch.setitem(
-        sync._sync_progress,
-        "accounts",
-        {
+def _seed_progress(service: SyncService) -> None:
+    service._progress["running"] = False
+    service._progress["started_at"] = "2026-01-02T03:04:05+00:00"
+    service._progress["accounts"] = {
             "11": _entry(11, "steam", 1, display_name="dad", games_seen=2, achievements_synced=5),
             "12": _entry(12, "gog", 1, status="error", error="stub failure: my own account"),
             # Another household member's account, error string and all.
@@ -192,14 +190,14 @@ def _seed_progress(monkeypatch) -> None:
             # No owner at all (a pre-multi-user row, say): nobody's account, so
             # a non-admin must not see it either — fail closed.
             "31": _entry(31, "xbox", None, status="error", error=_UNOWNED_ERROR),
-        },
-    )
+    }
 
 
-async def test_progress_route_hides_another_users_accounts_and_errors(monkeypatch):
-    _seed_progress(monkeypatch)
+async def test_progress_route_hides_another_users_accounts_and_errors():
+    service = SyncService()
+    _seed_progress(service)
 
-    body = await ops.sync_progress(user={"id": 1, "is_admin": False})
+    body = await ops.sync_progress(user={"id": 1, "is_admin": False}, sync_service=service)
 
     assert set(body["accounts"]) == {"11", "12"}
     assert body["accounts"]["11"]["display_name"] == "dad"
@@ -215,11 +213,12 @@ async def test_progress_route_hides_another_users_accounts_and_errors(monkeypatc
     assert body["started_at"] == "2026-01-02T03:04:05+00:00"
 
 
-async def test_progress_route_shows_every_account_to_an_admin(monkeypatch):
+async def test_progress_route_shows_every_account_to_an_admin():
     """The admin owns the install-wide view, other members' errors included."""
-    _seed_progress(monkeypatch)
+    service = SyncService()
+    _seed_progress(service)
 
-    body = await ops.sync_progress(user={"id": 1, "is_admin": True})
+    body = await ops.sync_progress(user={"id": 1, "is_admin": True}, sync_service=service)
 
     assert set(body["accounts"]) == {"11", "12", "21", "31"}
     assert body["accounts"]["21"]["display_name"] == "roomie"

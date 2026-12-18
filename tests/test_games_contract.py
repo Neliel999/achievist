@@ -116,7 +116,7 @@ async def test_game_achievements_body_validates(db_conn, client, monkeypatch):
     async def _noop(*_a, **_k):
         return None
 
-    monkeypatch.setattr(games_router, "_maybe_schedule_guide_refresh", _noop)
+    monkeypatch.setattr(games_router, "maybe_schedule_guide_refresh", _noop)
 
     a1 = await upsert_achievement(db_conn, g["steam"], "a1", "First Blood", None, None, 10, 42.5)
     a2 = await upsert_achievement(db_conn, g["steam"], "a2", "Second", None, None, None, None)
@@ -212,7 +212,7 @@ async def test_refresh_guide_links_body_validates(db_conn, client, monkeypatch):
     async def _fake_refresh(_platform_game_id):
         return None
 
-    monkeypatch.setattr(games_router, "_refresh_guide_links", _fake_refresh)
+    monkeypatch.setattr(games_router, "refresh_guide_links", _fake_refresh)
 
     resp = await client.post(f"/api/games/{g['steam']}/refresh-guide-links")
     assert resp.status_code == 200, resp.text

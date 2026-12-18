@@ -8,7 +8,7 @@ tests/test_route_inventory.py).
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app import config, jobs, sync
+from app import config, jobs
 from app.db import get_pool
 from app.db.accounts import (
     delete_account,
@@ -24,8 +24,9 @@ from app.db.admin import (
     list_duplicate_xbox_game_rows,
     list_xbox_accounts_by_game_count,
 )
-from app.deps import require_admin, require_user
+from app.deps import get_sync_service, require_admin, require_user
 from app.platforms import PLATFORMS
+from app.sync import SyncService
 from app.schemas.accounts import (
     Account,
     ConnectAccountResponse,
@@ -145,15 +146,19 @@ async def disconnect_account(account_id: int, user: dict = Depends(require_user)
 
 
 @router.post("/api/accounts/{account_id}/sync", status_code=202, response_model=SyncTriggerResponse)
-async def sync_account(account_id: int, user: dict = Depends(require_user)):
-    if sync._sync_lock.locked():
+async def sync_account(
+    account_id: int,
+    user: dict = Depends(require_user),
+    sync_service: SyncService = Depends(get_sync_service),
+):
+    if sync_service.is_running():
         raise HTTPException(status_code=409, detail="Sync already in progress")
     pool = await get_pool()
     async with pool.connection() as conn:
         acct = await get_account(conn, account_id, user["id"])
     if not acct:
         raise HTTPException(status_code=404, detail="Account not found")
-    jobs.spawn(sync.run_sync(account_id=account_id), name="sync:account")
+    jobs.spawn(sync_service.run(account_id=account_id), name="sync:account")
     return {"status": "started"}
 
 

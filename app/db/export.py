@@ -1,6 +1,6 @@
 """Self-service user data export."""
 
-from app.db import _fetch
+from app.db import fetch
 
 
 async def get_user_export(conn, user_id: int) -> dict:
@@ -13,7 +13,7 @@ async def get_user_export(conn, user_id: int) -> dict:
     self-service export. Full restore already exists at the admin level via
     pg_dump/pg_restore (see app/backup.py).
     """
-    accounts = await _fetch(
+    accounts = await fetch(
         conn,
         """
         SELECT platform, external_id, display_name, status, last_synced_at, created_at
@@ -21,7 +21,7 @@ async def get_user_export(conn, user_id: int) -> dict:
         """,
         user_id,
     )
-    games = await _fetch(
+    games = await fetch(
         conn,
         """
         SELECT pg.platform, pg.name, ug.playtime_minutes, ug.earned_achievements,
@@ -34,7 +34,7 @@ async def get_user_export(conn, user_id: int) -> dict:
         """,
         user_id,
     )
-    achievements = await _fetch(
+    achievements = await fetch(
         conn,
         """
         SELECT pg.platform, pg.name AS game_name, a.name AS achievement_name,
