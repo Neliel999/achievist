@@ -151,18 +151,18 @@ async def exophase_debug(admin: dict = Depends(require_admin)):
     )
 
     if not config.EXOPHASE_PLAYER_ID:
-        return {"error": "EXOPHASE_PLAYER_ID not configured"}
+        raise HTTPException(status_code=500, detail="EXOPHASE_PLAYER_ID not configured")
 
     access_token = config.EXOPHASE_ACCESS_TOKEN
     if not access_token:
-        return {"error": "EXOPHASE_ACCESS_TOKEN not set — copy the ACCESS_TOKEN cookie from your browser on exophase.com"}
+        raise HTTPException(status_code=500, detail="EXOPHASE_ACCESS_TOKEN not set — copy the ACCESS_TOKEN cookie from your browser on exophase.com")
 
     pool = await get_pool()
     async with make_client(timeout=30) as client:
         try:
             exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
         except Exception as e:
-            return {"error": f"Games list fetch failed: {e}"}
+            raise HTTPException(status_code=502, detail=f"Games list fetch failed: {e}")
 
     xbox_360_games = [g for g in exo_games if g["is_360"]]
     all_games_slugs = {_to_slug(g["title"]): g["master_id"] for g in exo_games}

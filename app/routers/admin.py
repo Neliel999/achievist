@@ -51,20 +51,20 @@ async def hltb_test(name: str = Query(...), admin: dict = Depends(require_admin)
     query = hltb_names.clean_name(name)
     try:
         results = await HowLongToBeat(0.0).async_search(query)
-        if not results:
-            return {"error": "no results", "name": name, "searched": query}
-        best = max(results, key=lambda r: r.similarity)
-        return {
-            "name": name,
-            "searched": query,
-            "matched": best.game_name,
-            "similarity": best.similarity,
-            "main_story": best.main_story,
-            "main_extra": best.main_extra,
-            "completionist": best.completionist,
-        }
     except Exception as e:
-        return {"error": str(e)}
+        raise HTTPException(status_code=502, detail=str(e))
+    if not results:
+        raise HTTPException(status_code=404, detail=f"no results for '{name}' (searched '{query}')")
+    best = max(results, key=lambda r: r.similarity)
+    return {
+        "name": name,
+        "searched": query,
+        "matched": best.game_name,
+        "similarity": best.similarity,
+        "main_story": best.main_story,
+        "main_extra": best.main_extra,
+        "completionist": best.completionist,
+    }
 
 
 @router.post("/api/exophase-refresh", status_code=202)
@@ -88,7 +88,7 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
     game_name = payload.get("game_name", "")
     icons: dict = payload.get("icons") or {}
     if not game_name or not icons:
-        return {"error": "game_name and icons required"}
+        raise HTTPException(status_code=400, detail="game_name and icons required")
 
     pool = await get_pool()
     matched = None
@@ -104,7 +104,7 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
         if not matched:
             matched = next((g for g in all_games if db_slug.startswith(_to_slug(g["name"]) + "-") or _to_slug(g["name"]).startswith(db_slug + "-")), None)
         if not matched:
-            return {"error": f"No xbox game found matching '{game_name}'"}
+            raise HTTPException(status_code=404, detail=f"No xbox game found matching '{game_name}'")
         async with pool.connection() as conn:
             rows = await list_game_achievement_ids(conn, matched["id"])
 
@@ -237,7 +237,7 @@ async def sgdb_search(q: str, _user: dict = Depends(require_user)):
     can offer per-field art pickers.
     """
     if not config.SGDB_API_KEY:
-        return {"error": "SGDB not configured"}
+        raise HTTPException(status_code=500, detail="SGDB not configured")
     headers = {"Authorization": f"Bearer {config.SGDB_API_KEY}"}
     base = "https://www.steamgriddb.com/api/v2"
     async with make_client(timeout=15) as client:

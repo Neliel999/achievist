@@ -14,6 +14,7 @@ _BASE = "https://retroachievements.org/API"
 class RetroAchievementsPlatform(Platform):
     KEY = "retroachievements"
     LABEL = "RetroAchievements"
+    IGDB_PLATFORM_IDS = ()  # many old platforms — don't filter
     CONNECT_FIELDS = [
         {"name": "username", "label": "Your RA Username", "type": "text", "required": True,
          "help": "The account whose API key you're using."},

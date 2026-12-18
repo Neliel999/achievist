@@ -70,11 +70,23 @@ async function errorMessage(r: Response): Promise<string> {
   return raw || `${r.status}`;
 }
 
+// Non-2xx responses throw this. `status` lets callers tell error classes
+// apart (e.g. only a 404 no-match prompts for a retry) while `message` is the
+// server's `detail` string.
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function get<T>(url: string): Promise<T> {
   const r = await fetch(url);
   if (!r.ok) {
     reportIfUnauthorized(url, r.status);
-    throw new Error(await errorMessage(r));
+    throw new ApiError(r.status, await errorMessage(r));
   }
   return r.json() as Promise<T>;
 }
@@ -87,7 +99,7 @@ async function send<T>(url: string, method: string, body?: unknown): Promise<T> 
   });
   if (!r.ok) {
     reportIfUnauthorized(url, r.status);
-    throw new Error(await errorMessage(r));
+    throw new ApiError(r.status, await errorMessage(r));
   }
   if (r.status === 204) return undefined as T;
   return r.json().catch(() => undefined) as Promise<T>;
@@ -136,6 +148,16 @@ export interface AchievementSearchQuery {
   sort?: string;
   page?: number;
   page_size?: number;
+}
+
+// POST /api/games/{id}/import-exophase-catalog. Failures (no owner, no
+// Exophase match) come back as non-2xx and throw here — there is no
+// `error` field on the success body.
+export interface ImportExophaseCatalogResponse {
+  game_name?: string;
+  exo_slug?: string;
+  awards_found?: number;
+  achievements_created?: number;
 }
 
 export const api = {
@@ -197,7 +219,7 @@ export const api = {
   gameAchievements: (id: number) => get<Achievement[]>(`/api/games/${id}/achievements`),
   refreshGuideLinks: (id: number) => send<{ guide_url: string | null }>(`/api/games/${id}/refresh-guide-links`, "POST"),
   importExophaseCatalog: (id: number, altTitle?: string) =>
-    send<{ error?: string; game_name?: string; exo_slug?: string; awards_found?: number; achievements_created?: number }>(
+    send<ImportExophaseCatalogResponse>(
       `/api/games/${id}/import-exophase-catalog`, "POST", altTitle ? { alt_title: altTitle } : undefined,
     ),
 
