@@ -92,8 +92,8 @@ async def fetch_games_list(
     """Return all games in the given Exophase environment for the player."""
     all_games: list[dict] = []
     page = 1
-    headers = dict(_BASE_HEADERS)
-    headers["Cookie"] = f"ACCESS_TOKEN={access_token}"
+    req_headers = dict(_BASE_HEADERS)
+    req_headers["Cookie"] = f"ACCESS_TOKEN={access_token}"
 
     while True:
         resp = await client.get(
@@ -156,8 +156,8 @@ async def fetch_environment_games(
     """
     all_games: list[dict] = []
     page = 1
-    headers = dict(_BASE_HEADERS)
-    headers["Cookie"] = f"ACCESS_TOKEN={access_token}"
+    req_headers = dict(_BASE_HEADERS)
+    req_headers["Cookie"] = f"ACCESS_TOKEN={access_token}"
 
     while True:
         resp = await client.get(

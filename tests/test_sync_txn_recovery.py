@@ -4,9 +4,9 @@ Recording a sync failure used to happen on the very connection that had just
 failed: a platform worker raising a psycopg error leaves its transaction
 aborted, so every statement meant to store the error raised
 InFailedSqlTransaction instead, and *that* exception escaped
-``_sync_one_account``. The visible result was a sync that failed silently (no
+``SyncService.sync_one_account``. The visible result was a sync that failed silently (no
 status "error", no last_error, no sync_runs row), a run that skipped every
-account after the broken one, and ``sync_progress()["running"]`` left on True —
+account after the broken one, and ``progress_for()["running"]`` left on True —
 the UI showed "syncing" until the process restarted.
 
 These are DB-backed tests: the recovery is a transaction-state property, so it

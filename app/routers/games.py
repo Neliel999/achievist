@@ -7,7 +7,7 @@ route would otherwise swallow them (asserted in tests/test_route_inventory.py).
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app import grouping
+from app import grouping, guide_links
 from app.db import get_pool
 from app.db.achievements import (
     clear_guide_links,
@@ -39,7 +39,6 @@ from app.db.games import (
     platform_game_exists,
 )
 from app.deps import require_admin, require_user
-from app.guide_links import maybe_schedule_guide_refresh, refresh_guide_links
 from app.schemas.games import (
     AchievementSearchResponse,
     DismissGroupingResponse,
@@ -251,7 +250,7 @@ async def refresh_guide_links(platform_game_id: int, user: dict = Depends(requir
         if not await platform_game_exists(conn, platform_game_id):
             raise HTTPException(status_code=404, detail="Game not found")
         await clear_guide_links(conn, platform_game_id)
-        await refresh_guide_links(platform_game_id)
+        await guide_links.refresh_guide_links(platform_game_id)
         guide_url = await get_platform_game_guide_url(conn, platform_game_id)
     return {"guide_url": guide_url}
 
@@ -260,7 +259,7 @@ async def refresh_guide_links(platform_game_id: int, user: dict = Depends(requir
 async def game_achievements(platform_game_id: int, user: dict = Depends(require_user)):
     pool = await get_pool()
     async with pool.connection() as conn:
-        await maybe_schedule_guide_refresh(conn, platform_game_id)
+        await guide_links.maybe_schedule_guide_refresh(conn, platform_game_id)
         rows = await list_game_achievements(conn, user["id"], platform_game_id)
     return [dict(r) for r in rows]
 

@@ -50,7 +50,7 @@ class _StubSteam:
 
     Realistic shape for the bug — the same platform class syncing two accounts
     of the same household — and its counters go through ``self._progress``, the
-    Platform._progress contract ``_sync_one_account`` fills in per account.
+    Platform._progress contract ``SyncService.sync_one_account`` fills in per account.
     """
 
     async def sync(self, account, conn):
@@ -166,7 +166,7 @@ def _entry(
     achievements_synced: int = 0,
     error: str | None = None,
 ) -> dict:
-    """One progress entry in the shape _sync_one_account writes."""
+    """One progress entry in the shape SyncService.sync_one_account writes."""
     return {
         "account_id": account_id,
         "platform": platform,
