@@ -1,5 +1,5 @@
 """
-Tests for app.platforms.exophase._dedupe_stored_achievements — cleans up
+Tests for app.platforms.exophase.dedupe_stored_achievements — cleans up
 duplicate achievement rows left in the database from before the
 _dedupe_awards() fix existed (EA sometimes lists the same achievement twice
 under different numeric ids; games already synced before that fix keep
@@ -7,12 +7,12 @@ their stale duplicates forever otherwise, since incremental sync skips
 re-scraping once counts already match).
 """
 
-from app.db import _fetch
+from app.db import fetch
 from app.db.accounts import upsert_linked_account
 from app.db.achievements import upsert_achievement, upsert_user_achievement
 from app.db.games import upsert_platform_game
 from app.db.users import create_user
-from app.platforms.exophase import _dedupe_stored_achievements
+from app.platforms.exophase import dedupe_stored_achievements
 from tests.conftest import requires_db
 
 pytestmark = requires_db
@@ -38,9 +38,9 @@ async def test_dedupe_stored_achievements_keeps_unlocked_copy(db_conn):
         db_conn, pg_id, "109-in-sync", "In Sync", "Music was played in harmony.", None, 20, 28.21,
     )
 
-    await _dedupe_stored_achievements(db_conn, pg_id)
+    await dedupe_stored_achievements(db_conn, pg_id)
 
-    rows = await _fetch(
+    rows = await fetch(
         db_conn, "SELECT id, platform_ach_id FROM achievements WHERE platform_game_id = %s ORDER BY id", pg_id,
     )
     ids = {r["id"] for r in rows}
@@ -59,9 +59,9 @@ async def test_dedupe_stored_achievements_matches_despite_case_differences(db_co
     )
     lower = await upsert_achievement(db_conn, pg_id, "2-diy", "Diy", None, None, None, None)
 
-    await _dedupe_stored_achievements(db_conn, pg_id)
+    await dedupe_stored_achievements(db_conn, pg_id)
 
-    rows = await _fetch(
+    rows = await fetch(
         db_conn, "SELECT id FROM achievements WHERE platform_game_id = %s", pg_id,
     )
     ids = {r["id"] for r in rows}

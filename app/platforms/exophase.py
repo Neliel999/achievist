@@ -9,7 +9,7 @@ from app.http import make_client
 
 log = logging.getLogger(__name__)
 
-_API = "https://api.exophase.com"
+API = "https://api.exophase.com"
 _IMG_BASE = "https://m.exophase.com"
 _BASE_HEADERS = {
     "Origin": "https://www.exophase.com",
@@ -24,6 +24,21 @@ _PAGE_HEADERS = {
 }
 
 
+def headers() -> dict:
+    """A fresh copy of the base request headers for the Exophase public API.
+
+    Public so other modules (admin/debug/jobs) never import the private
+    constant — and a copy, so a caller adding a Cookie header can never
+    mutate the shared module-level dict.
+    """
+    return dict(_BASE_HEADERS)
+
+
+def page_headers() -> dict:
+    """A fresh copy of the HTML-page scrape headers (see headers())."""
+    return dict(_PAGE_HEADERS)
+
+
 # Shared connect-form fields for every platform that rides on Exophase
 # (EA/Ubisoft/GOG/Google Play) — optional, since each user can instead rely
 # on the server's shared EXOPHASE_PLAYER_ID/ACCESS_TOKEN env vars.
@@ -36,7 +51,7 @@ CONNECT_FIELDS: list[dict] = [
 ]
 
 
-def _to_slug(name: str) -> str:
+def to_slug(name: str) -> str:
     s = name.lower()
     s = s.replace("'", "").replace("’", "")  # strip apostrophes before hyphenating
     s = re.sub(r"[^a-z0-9]+", "-", s)
@@ -44,7 +59,7 @@ def _to_slug(name: str) -> str:
 
 
 # Manual slug aliases for games with abbreviated/different names in our DB vs Exophase
-_EXOPHASE_TITLE_ALIASES: dict[str, str] = {
+TITLE_ALIASES: dict[str, str] = {
     "pgr-4": "project-gotham-racing-4",
     "pgr-3": "project-gotham-racing-3",
     "gta-iv": "grand-theft-auto-iv",
@@ -60,18 +75,29 @@ _EXOPHASE_TITLE_ALIASES: dict[str, str] = {
 }
 
 
+def match_title(title: str) -> str:
+    """The Exophase-side slug for a DB game title: slugified, then alias-mapped.
+
+    The one place the DB-title → Exophase-slug mapping lives — callers
+    (icon enrichment, debug routes) key Exophase's own titles by plain
+    to_slug() and look DB titles up through this.
+    """
+    slug = to_slug(title)
+    return TITLE_ALIASES.get(slug, slug)
+
+
 async def fetch_games_list(
     client: httpx.AsyncClient, player_id: str, access_token: str, environment: str = "xbox"
 ) -> list[dict]:
     """Return all games in the given Exophase environment for the player."""
     all_games: list[dict] = []
     page = 1
-    headers = dict(_BASE_HEADERS)
-    headers["Cookie"] = f"ACCESS_TOKEN={access_token}"
+    req_headers = dict(_BASE_HEADERS)
+    req_headers["Cookie"] = f"ACCESS_TOKEN={access_token}"
 
     while True:
         resp = await client.get(
-            f"{_API}/public/player/{player_id}/games",
+            f"{API}/public/player/{player_id}/games",
             params={"page": page, "environment": environment, "sort": 1, "showHidden": 0, "query": ""},
             headers=headers,
         )
@@ -89,7 +115,7 @@ async def fetch_games_list(
             title = meta.get("title", "")
             # Derive the game page slug: {title-slug}-{platform-slug}
             platform_tag = "xbox-360" if is_360 else "xbox-one"
-            exo_slug = f"{_to_slug(title)}-{platform_tag}"
+            exo_slug = f"{to_slug(title)}-{platform_tag}"
             all_games.append({
                 "master_id": g["master_id"],
                 "master_playerid": g["master_playerid"],
@@ -130,12 +156,12 @@ async def fetch_environment_games(
     """
     all_games: list[dict] = []
     page = 1
-    headers = dict(_BASE_HEADERS)
-    headers["Cookie"] = f"ACCESS_TOKEN={access_token}"
+    req_headers = dict(_BASE_HEADERS)
+    req_headers["Cookie"] = f"ACCESS_TOKEN={access_token}"
 
     while True:
         resp = await client.get(
-            f"{_API}/public/player/{player_id}/games",
+            f"{API}/public/player/{player_id}/games",
             params={"page": page, "environment": environment, "sort": 1, "showHidden": 0, "query": ""},
             headers=headers,
         )
@@ -173,10 +199,10 @@ async def fetch_earned(master_playerid: int, game_id: int) -> dict[str, dict]:
     last = 9999999999999
     seen: set[int] = set()
 
-    async with make_client(timeout=30, headers=_BASE_HEADERS) as client:
+    async with make_client(timeout=30, headers=headers()) as client:
         while True:
             resp = await client.get(
-                f"{_API}/public/player/{master_playerid}/game/{game_id}/earned",
+                f"{API}/public/player/{master_playerid}/game/{game_id}/earned",
                 params={"last": last},
             )
             if resp.status_code != 200:
@@ -324,7 +350,7 @@ async def fetch_game_page_awards(exo_slug: str, page_type: str = "achievements")
     """
     url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
     async with make_client(timeout=30, follow_redirects=True) as client:
-        resp = await client.get(url, headers=_PAGE_HEADERS)
+        resp = await client.get(url, headers=page_headers())
     if resp.status_code != 200:
         log.warning("Exophase game page HTTP %d for %s", resp.status_code, exo_slug)
         return []
@@ -335,7 +361,7 @@ async def fetch_game_page_awards(exo_slug: str, page_type: str = "achievements")
     return parser.awards
 
 
-def _dedupe_awards(awards: list[dict]) -> list[dict]:
+def dedupe_awards(awards: list[dict]) -> list[dict]:
     """
     Some platforms (EA, Ubisoft) list the same underlying achievement twice
     under different numeric ids — e.g. one copy sourced per source platform
@@ -344,7 +370,7 @@ def _dedupe_awards(awards: list[dict]) -> list[dict]:
     exactly: Ubisoft's differ in capitalization/punctuation ("DIY" vs "Diy",
     "Escape From..." vs "Escape from...", "Amunet's Gift" vs "Amunets Gift")
     and one copy sometimes lacks the description the other has. Group by
-    normalized name alone (case/punctuation-insensitive via _to_slug) rather
+    normalized name alone (case/punctuation-insensitive via to_slug) rather
     than requiring an exact (name, description) match, keeping every
     id-variant's slug under "alt_slugs" so unlock status can still be
     checked against any of them, and preferring whichever copy actually has
@@ -354,7 +380,7 @@ def _dedupe_awards(awards: list[dict]) -> list[dict]:
     for a in awards:
         if not a.get("slug") or not a.get("name"):
             continue
-        key = _to_slug(a["name"])
+        key = to_slug(a["name"])
         if key not in merged:
             m = dict(a)
             m["alt_slugs"] = [a["slug"]]
@@ -377,29 +403,29 @@ def _humanize(slug: str) -> str:
     return slug.replace("-", " ").title()
 
 
-def _to_int(val) -> int | None:
+def to_int(val) -> int | None:
     try:
         return int(float(val))
     except (TypeError, ValueError):
         return None
 
 
-def _to_float(val) -> float | None:
+def to_float(val) -> float | None:
     try:
         return float(val)
     except (TypeError, ValueError):
         return None
 
 
-async def _dedupe_stored_achievements(conn, platform_game_id: int) -> None:
+async def dedupe_stored_achievements(conn, platform_game_id: int) -> None:
     """
     Collapse achievement rows for a platform_game that represent the same
     achievement under slightly different text — leftover from before
-    _dedupe_awards() existed, so already-synced games would otherwise keep
+    dedupe_awards() existed, so already-synced games would otherwise keep
     their stale duplicates forever (the incremental-sync cache skips
     re-scraping once counts already match, so fixed-forward dedupe logic
     never runs for them). Grouped by normalized name (case/punctuation
-    stripped), matching _dedupe_awards()'s key — an exact-text match missed
+    stripped), matching dedupe_awards()'s key — an exact-text match missed
     Ubisoft's duplicates, which differ in capitalization/punctuation (e.g.
     "DIY" vs "Diy", "Escape From..." vs "Escape from...").
     Keeps whichever duplicate has an unlocked record (if any), else
@@ -491,18 +517,18 @@ async def sync_environment(
         pg_id = await upsert_platform_game(conn, platform_key, exo_slug, g["title"], g["cover"], total)
         await upsert_user_game(conn, linked_id, pg_id, 0, g["earned_awards"], total, None)
 
-        # One-time cleanup for rows stored before _dedupe_awards() existed —
+        # One-time cleanup for rows stored before dedupe_awards() existed —
         # runs unconditionally (cheap, no network) even when the cache below
         # would otherwise skip this game entirely, since a skipped game never
         # reaches the dedupe logic and would keep its stale duplicates forever.
-        await _dedupe_stored_achievements(conn, pg_id)
+        await dedupe_stored_achievements(conn, pg_id)
 
         cached = earned_cache.get(exo_slug)
         if cached and cached["earned"] == g["earned_awards"] and cached["stored"] >= total > 0:
             continue
 
         await asyncio.sleep(delay)
-        awards = _dedupe_awards(await fetch_game_page_awards(exo_slug, g["page_type"] or "achievements"))
+        awards = dedupe_awards(await fetch_game_page_awards(exo_slug, g["page_type"] or "achievements"))
         awards_by_slug = {a["slug"]: a for a in awards}
         await asyncio.sleep(delay)
         earned = await fetch_earned(g["master_playerid"], g["master_id"])  # {slug: {timestamp, icon}}
@@ -530,7 +556,7 @@ async def sync_environment(
             icon = (earned_info or {}).get("icon") or a.get("icon")
             db_ach_id = await upsert_achievement(
                 conn, pg_id, slug, a.get("name") or _humanize(slug), a.get("description"),
-                icon, _to_int(a.get("points")), _to_float(a.get("rarity_pct")),
+                icon, to_int(a.get("points")), to_float(a.get("rarity_pct")),
             )
             await upsert_user_achievement(
                 conn, linked_id, db_ach_id, is_unlocked,
@@ -546,10 +572,10 @@ async def fetch_earned_icons(
     last = 9999999999999
     seen: set[int] = set()
 
-    async with make_client(timeout=30, headers=_BASE_HEADERS) as client:
+    async with make_client(timeout=30, headers=headers()) as client:
         while True:
             resp = await client.get(
-                f"{_API}/public/player/{master_playerid}/game/{game_id}/earned",
+                f"{API}/public/player/{master_playerid}/game/{game_id}/earned",
                 params={"last": last},
             )
             if resp.status_code != 200:

@@ -1,6 +1,6 @@
 """Admin/ops maintenance, Xbox dedupe tooling and diagnostics queries."""
 
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 
 
 async def clear_exophase_icons(conn) -> None:
@@ -26,7 +26,7 @@ async def reset_failed_igdb_ids(conn, platform: str) -> None:
 
 async def list_xbox_accounts_by_game_count(conn, user_id: int) -> list[dict]:
     """This user's Xbox accounts, biggest stored library first (dedupe keeps it)."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT la.id, la.external_id, COUNT(ug.id) AS games
@@ -42,7 +42,7 @@ async def list_xbox_accounts_by_game_count(conn, user_id: int) -> list[dict]:
 
 async def list_duplicate_xbox_game_groups(conn) -> list[dict]:
     """Sets of Xbox games sharing a lowercased name: ids and names per set."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT lower(pg.name) AS key, array_agg(pg.id) AS ids, array_agg(pg.name) AS names
@@ -56,7 +56,7 @@ async def list_duplicate_xbox_game_groups(conn) -> list[dict]:
 
 async def list_duplicate_xbox_game_rows(conn, ids: list[int]) -> list[dict]:
     """Earned/total achievement counts for those games, best candidate first."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT pg.id, COALESCE(MAX(ug.earned_achievements), 0) AS earned,
@@ -76,10 +76,10 @@ async def delete_platform_games(conn, ids: list[int]) -> None:
     await conn.execute("DELETE FROM platform_games WHERE id = ANY(%s)", (ids,))
 async def list_xbox_platform_games(conn) -> list[dict]:
     """id + name of every Xbox game, for slug/prefix matching by hand."""
-    return await _fetch(conn, "SELECT id, name FROM platform_games WHERE platform = 'xbox'")
+    return await fetch(conn, "SELECT id, name FROM platform_games WHERE platform = 'xbox'")
 async def list_achievements_of_xbox_game_name(conn, game_name: str) -> list[dict]:
     """id + name of the achievements of the Xbox games stored under this name."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT a.id, a.name FROM achievements a
@@ -92,7 +92,7 @@ async def list_achievements_of_xbox_game_name(conn, game_name: str) -> list[dict
 
 async def get_xbox_game_id_by_name(conn, name: str) -> dict | None:
     """The id of the Xbox game stored under exactly this name, if any."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         "SELECT id FROM platform_games WHERE platform = 'xbox' AND name = %s",
         name,
@@ -101,7 +101,7 @@ async def get_xbox_game_id_by_name(conn, name: str) -> dict | None:
 
 async def get_platform_game_title(conn, platform_game_id: int) -> dict | None:
     """The platform's own app/title id plus the stored name, for one game."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         "SELECT platform_app_id, name FROM platform_games WHERE id = %s",
         platform_game_id,
@@ -110,7 +110,7 @@ async def get_platform_game_title(conn, platform_game_id: int) -> dict | None:
 
 async def list_platform_game_owners(conn, platform_game_id: int) -> list[dict]:
     """The Xbox accounts that own a game, with the family member behind each."""
-    return await _fetch(
+    return await fetch(
         conn,
         "SELECT DISTINCT la.external_id AS xuid, la.display_name, u.username "
         "FROM user_games ug "
@@ -123,7 +123,7 @@ async def list_platform_game_owners(conn, platform_game_id: int) -> list[dict]:
 
 async def list_xbox_games_by_missing_icons(conn) -> list[dict]:
     """Xbox games ranked by how many achievements still have no icon."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT DISTINCT pg.name, COUNT(a.id) FILTER (WHERE a.icon_url IS NULL) AS missing_icons

@@ -39,7 +39,7 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
     doesn't currently have a user_games row for this title).
     """
     from app.xbox_auth import get_tokens, load_refresh_token
-    from app.platforms.xbox import _xbl_headers, _ACH, _TITLEHUB
+    from app.platforms.xbox import xbl_headers, ACH, TITLEHUB
     pool = await get_pool()
     async with pool.connection() as conn:
         row = await get_platform_game_title(conn, game_id)
@@ -65,27 +65,27 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
 
     async with make_client(timeout=30) as client:
         title_v1_resp = await client.get(
-            f"{_ACH}/titles/{title_id}/achievements",
+            f"{ACH}/titles/{title_id}/achievements",
             params={"maxItems": 5},
-            headers=_xbl_headers(tokens, contract="1"),
+            headers=xbl_headers(tokens, contract="1"),
         )
         title_v2_resp = await client.get(
-            f"{_ACH}/titles/{title_id}/achievements",
+            f"{ACH}/titles/{title_id}/achievements",
             params={"maxItems": 5},
-            headers=_xbl_headers(tokens, contract="2"),
+            headers=xbl_headers(tokens, contract="2"),
         )
 
         per_account = []
         for owner in targets:
             user_v1_resp = await client.get(
-                f"{_ACH}/users/xuid({owner['xuid']})/achievements",
+                f"{ACH}/users/xuid({owner['xuid']})/achievements",
                 params={"titleId": title_id, "maxItems": 5},
-                headers=_xbl_headers(tokens, contract="1"),
+                headers=xbl_headers(tokens, contract="1"),
             )
             user_v2_resp = await client.get(
-                f"{_ACH}/users/xuid({owner['xuid']})/achievements",
+                f"{ACH}/users/xuid({owner['xuid']})/achievements",
                 params={"titleId": title_id, "maxItems": 5},
-                headers=_xbl_headers(tokens, contract="2"),
+                headers=xbl_headers(tokens, contract="2"),
             )
 
             # The sync path deliberately keeps only one Xbox titleId per game
@@ -101,8 +101,8 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
             # rather than guessing at a second sync-logic fix blind.
             other_titles = []
             titlehub_resp = await client.get(
-                f"{_TITLEHUB}/users/xuid({owner['xuid']})/titles/titleHistory/decoration/Achievement",
-                headers=_xbl_headers(tokens),
+                f"{TITLEHUB}/users/xuid({owner['xuid']})/titles/titleHistory/decoration/Achievement",
+                headers=xbl_headers(tokens),
             )
             if titlehub_resp.status_code == 200:
                 for t in titlehub_resp.json().get("titles") or []:
@@ -146,9 +146,9 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
 async def exophase_debug(admin: dict = Depends(require_admin)):
     """Debug Exophase integration: show games list fetch result and sample icon lookup."""
     from app.platforms.exophase import (
-        _EXOPHASE_TITLE_ALIASES,
-        _to_slug,
         fetch_games_list,
+        match_title,
+        to_slug,
     )
 
     if not config.EXOPHASE_PLAYER_ID:
@@ -166,8 +166,8 @@ async def exophase_debug(admin: dict = Depends(require_admin)):
             raise HTTPException(status_code=502, detail=f"Games list fetch failed: {e}")
 
     xbox_360_games = [g for g in exo_games if g["is_360"]]
-    all_games_slugs = {_to_slug(g["title"]): g["master_id"] for g in exo_games}
-    xbox_360_slugs = {_to_slug(g["title"]): g["master_id"] for g in xbox_360_games}
+    all_games_slugs = {to_slug(g["title"]): g["master_id"] for g in exo_games}
+    xbox_360_slugs = {to_slug(g["title"]): g["master_id"] for g in xbox_360_games}
 
     # Get Xbox games in our DB that have achievements with no icons
     async with pool.connection() as conn:
@@ -175,8 +175,8 @@ async def exophase_debug(admin: dict = Depends(require_admin)):
 
     match_results = []
     for row in db_rows:
-        db_slug = _to_slug(row["name"])
-        exo_slug = _EXOPHASE_TITLE_ALIASES.get(db_slug, db_slug)
+        db_slug = to_slug(row["name"])
+        exo_slug = match_title(row["name"])
         aliased = exo_slug != db_slug
         match_results.append({
             "db_game": row["name"],

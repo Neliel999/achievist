@@ -12,15 +12,18 @@ import pytest
 from app import auth
 from app.db.users import create_user, get_user_by_username, update_user_profile
 from app.main import app
-from app.sync import _UNLOCK_EVENTS_MAX, _record_unlock_events, _unlock_events
+from app.sync import UNLOCK_EVENTS_MAX, SyncService
 from tests.conftest import requires_db
 
 
 @pytest.fixture(autouse=True)
-def clear_unlock_events():
-    _unlock_events.clear()
-    yield
-    _unlock_events.clear()
+def sync_service(monkeypatch):
+    """A fresh SyncService installed on app.state per test, so the routes
+    under test and the test itself see the same (empty) event buffer — no
+    module-global state is touched."""
+    service = SyncService()
+    monkeypatch.setattr(app.state, "sync_service", service)
+    return service
 
 
 def _row(name: str, ts: datetime) -> dict:
@@ -35,12 +38,13 @@ def _row(name: str, ts: datetime) -> dict:
     }
 
 
-def test_record_unlock_events_caps_buffer():
-    rows = [_row(f"ach-{i}", datetime(2026, 1, 1, tzinfo=timezone.utc)) for i in range(_UNLOCK_EVENTS_MAX + 20)]
-    _record_unlock_events(rows, user_id=1)
-    assert len(_unlock_events) == _UNLOCK_EVENTS_MAX
+def test_record_unlock_events_caps_buffer(sync_service):
+    rows = [_row(f"ach-{i}", datetime(2026, 1, 1, tzinfo=timezone.utc)) for i in range(UNLOCK_EVENTS_MAX + 20)]
+    sync_service.record_unlock_events(rows, user_id=1)
+    events = sync_service.events_for([1])
+    assert len(events) == UNLOCK_EVENTS_MAX
     # the oldest entries should have been dropped, newest kept
-    assert _unlock_events[-1]["achievement_name"] == f"ach-{_UNLOCK_EVENTS_MAX + 19}"
+    assert events[-1]["achievement_name"] == f"ach-{UNLOCK_EVENTS_MAX + 19}"
 
 
 pytestmark = requires_db
@@ -62,9 +66,9 @@ async def test_recent_unlocks_empty_by_default(client):
     assert resp.json() == {"events": []}
 
 
-async def test_recent_unlocks_filters_by_since(client, db_conn):
+async def test_recent_unlocks_filters_by_since(client, db_conn, sync_service):
     me = await get_user_by_username(db_conn, "parent")
-    _record_unlock_events([
+    sync_service.record_unlock_events([
         _row("first", datetime(2026, 1, 1, tzinfo=timezone.utc)),
         _row("second", datetime(2026, 1, 2, tzinfo=timezone.utc)),
     ], user_id=me["id"])
@@ -76,37 +80,37 @@ async def test_recent_unlocks_filters_by_since(client, db_conn):
     assert names == ["second"]
 
 
-async def test_recent_unlocks_without_since_returns_everything_buffered(client, db_conn):
+async def test_recent_unlocks_without_since_returns_everything_buffered(client, db_conn, sync_service):
     me = await get_user_by_username(db_conn, "parent")
-    _record_unlock_events([_row("only", datetime(2026, 1, 1, tzinfo=timezone.utc))], user_id=me["id"])
+    sync_service.record_unlock_events([_row("only", datetime(2026, 1, 1, tzinfo=timezone.utc))], user_id=me["id"])
     resp = await client.get("/api/unlocks/recent")
     names = [e["achievement_name"] for e in resp.json()["events"]]
     assert names == ["only"]
 
 
-async def test_recent_unlocks_excludes_other_users_events(client, db_conn):
+async def test_recent_unlocks_excludes_other_users_events(client, db_conn, sync_service):
     other = await create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
     await db_conn.commit()
-    _record_unlock_events([_row("not-mine", datetime(2026, 1, 1, tzinfo=timezone.utc))], user_id=other["id"])
+    sync_service.record_unlock_events([_row("not-mine", datetime(2026, 1, 1, tzinfo=timezone.utc))], user_id=other["id"])
     resp = await client.get("/api/unlocks/recent")
     assert resp.json() == {"events": []}
 
 
-async def test_family_activity_excludes_events_from_users_who_have_not_opted_in(client, db_conn):
+async def test_family_activity_excludes_events_from_users_who_have_not_opted_in(client, db_conn, sync_service):
     other = await create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
     await db_conn.commit()
-    _record_unlock_events([_row("kids-secret", datetime(2026, 1, 1, tzinfo=timezone.utc))], user_id=other["id"])
+    sync_service.record_unlock_events([_row("kids-secret", datetime(2026, 1, 1, tzinfo=timezone.utc))], user_id=other["id"])
 
     resp = await client.get("/api/activity/family")
     assert resp.status_code == 200
     assert resp.json()["events"] == []
 
 
-async def test_family_activity_includes_opted_in_members_with_identity(client, db_conn):
+async def test_family_activity_includes_opted_in_members_with_identity(client, db_conn, sync_service):
     other = await create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
     await update_user_profile(db_conn, other["id"], "Kiddo", None, True)
     await db_conn.commit()
-    _record_unlock_events([_row("kids-win", datetime(2026, 1, 1, tzinfo=timezone.utc))], user_id=other["id"])
+    sync_service.record_unlock_events([_row("kids-win", datetime(2026, 1, 1, tzinfo=timezone.utc))], user_id=other["id"])
 
     resp = await client.get("/api/activity/family")
     assert resp.status_code == 200
@@ -118,9 +122,9 @@ async def test_family_activity_includes_opted_in_members_with_identity(client, d
     assert events[0]["is_you"] is False
 
 
-async def test_family_activity_always_includes_your_own_events_even_when_opted_out(client, db_conn):
+async def test_family_activity_always_includes_your_own_events_even_when_opted_out(client, db_conn, sync_service):
     me = await get_user_by_username(db_conn, "parent")
-    _record_unlock_events([_row("my-win", datetime(2026, 1, 1, tzinfo=timezone.utc))], user_id=me["id"])
+    sync_service.record_unlock_events([_row("my-win", datetime(2026, 1, 1, tzinfo=timezone.utc))], user_id=me["id"])
 
     resp = await client.get("/api/activity/family")
     assert resp.status_code == 200
@@ -130,11 +134,11 @@ async def test_family_activity_always_includes_your_own_events_even_when_opted_o
     assert resp.json()["you_share"] is False
 
 
-async def test_family_activity_filters_by_since_across_all_visible_users(client, db_conn):
+async def test_family_activity_filters_by_since_across_all_visible_users(client, db_conn, sync_service):
     other = await create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
     await update_user_profile(db_conn, other["id"], None, None, True)
     await db_conn.commit()
-    _record_unlock_events([
+    sync_service.record_unlock_events([
         _row("old", datetime(2026, 1, 1, tzinfo=timezone.utc)),
         _row("new", datetime(2026, 1, 3, tzinfo=timezone.utc)),
     ], user_id=other["id"])

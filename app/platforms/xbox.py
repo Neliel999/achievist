@@ -12,11 +12,11 @@ from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
 
-_TITLEHUB = "https://titlehub.xboxlive.com"
-_ACH = "https://achievements.xboxlive.com"
+TITLEHUB = "https://titlehub.xboxlive.com"
+ACH = "https://achievements.xboxlive.com"
 
 
-def _xbl_headers(tokens: XboxTokens, contract: str = "2") -> dict:
+def xbl_headers(tokens: XboxTokens, contract: str = "2") -> dict:
     return {
         "Authorization": tokens.auth_header,
         "x-xbl-contract-version": contract,
@@ -116,8 +116,8 @@ class XboxPlatform(Platform):
         async with make_client(timeout=30) as client:
             # Fetch all titles the player has played with achievement decoration
             resp = await client.get(
-                f"{_TITLEHUB}/users/xuid({xuid})/titles/titleHistory/decoration/Achievement,Image",
-                headers=_xbl_headers(tokens),
+                f"{TITLEHUB}/users/xuid({xuid})/titles/titleHistory/decoration/Achievement,Image",
+                headers=xbl_headers(tokens),
             )
             resp.raise_for_status()
             data = resp.json()
@@ -228,9 +228,9 @@ class XboxPlatform(Platform):
                         if continuation:
                             params["continuationToken"] = continuation
                         ach_resp = await client.get(
-                            f"{_ACH}/users/xuid({xuid})/achievements",
+                            f"{ACH}/users/xuid({xuid})/achievements",
                             params=params,
-                            headers=_xbl_headers(tokens, contract="1"),
+                            headers=xbl_headers(tokens, contract="1"),
                         )
                         if ach_resp.status_code == 429:
                             log.warning("Xbox Live rate limit hit")
@@ -269,9 +269,9 @@ class XboxPlatform(Platform):
                     achievements = earned_achievements
                 else:
                     ach_resp = await client.get(
-                        f"{_ACH}/users/xuid({xuid})/achievements",
+                        f"{ACH}/users/xuid({xuid})/achievements",
                         params={"titleId": title_id, "maxItems": 1000},
-                        headers=_xbl_headers(tokens, contract="2"),
+                        headers=xbl_headers(tokens, contract="2"),
                     )
                     if ach_resp.status_code == 429:
                         log.warning("Xbox Live rate limit hit")

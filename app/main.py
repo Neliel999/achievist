@@ -33,7 +33,7 @@ from app.routers import (
     summary as summary_routes,
     users as users_routes,
 )
-from app.sync import run_sync
+from app.sync import SyncService
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -103,12 +103,19 @@ async def lifespan(app: FastAPI):
     if any(cleanup_counts.values()):
         log.info("Xbox 360 achievement data cleanup: %s", cleanup_counts)
 
-    # Boot sync only — its post-sync pass kicks the enrichment jobs
-    # (jobs.kick_enrichment() at the end of run_sync), so kicking them here
-    # too would run every enrichment job twice at boot.
-    jobs.spawn(run_sync(), name="sync:boot")
+    # The sync service is created at the composition root and lives on
+    # app.state; routes receive it via Depends(get_sync_service). jobs.register()
+    # subscribes the enrichment kick to its on_finished hooks, which is how
+    # sync reaches jobs without importing them.
+    sync_service = app.state.sync_service
+    jobs.register(sync_service)
 
-    await jobs.register_jobs()
+    # Boot sync only — its post-run hooks kick the enrichment jobs
+    # (jobs.kick_enrichment() via on_finished), so kicking them here
+    # too would run every enrichment job twice at boot.
+    jobs.spawn(sync_service.run(), name="sync:boot")
+
+    await jobs.register_jobs(sync_service)
 
     yield
 
@@ -118,6 +125,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Achievist", lifespan=lifespan)
+
+# The one SyncService instance for this process, stored on app.state so the
+# routes can depend on it (app/deps.py get_sync_service) and the lifespan can
+# wire the jobs to it. Created here rather than in the lifespan so test
+# clients that never run the lifespan still resolve the dependency.
+app.state.sync_service = SyncService()
 
 
 # Route groups split out of this module (app/routers/). tests/test_route_inventory.py

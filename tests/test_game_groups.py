@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from app import auth
-from app.db import _fetchrow
+from app.db import fetchrow
 from app.db.accounts import upsert_account
 from app.db.games import upsert_platform_game, upsert_user_game
 from app.db.users import create_user
@@ -43,7 +43,7 @@ async def _group(client, *ids) -> httpx.Response:
 
 
 async def _canonical_id(db_conn, platform_game_id: int):
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn, "SELECT canonical_game_id AS c FROM platform_games WHERE id = %s", platform_game_id
     )
     return row["c"]
@@ -58,7 +58,7 @@ async def test_group_links_both_entries_to_one_canonical_game(db_conn, client):
     assert await _canonical_id(db_conn, g["steam"]) == target
     assert await _canonical_id(db_conn, g["gog"]) == target
     # the canonical game is named after the best-progressed entry
-    row = await _fetchrow(db_conn, "SELECT name FROM games WHERE id = %s", target)
+    row = await fetchrow(db_conn, "SELECT name FROM games WHERE id = %s", target)
     assert row["name"] == "Hades Deluxe Edition"
 
 
@@ -92,7 +92,7 @@ async def test_group_merges_into_an_existing_group(db_conn, client):
     assert r.json()["canonical_game_id"] == first
     assert await _canonical_id(db_conn, other) == first
     # exactly one canonical game exists afterwards
-    assert (await _fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 1
+    assert (await fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 1
 
 
 async def test_merging_two_groups_keeps_one_and_deletes_the_emptied_one(db_conn, client):
@@ -111,7 +111,7 @@ async def test_merging_two_groups_keeps_one_and_deletes_the_emptied_one(db_conn,
     kept = r.json()["canonical_game_id"]
     for pg in (g["steam"], g["gog"], a, b):
         assert await _canonical_id(db_conn, pg) == kept
-    assert (await _fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 1
+    assert (await fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 1
 
 
 async def test_ungroup_detaches_and_dissolves_a_one_member_group(db_conn, client):
@@ -124,7 +124,7 @@ async def test_ungroup_detaches_and_dissolves_a_one_member_group(db_conn, client
     assert await _canonical_id(db_conn, g["gog"]) is None
     # one entry on its own is no longer a group
     assert await _canonical_id(db_conn, g["steam"]) is None
-    assert (await _fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 0
+    assert (await fetchrow(db_conn, "SELECT COUNT(*) AS n FROM games"))["n"] == 0
 
 
 async def test_ungroup_rejects_a_game_outside_the_callers_library(db_conn, client):

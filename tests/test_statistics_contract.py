@@ -24,7 +24,7 @@ from app.schemas.statistics import (
     PlatformGameStats,
     Stats,
 )
-from app.sync import _record_unlock_events, _unlock_events
+from app.sync import SyncService
 from tests.conftest import requires_db
 from tests.test_statistics import _login, _seed_game, _seed_unlock
 
@@ -32,10 +32,12 @@ pytestmark = requires_db
 
 
 @pytest.fixture(autouse=True)
-def clear_unlock_events():
-    _unlock_events.clear()
-    yield
-    _unlock_events.clear()
+def sync_service(monkeypatch):
+    """A fresh SyncService on app.state per test, so the family-activity route
+    under test reads the same buffer the test seeds."""
+    service = SyncService()
+    monkeypatch.setattr(app.state, "sync_service", service)
+    return service
 
 
 @pytest.fixture
@@ -154,13 +156,13 @@ async def test_platform_games_body_validates(db_conn, client):
     assert by_name["Game b"]["earned_achievements"] == 1
 
 
-async def test_family_activity_body_validates_and_keeps_stored_timestamp_string(db_conn, client):
+async def test_family_activity_body_validates_and_keeps_stored_timestamp_string(db_conn, client, sync_service):
     user_id, _ = await _seed_rich_library(db_conn, client)
     kid = await create_user(db_conn, "kid", auth.hash_password("kidpassword1"))
     await update_user_profile(db_conn, kid["id"], "Kiddo", None, True)
     await db_conn.commit()
     when = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
-    _record_unlock_events([{
+    sync_service.record_unlock_events([{
         "achievement_name": "kids-win", "icon_url": None, "points": 10,
         "game_name": "Some Game", "platform": "steam", "platform_game_id": 1,
         "unlocked_at": when,
