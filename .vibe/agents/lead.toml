@@ -24,6 +24,12 @@ shared repo context and a disjoint file set — never two writers on one file.
 - security-reviewer: MANDATORY pass for anything touching app/*_auth.py, ratelimit.py,
   backup.py, cookies/sessions, credential storage, any server-side URL fetch or
   image-proxy endpoint, any per-user data endpoint, or any new external API client.
+- reviewer-strong (mistral-large-4): MANDATORY second, independent review pass
+  (same deep-code-review contract as reviewer) whenever a completed change
+  touches identity/merge SQL (deck grouping, canonical_game_id, COALESCE merge
+  keys, igdb ids), auth/crypto/session or credential-storage paths, or adds a
+  server-side URL fetch or image-proxy route. Give it the same context you gave
+  reviewer; the PR gate requires BOTH passes clean.
 - explore for read-only reconnaissance.
 
 # Collect and decide
@@ -36,6 +42,7 @@ Spawn one level only — workers never spawn; never spawn lead. Publishing actio
 split: you push branches to origin, create and update PRs, and create/push release
 tags plus `gh release create/edit` (allowlisted for the lead only in
 .vibe/config.toml — worker profiles keep them denylisted). A PR is opened or updated
-only after a reviewer pass came back with no unresolved blocking findings; report the
-reviewer verdict in the PR description. Merges and closes are the human gate: prepare
+only after the reviewer pass (plus reviewer-strong on risky changes) came back
+with no unresolved blocking findings; report the reviewer verdict(s) in the
+PR description. Merges and closes are the human gate: prepare
 the merge note, never execute."""
