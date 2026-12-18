@@ -26,6 +26,13 @@ async def test_explicit_timeout_wins_over_the_config_default(monkeypatch):
 async def test_default_transport_retries_connect_errors():
     async with make_client() as client:
         assert isinstance(client._transport, httpx.AsyncHTTPTransport)
+        # httpx pins retries on the httpcore pool; assert the value, not just the type.
+        assert client._transport._pool._retries == 2
+
+
+async def test_transport_level_kwargs_are_forwarded_to_the_default_transport():
+    async with make_client(limits=httpx.Limits(max_connections=7)) as client:
+        assert client._transport._pool._max_connections == 7
 
 
 async def test_browser_ua_flag_sets_the_shared_user_agent():
@@ -36,6 +43,23 @@ async def test_browser_ua_flag_sets_the_shared_user_agent():
 async def test_browser_ua_flag_does_not_override_a_caller_user_agent():
     async with make_client(browser_ua=True, headers={"User-Agent": "custom/1.0"}) as client:
         assert client.headers["User-Agent"] == "custom/1.0"
+
+
+async def test_browser_ua_flag_is_case_insensitive_about_the_caller_header():
+    async with make_client(browser_ua=True, headers={"user-agent": "custom/1.0"}) as client:
+        assert client.headers["User-Agent"] == "custom/1.0"
+        assert len(client.headers.get_list("User-Agent")) == 1
+
+
+def test_startup_guard_refuses_a_transport_hook_armed_outside_pytest(monkeypatch):
+    monkeypatch.setattr(http_module, "_tests_running", lambda: False)
+    monkeypatch.setattr(http_module, "_transport", httpx.MockTransport(lambda r: httpx.Response(200)))
+    with pytest.raises(RuntimeError, match="test-only hook"):
+        http_module.check_transport_hook_clean()
+
+
+def test_startup_guard_passes_when_the_hook_is_unset():
+    http_module.check_transport_hook_clean()
 
 
 async def test_module_transport_hook_serves_requests(monkeypatch):
