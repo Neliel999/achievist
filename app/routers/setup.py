@@ -24,10 +24,10 @@ async def xbox_setup(admin: dict = Depends(require_admin)):
     """Start device code flow. Returns a user_code to enter at microsoft.com/devicelogin.
 
     Admin-only: the token this flow ends up storing is the install-wide
-    /data/xbox_refresh_token.txt that every account's Xbox sync reads, so
+    xbox_refresh_token.txt in config.DATA_DIR that every account's Xbox sync reads, so
     whoever starts the flow re-points the household's sign-in.
     """
-    from app.xbox_auth import start_device_flow
+    from app.platforms.xbox_auth import start_device_flow
     try:
         data = await start_device_flow()
     except RuntimeError as e:
@@ -58,7 +58,7 @@ async def xbox_setup_poll(device_code: str, admin: dict = Depends(require_admin)
     Admin-only for the same reason as /api/xbox-setup, and because the done
     response echoes the fresh refresh token back (env_hint).
     """
-    from app.xbox_auth import poll_device_flow, get_tokens
+    from app.platforms.xbox_auth import poll_device_flow, get_tokens
     try:
         refresh_token = await poll_device_flow(device_code)
     except RuntimeError as e:
@@ -89,7 +89,7 @@ async def gog_setup(_user: dict = Depends(require_user)):
     after logging in the user lands on a GOG page whose URL contains ?code=...
     — they paste that code/URL back via POST /api/gog-setup.
     """
-    from app import gog_auth
+    from app.platforms import gog_auth
     return {"authorize_url": gog_auth.authorize_url()}
 
 
@@ -101,7 +101,7 @@ async def gog_setup_submit(payload: dict, user: dict = Depends(require_user)):
     The account is keyed by the numeric GOG user id; tokens are stored in its
     credentials JSON (masked in API responses via SECRET_CRED_KEYS).
     """
-    from app import gog_auth
+    from app.platforms import gog_auth
     try:
         code = gog_auth.extract_code(payload.get("code") or "")
         tokens = await gog_auth.exchange_code(code)

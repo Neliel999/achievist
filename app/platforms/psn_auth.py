@@ -10,13 +10,12 @@ Setup (one-time):
      (refreshed automatically) so npsso itself is only needed once.
 """
 
-import logging
 from pathlib import Path
 
-from app.auth import restrict_secret_file, write_secret_file
+from app import config
+from app.auth import read_secret_file, save_secret_file
 from app.http import make_client
 
-log = logging.getLogger(__name__)
 
 # Well-known public PSN "PlayStation App" OAuth client, used by the PSN API
 # community (psn-api, PSNAWP) — not a per-user secret.
@@ -27,7 +26,7 @@ _REDIRECT_URI = "com.scee.psxandroid.scecompcall://redirect"
 _AUTH_URL = "https://ca.account.sony.com/api/authz/v3/oauth/authorize"
 _TOKEN_URL = "https://ca.account.sony.com/api/authz/v3/oauth/token"
 
-_TOKEN_FILE = Path("/data/psn_refresh_token.txt")
+_TOKEN_FILE = Path(config.DATA_DIR) / "psn_refresh_token.txt"
 
 
 async def exchange_npsso(npsso: str) -> None:
@@ -87,7 +86,7 @@ def _extract_query_param(url: str, key: str) -> str | None:
 
 async def get_access_token() -> str:
     """Refresh the stored PSN refresh token and return a live access token."""
-    refresh_token = _load_refresh_token()
+    refresh_token = load_refresh_token()
     if not refresh_token:
         raise RuntimeError(
             "PlayStation not signed in. Paste an npsso token in the Accounts tab to connect."
@@ -126,25 +125,11 @@ def auth_headers(access_token: str) -> dict:
     return {"Authorization": f"Bearer {access_token}"}
 
 
-def _load_refresh_token() -> str | None:
-    try:
-        token = _TOKEN_FILE.read_text().strip() or None
-    except FileNotFoundError:
-        return None
-    # A token written by an older build may still be group/world-readable.
-    restrict_secret_file(_TOKEN_FILE)
-    return token
-
-
 def load_refresh_token() -> str | None:
-    """Public wrapper so app/redact.py can treat the stored token as a known
-    secret when scrubbing log lines."""
-    return _load_refresh_token()
+    """Also used by app/redact.py to treat the stored token as a known secret
+    when scrubbing log lines."""
+    return read_secret_file(_TOKEN_FILE)
 
 
 def _save_refresh_token(token: str) -> None:
-    try:
-        _TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        write_secret_file(_TOKEN_FILE, token)
-    except Exception as e:
-        log.warning("Could not persist PSN refresh token: %s", e)
+    save_secret_file(_TOKEN_FILE, token)

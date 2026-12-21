@@ -290,7 +290,7 @@ def test_short_scheme_credential_is_redacted():
 def test_token_file_secret_is_redacted_by_value(monkeypatch):
     """The Xbox/PSN/Ubisoft token files hold secrets that can reach a log line
     with no recognizable field name — they are scrubbed by exact value."""
-    from app import xbox_auth
+    from app.platforms import xbox_auth
 
     stub_token = "stub-xbox-refresh-token-8f3d"
     monkeypatch.setattr(xbox_auth, "load_refresh_token", lambda: stub_token)

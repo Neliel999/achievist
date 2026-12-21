@@ -2,7 +2,7 @@
 DB-backed contract tests for the four sign-in flow routes after their
 conversion to response models (issue #96): /api/xbox-setup,
 /api/xbox-setup-poll, GET+POST /api/gog-setup. Outbound OAuth calls are
-monkeypatched at the app.xbox_auth / app.gog_auth module level (the handlers
+monkeypatched at the app.platforms.xbox_auth / app.platforms.gog_auth module level (the handlers
 import them lazily), so no network. The served bodies validate against the
 declared models in app/schemas/setup.py, and the poll route's two wire shapes
 (pending = exactly one key; done = all five) are pinned.
@@ -11,7 +11,8 @@ declared models in app/schemas/setup.py, and the poll route's two wire shapes
 import httpx
 import pytest
 
-from app import auth, gog_auth, xbox_auth
+from app import auth
+from app.platforms import gog_auth, xbox_auth
 from app.db.users import create_user
 from app.main import app
 from app.schemas.setup import (

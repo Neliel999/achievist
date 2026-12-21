@@ -7,7 +7,7 @@ from app.db.accounts import upsert_linked_account
 from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
 from app.db.games import upsert_platform_game, upsert_user_game
 from app.http import make_client
-from app.xbox_auth import XboxTokens
+from app.platforms.xbox_auth import XboxTokens
 from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
@@ -89,7 +89,7 @@ class XboxPlatform(Platform):
     ]
 
     async def sync(self, account: dict, conn) -> None:
-        from app.xbox_auth import get_tokens, load_refresh_token, resolve_gamertag
+        from app.platforms.xbox_auth import get_tokens, load_refresh_token, resolve_gamertag
 
         # One backend Xbox sign-in authorizes all lookups (like Ubisoft's service
         # session). Individual accounts can then be added by gamertag.
