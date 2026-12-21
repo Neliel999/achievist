@@ -1,7 +1,7 @@
 """
 GOG platform sync — direct against GOG's API, no Exophase middleman.
 
-Auth is per-user OAuth via app/gog_auth.py (stored on the linked account as a
+Auth is per-user OAuth via app/platforms/gog_auth.py (stored on the linked account as a
 refresh token; external_id is the numeric GOG user id from the token response).
 
 Pipeline per sync:
@@ -32,7 +32,8 @@ from datetime import datetime
 
 import httpx
 
-from app import config, gog_auth
+from app import config
+from app.platforms import gog_auth
 from app.db.accounts import (
     delete_other_accounts_for_platform,
     set_account_credentials,
@@ -185,7 +186,7 @@ async def fetch_profile_game_stats(client: httpx.AsyncClient, username: str) -> 
 class GOGPlatform(Platform):
     KEY = "gog"
     LABEL = "GOG"
-    # Credentials come from the OAuth "Sign in with GOG" flow (app/gog_auth.py)
+    # Credentials come from the OAuth "Sign in with GOG" flow (app/platforms/gog_auth.py)
     # and live in the account's credentials JSON — there are no form fields.
     # external_id is the numeric GOG user id from the token response.
     AUTH_TYPE = "oauth"

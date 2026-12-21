@@ -20,7 +20,7 @@ from app.db.games import upsert_platform_game, upsert_user_game
 from app.db.users import create_user
 from app.main import app
 from app.schemas.debug import Xbox360DebugResponse
-from app.xbox_auth import XboxTokens
+from app.platforms.xbox_auth import XboxTokens
 from tests.conftest import requires_db
 
 pytestmark = requires_db
@@ -66,7 +66,7 @@ async def test_debug_checks_the_games_actual_owner_not_the_signed_in_account(
     async def fake_get_tokens(refresh_token):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=SIGNED_IN_XUID)
 
-    monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
+    monkeypatch.setattr("app.platforms.xbox_auth.get_tokens", fake_get_tokens)
     from app import config
     monkeypatch.setattr(config, "XBOX_REFRESH_TOKEN", "fake-refresh-token")
 
@@ -107,7 +107,7 @@ async def test_explicit_xuid_overrides_owner_lookup(monkeypatch, db_conn):
     async def fake_get_tokens(refresh_token):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=SIGNED_IN_XUID)
 
-    monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
+    monkeypatch.setattr("app.platforms.xbox_auth.get_tokens", fake_get_tokens)
     from app import config
     monkeypatch.setattr(config, "XBOX_REFRESH_TOKEN", "fake-refresh-token")
 
@@ -171,7 +171,7 @@ async def test_debug_surfaces_a_second_titleid_holding_the_missing_achievements(
     async def fake_get_tokens(refresh_token):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=SIGNED_IN_XUID)
 
-    monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
+    monkeypatch.setattr("app.platforms.xbox_auth.get_tokens", fake_get_tokens)
     from app import config
     monkeypatch.setattr(config, "XBOX_REFRESH_TOKEN", "fake-refresh-token")
 

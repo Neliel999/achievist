@@ -25,7 +25,7 @@ XBOX_REFRESH_TOKEN = os.getenv("XBOX_REFRESH_TOKEN", "")
 
 # GOG "Galaxy client" OAuth app — effectively public (hardcoded in
 # lgogdownloader, Minigalaxy, Heroic and other open-source GOG clients; stable
-# for 10+ years). Used for the per-user login flow in app/gog_auth.py.
+# for 10+ years). Used for the per-user login flow in app/platforms/gog_auth.py.
 # Read-only API access (library + achievements) needs no per-game secrets;
 # those are only required for writes, which achievist never performs.
 GOG_CLIENT_ID = os.getenv("GOG_CLIENT_ID", "46899977096215655")
@@ -46,6 +46,13 @@ GOG_CLIENT_SECRET = os.getenv(
 # every http login, since the browser would accept the cookie and then refuse
 # to send it back.
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "auto").strip().lower()
+
+# Container state dir (the /data volume in compose): platform token files,
+# the imgproxy cache and the generated admin password file live under here.
+# The only place a default state-dir path may be hard-coded — everything
+# under DATA_DIR derives its path from this. (The backups volume is a
+# separate mount, see app/backup.py.)
+DATA_DIR = os.getenv("DATA_DIR") or "/data"
 
 SYNC_INTERVAL_HOURS = int(os.getenv("SYNC_INTERVAL_HOURS", "12"))
 REQUEST_DELAY_SECONDS = float(os.getenv("REQUEST_DELAY_SECONDS", "0.4"))
@@ -125,7 +132,7 @@ def _parse_extra_hosts(raw: str) -> list[str]:
 
 
 IMG_PROXY_EXTRA_HOSTS = _parse_extra_hosts(os.getenv("IMG_PROXY_EXTRA_HOSTS", ""))
-IMG_PROXY_CACHE_DIR = os.getenv("IMG_PROXY_CACHE_DIR", "/data/img_cache")
+IMG_PROXY_CACHE_DIR = os.getenv("IMG_PROXY_CACHE_DIR", os.path.join(DATA_DIR, "img_cache"))
 IMG_PROXY_TTL_SECONDS = int(os.getenv("IMG_PROXY_TTL_SECONDS", str(30 * 24 * 3600)))
 IMG_PROXY_MAX_MB = int(os.getenv("IMG_PROXY_MAX_MB", "512"))
 IMG_PROXY_TIMEOUT_SECONDS = float(os.getenv("IMG_PROXY_TIMEOUT_SECONDS", "15"))
@@ -157,7 +164,7 @@ def env_seed_accounts() -> list[dict]:
     Used once on startup to migrate a legacy .env setup into the DB-backed
     account model. Only platforms with complete env config are included.
     """
-    from app.xbox_auth import load_refresh_token
+    from app.platforms.xbox_auth import load_refresh_token
 
     seeds: list[dict] = []
     if STEAM_API_KEY and STEAM_ID:

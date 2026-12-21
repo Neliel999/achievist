@@ -38,7 +38,7 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
     Pass ?xuid= explicitly to check a specific account anyway (e.g. one that
     doesn't currently have a user_games row for this title).
     """
-    from app.xbox_auth import get_tokens, load_refresh_token
+    from app.platforms.xbox_auth import get_tokens, load_refresh_token
     from app.platforms.xbox import _xbl_headers, _ACH, _TITLEHUB
     pool = await get_pool()
     async with pool.connection() as conn:

@@ -19,7 +19,7 @@ import httpx
 from app.db import _fetch, _fetchrow
 from app.db.users import create_user
 from app.platforms.xbox import XboxPlatform
-from app.xbox_auth import XboxTokens
+from app.platforms.xbox_auth import XboxTokens
 from tests.conftest import requires_db
 
 pytestmark = requires_db
@@ -99,7 +99,7 @@ async def test_a_failed_achievement_fetch_does_not_erase_or_fabricate_data(monke
     async def fake_get_tokens(refresh_token):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=XUID)
 
-    monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
+    monkeypatch.setattr("app.platforms.xbox_auth.get_tokens", fake_get_tokens)
     from app import config
     monkeypatch.setattr(config, "XBOX_REFRESH_TOKEN", "fake-refresh-token")
 
@@ -176,7 +176,7 @@ async def test_a_later_successful_sync_picks_up_the_new_unlock(monkeypatch, db_c
     async def fake_get_tokens(refresh_token):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=XUID)
 
-    monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
+    monkeypatch.setattr("app.platforms.xbox_auth.get_tokens", fake_get_tokens)
     from app import config
     monkeypatch.setattr(config, "XBOX_REFRESH_TOKEN", "fake-refresh-token")
 
@@ -248,7 +248,7 @@ async def test_a_1753_placeholder_from_xbox_itself_is_stored_as_unlocked_with_no
     async def fake_get_tokens(refresh_token):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=XUID)
 
-    monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
+    monkeypatch.setattr("app.platforms.xbox_auth.get_tokens", fake_get_tokens)
     from app import config
     monkeypatch.setattr(config, "XBOX_REFRESH_TOKEN", "fake-refresh-token")
 
@@ -296,7 +296,7 @@ async def test_360_achievement_icon_is_built_from_title_and_image_ids(monkeypatc
     async def fake_get_tokens(refresh_token):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=XUID)
 
-    monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
+    monkeypatch.setattr("app.platforms.xbox_auth.get_tokens", fake_get_tokens)
     from app import config
     monkeypatch.setattr(config, "XBOX_REFRESH_TOKEN", "fake-refresh-token")
 

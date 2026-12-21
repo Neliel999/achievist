@@ -16,15 +16,13 @@ Setup (one-time):
   4. Done — refresh token is saved automatically
 """
 
-import logging
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.auth import restrict_secret_file, write_secret_file
+from app import config
+from app.auth import read_secret_file, save_secret_file
 from app.http import make_client
 
-log = logging.getLogger(__name__)
 
 _DEVICE_CODE_URL = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode"
 _MS_TOKEN_URL = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"
@@ -35,10 +33,10 @@ _XSTS_URL = "https://xsts.auth.xboxlive.com/xsts/authorize"
 # client you register yourself (a free, one-time Azure app). Hosted services
 # like Trophies Hunter register one app for all their users; a self-hosted app
 # needs its own. Set XBOX_CLIENT_ID to your app's client UUID.
-_CLIENT_ID = os.getenv("XBOX_CLIENT_ID", "")
+_CLIENT_ID = config.XBOX_CLIENT_ID
 _SCOPE = "XboxLive.signin offline_access"
 
-_TOKEN_FILE = Path("/data/xbox_refresh_token.txt")
+_TOKEN_FILE = Path(config.DATA_DIR) / "xbox_refresh_token.txt"
 
 
 @dataclass
@@ -232,18 +230,8 @@ async def resolve_gamertag(tokens: XboxTokens, gamertag: str) -> str:
 
 
 def load_refresh_token() -> str | None:
-    try:
-        token = _TOKEN_FILE.read_text().strip() or None
-    except FileNotFoundError:
-        return None
-    # A token written by an older build may still be group/world-readable.
-    restrict_secret_file(_TOKEN_FILE)
-    return token
+    return read_secret_file(_TOKEN_FILE)
 
 
 def _save_refresh_token(token: str) -> None:
-    try:
-        _TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        write_secret_file(_TOKEN_FILE, token)
-    except Exception as e:
-        log.warning("Could not persist refresh token to %s: %s", _TOKEN_FILE, e)
+    save_secret_file(_TOKEN_FILE, token)

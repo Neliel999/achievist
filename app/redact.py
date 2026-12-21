@@ -165,7 +165,7 @@ def register_secret_loader(loader) -> None:
 
 def runtime_secret_values() -> list[str]:
     """Secrets that live outside app.config: the server-side platform token
-    files under /data (Xbox/PSN refresh tokens) plus whatever other modules
+    files under config.DATA_DIR (Xbox/PSN refresh tokens) plus whatever other modules
     registered. Loaded lazily and
     failure-tolerant — a missing or unreadable file must never break
     redaction. Credentials stored per-account in the multi-user UI are not
@@ -174,13 +174,13 @@ def runtime_secret_values() -> list[str]:
     """
     values: list[str] = []
     try:
-        from app import xbox_auth
+        from app.platforms import xbox_auth
 
         values.append(xbox_auth.load_refresh_token() or "")
     except Exception:
         pass
     try:
-        from app import psn_auth
+        from app.platforms import psn_auth
 
         values.append(psn_auth.load_refresh_token() or "")
     except Exception:

@@ -15,7 +15,7 @@ from app.db.games import (
 )
 from app.http import make_client
 from app.platforms.base import Platform
-from app.psn_auth import get_access_token, auth_headers
+from app.platforms.psn_auth import get_access_token, auth_headers
 
 log = logging.getLogger(__name__)
 

@@ -7,6 +7,8 @@ import tempfile
 
 from pathlib import Path
 
+from app import config
+
 log = logging.getLogger(__name__)
 
 # Stdlib PBKDF2 rather than adding bcrypt/argon2 as a new dependency — this
@@ -67,13 +69,39 @@ def restrict_secret_file(path) -> None:
         log.warning("Could not set 0600 permissions on %s: %s", path, e)
 
 
+def read_secret_file(path) -> str | None:
+    """Read a credential file: stripped contents, or None when it doesn't exist.
+
+    The single load path for the platform secret files (refresh tokens) —
+    a file left group/world-readable by an older build is tightened to 0600
+    on read, best-effort so a read-only data dir must not turn "not signed
+    in yet" into an error.
+    """
+    try:
+        value = Path(path).read_text().strip() or None
+    except FileNotFoundError:
+        return None
+    restrict_secret_file(path)
+    return value
+
+
+def save_secret_file(path, value: str) -> None:
+    """Persist a credential file, creating its parent dir; warn (never raise)
+    on failure so a read-only data dir cannot break the sign-in that called it."""
+    try:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        write_secret_file(path, value)
+    except Exception as e:
+        log.warning("Could not persist a secret to %s: %s", path, e)
+
+
 # The generated admin password for the legacy single-user migration
 # (app.db.migrate_single_user_to_admin) is handed over the same way the
 # platform tokens are: as a 0600 file in the container's state dir (like
-# _TOKEN_FILE in app/xbox_auth.py / app/psn_auth.py). Never in a log line —
-# journald/docker logs are readable by anyone with host access and get pasted
-# into bug reports verbatim.
-ADMIN_PASSWORD_FILE = Path("/data/admin_initial_password.txt")
+# _TOKEN_FILE in app/platforms/xbox_auth.py / app/platforms/psn_auth.py).
+# Never in a log line — journald/docker logs are readable by anyone with host
+# access and get pasted into bug reports verbatim.
+ADMIN_PASSWORD_FILE = Path(config.DATA_DIR) / "admin_initial_password.txt"
 
 
 def admin_password_file_loader() -> list[str]:
@@ -175,8 +203,6 @@ def request_is_https(request) -> bool:
 
 def cookie_secure(request) -> bool:
     """Resolve config.COOKIE_SECURE against this request."""
-    from app import config
-
     if config.COOKIE_SECURE == "true":
         return True
     if config.COOKIE_SECURE == "false":
