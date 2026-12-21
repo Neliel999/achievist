@@ -1,5 +1,13 @@
 """Database layer, one module per aggregate.
 
+THE RULE: every SQL statement in the app lives in this package. Nothing
+outside ``app/db`` may call ``conn.execute``/``conn.cursor`` or hold a SQL
+string — routers, services, jobs and platform modules call the named
+functions below instead (orchestration belongs to ``app/services``, which
+also never writes SQL). grep guards this:
+
+    grep -rn "await conn.execute\\|cursor()" app --include=*.py   # only app/db
+
 The connection pool and the two row-fetching helpers live here; every query
 lives in the submodule named after the thing it is about:
 

@@ -13,9 +13,18 @@ from collections.abc import Awaitable, Callable
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app import backup, config, hltb as hltb_names
-from app.db import fetch, get_pool
-from app.db.art import set_sgdb_cover
-from app.db.games import set_igdb_aliases, set_igdb_id, update_hltb, upsert_igdb_game
+from app.db import get_pool
+from app.db.achievements import list_xbox_achievements_missing_icons, set_achievement_icon
+from app.db.art import clear_sgdb_covers, list_games_missing_sgdb_cover, set_sgdb_cover
+from app.db.games import (
+    list_games_missing_hltb,
+    list_games_needing_igdb_lookup,
+    list_igdb_games_needing_aliases,
+    set_igdb_aliases,
+    set_igdb_id,
+    update_hltb,
+    upsert_igdb_game,
+)
 from app.db.users import delete_expired_sessions
 from app.http import make_client
 
@@ -31,16 +40,7 @@ async def enrich_igdb(retry_failed: bool = False) -> None:
     from app.igdb import search_cover
     pool = await get_pool()
     async with pool.connection() as conn:
-        if retry_failed:
-            rows = await fetch(
-                conn,
-                "SELECT id, name, platform FROM platform_games WHERE (igdb_id IS NULL OR igdb_id = -1) AND total_achievements > 0",
-            )
-        else:
-            rows = await fetch(
-                conn,
-                "SELECT id, name, platform FROM platform_games WHERE igdb_id IS NULL AND total_achievements > 0",
-            )
+        rows = await list_games_needing_igdb_lookup(conn, include_failed=retry_failed)
     log.info("IGDB enrichment: %d games to look up", len(rows))
     sem = asyncio.Semaphore(5)
 
@@ -56,9 +56,7 @@ async def enrich_igdb(retry_failed: bool = False) -> None:
                     log.info("IGDB cover found for '%s'", row["name"])
                 else:
                     async with pool.connection() as conn:
-                        await conn.execute(
-                            "UPDATE platform_games SET igdb_id = -1 WHERE id = %s", (row["id"],)
-                        )
+                        await set_igdb_id(conn, row["id"], -1)
                 await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
             except Exception:
                 log.exception("IGDB lookup failed for %s", row["name"])
@@ -73,14 +71,7 @@ async def enrich_igdb_aliases() -> None:
     from app.igdb import fetch_aliases
     pool = await get_pool()
     async with pool.connection() as conn:
-        rows = await fetch(
-            conn,
-            """
-            SELECT id FROM igdb_games
-            WHERE aliases_fetched_at IS NULL
-              AND id IN (SELECT igdb_id FROM platform_games WHERE igdb_id > 0)
-            """,
-        )
+        rows = await list_igdb_games_needing_aliases(conn)
     log.info("IGDB alias enrichment: %d games to look up", len(rows))
     sem = asyncio.Semaphore(5)
 
@@ -110,23 +101,8 @@ async def enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
             # Re-fetch everything, including games that already have a cover —
             # used once after switching the SGDB source from Grids to Heroes,
             # since existing covers won't otherwise be revisited.
-            await conn.execute(
-                "UPDATE platform_games SET sgdb_cover_url = NULL WHERE total_achievements > 0"
-            )
-            rows = await fetch(
-                conn,
-                "SELECT id, name FROM platform_games WHERE total_achievements > 0",
-            )
-        elif retry_failed:
-            rows = await fetch(
-                conn,
-                "SELECT id, name FROM platform_games WHERE (sgdb_cover_url IS NULL OR sgdb_cover_url = '') AND total_achievements > 0",
-            )
-        else:
-            rows = await fetch(
-                conn,
-                "SELECT id, name FROM platform_games WHERE sgdb_cover_url IS NULL AND total_achievements > 0",
-            )
+            await clear_sgdb_covers(conn)
+        rows = await list_games_missing_sgdb_cover(conn, retry_failed=retry_failed, force=force)
     log.info("SGDB enrichment: %d games to look up", len(rows))
     sem = asyncio.Semaphore(3)
 
@@ -151,10 +127,7 @@ async def enrich_hltb() -> None:
 
     pool = await get_pool()
     async with pool.connection() as conn:
-        rows = await fetch(
-            conn,
-            "SELECT id, name FROM platform_games WHERE hltb_main IS NULL AND total_achievements > 0",
-        )
+        rows = await list_games_missing_hltb(conn)
 
     log.info("HLTB enrichment: %d games to look up", len(rows))
     hltb = HowLongToBeat(0.0)
@@ -219,15 +192,7 @@ async def enrich_exophase_360_icons() -> None:
 
         # Find ALL Xbox achievements without icons (earned and locked)
         async with pool.connection() as conn:
-            rows = await fetch(
-                conn,
-                """
-                SELECT a.id, a.name, pg.name AS game_name
-                FROM achievements a
-                JOIN platform_games pg ON pg.id = a.platform_game_id
-                WHERE pg.platform = 'xbox' AND a.icon_url IS NULL
-                """,
-            )
+            rows = await list_xbox_achievements_missing_icons(conn)
 
         if not rows:
             log.info("Exophase enrichment: no Xbox achievements missing icons")
@@ -266,10 +231,7 @@ async def enrich_exophase_360_icons() -> None:
                     slug = to_slug(ach["name"])
                     icon_url = icons.get(slug)
                     if icon_url:
-                        await conn.execute(
-                            "UPDATE achievements SET icon_url = %s WHERE id = %s",
-                            (icon_url, ach["id"]),
-                        )
+                        await set_achievement_icon(conn, ach["id"], icon_url)
                         updated += 1
 
         log.info("Exophase enrichment: updated %d achievement icons", updated)
