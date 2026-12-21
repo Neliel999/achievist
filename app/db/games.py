@@ -77,6 +77,8 @@ async def get_platform_game_by_key(conn, platform: str, platform_app_id: str) ->
         "FROM platform_games WHERE platform = %s AND platform_app_id = %s",
         platform, platform_app_id,
     )
+
+
 async def get_platform_game_platform_name(conn, platform_game_id: int) -> dict | None:
     """platform + name of one platform game, by id."""
     return await fetchrow(
@@ -155,7 +157,6 @@ async def set_igdb_aliases(conn, igdb_id: int, names: list[str]) -> None:
     )
 
 
-
 async def list_igdb_games_needing_aliases(conn) -> list[dict]:
     """IGDB games referenced by a matched platform game whose alternative
     names haven't been cached yet (feeds grouping suggestions)."""
@@ -182,6 +183,8 @@ async def update_hltb(conn, platform_game_id: int, main: float | None, extra: fl
         "UPDATE platform_games SET hltb_main=%s, hltb_extra=%s, hltb_complete=%s WHERE id=%s",
         (main, extra, complete, platform_game_id),
     )
+
+
 async def list_games_missing_hltb(conn) -> list[dict]:
     """Games with achievements whose HowLongToBeat lookup hasn't run yet."""
     return await fetch(
