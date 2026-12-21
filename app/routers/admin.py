@@ -1,8 +1,9 @@
 """Admin enrichment tools: HLTB, IGDB/SteamGridDB lookups and Exophase icons.
 
 Every route here is admin-only. The heavy lifting lives in app/jobs.py (the
-enrichment passes) and app/platforms/ (the scrapers); this module only exposes
-the manual re-run triggers.
+enrichment passes), app/services/enrichment.py (the manual icon import) and
+app/platforms/ (the scrapers); this module only exposes the triggers and
+parses their payloads.
 """
 
 import logging
@@ -13,22 +14,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import config, hltb as hltb_names
 from app.db import get_pool
-from app.db.achievements import (
-    list_game_achievement_ids,
-    set_achievement_icon,
-    upsert_achievement,
-    upsert_user_achievement,
-)
 from app.db.admin import (
     clear_exophase_icons,
     clear_hltb,
-    get_xbox_game_id_by_name,
-    list_achievements_of_xbox_game_name,
-    list_xbox_platform_games,
     reset_failed_igdb_ids,
 )
 from app.db.art import ART_FIELDS, set_game_art, set_sgdb_cover
-from app.db.games import list_xbox_owner_ids
 from app.deps import require_admin, require_user
 from app.http import make_client
 from app.jobs import (
@@ -44,6 +35,8 @@ from app.schemas.admin import (
     SgdbSearchResponse,
 )
 from app.schemas.common import StatusOk, SyncTriggerResponse
+from app.services import ServiceError
+from app.services import enrichment as enrichment_service
 
 log = logging.getLogger(__name__)
 
@@ -89,78 +82,14 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
     Accept a JSON body {game_name: str, icons: {achievement_name: icon_url}}
     and update matching achievements in the DB.
     """
-    from app.platforms.exophase import to_slug
-
     game_name = payload.get("game_name", "")
     icons: dict = payload.get("icons") or {}
     if not game_name or not icons:
         raise HTTPException(status_code=400, detail="game_name and icons required")
-
-    pool = await get_pool()
-    matched = None
-    async with pool.connection() as conn:
-        rows = await list_achievements_of_xbox_game_name(conn, game_name)
-
-    if not rows:
-        # Try slug match, then prefix match (e.g. DB "Guitar Hero III" vs Exophase "Guitar Hero III: Legends of Rock")
-        async with pool.connection() as conn:
-            all_games = await list_xbox_platform_games(conn)
-        db_slug = to_slug(game_name)
-        matched = next((g for g in all_games if to_slug(g["name"]) == db_slug), None)
-        if not matched:
-            matched = next((g for g in all_games if db_slug.startswith(to_slug(g["name"]) + "-") or to_slug(g["name"]).startswith(db_slug + "-")), None)
-        if not matched:
-            raise HTTPException(status_code=404, detail=f"No xbox game found matching '{game_name}'")
-        async with pool.connection() as conn:
-            rows = await list_game_achievement_ids(conn, matched["id"])
-
-    updated = 0
-    created = 0
-    slug_icons = {to_slug(k): v for k, v in icons.items()}
-
-    # Determine platform_game_id for potential inserts
-    async with pool.connection() as conn:
-        pg_row = await get_xbox_game_id_by_name(conn, game_name)
-        if not pg_row and matched:
-            pg_id = matched["id"]
-        elif pg_row:
-            pg_id = pg_row["id"]
-        else:
-            pg_id = None
-
-        # The account(s) that actually own this game, not just any xbox
-        # account. This used to be "SELECT ... LIMIT 1" — the first xbox
-        # linked_account by whatever order Postgres felt like, regardless
-        # of whether it had ever played this game. In a household with more
-        # than one Xbox account that silently attached every newly-created
-        # achievement row to the wrong person, whose stats then showed it
-        # forever "locked, no data" no matter what the right account had
-        # actually earned. A game can also legitimately be owned by more
-        # than one family member, so this creates a row for every real owner.
-        owner_ids = (await list_xbox_owner_ids(conn, pg_id)) if pg_id else []
-
-    async with pool.connection() as conn:
-        existing_slugs = {to_slug(ach["name"]) for ach in rows}
-        for ach in rows:
-            icon_url = slug_icons.get(to_slug(ach["name"]))
-            if icon_url:
-                await set_achievement_icon(conn, ach["id"], icon_url)
-                updated += 1
-
-        # Create achievements that don't exist in DB yet
-        if pg_id and owner_ids:
-            for name, icon_url in icons.items():
-                slug = to_slug(name)
-                if slug not in existing_slugs:
-                    synth_id = f"exo-{slug}"
-                    ach_id = await upsert_achievement(
-                        conn, pg_id, synth_id, name, None, icon_url, None, None
-                    )
-                    for linked_id in owner_ids:
-                        await upsert_user_achievement(conn, linked_id, ach_id, False, None)
-                    created += 1
-
-    return {"game_name": game_name, "achievements_found": len(rows), "icons_updated": updated, "achievements_created": created}
+    try:
+        return await enrichment_service.import_exophase_icons(game_name, icons)
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
 
 
 @router.post("/api/hltb-refresh", status_code=202, response_model=SyncTriggerResponse)
