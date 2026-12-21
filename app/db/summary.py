@@ -1,12 +1,12 @@
 """Home-page summary tiles: totals, per-platform rows, last syncs."""
 
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 
 
 async def get_summary_totals(conn, user_id: int) -> dict:
     """Lifetime totals across every game the user owns, plus a count of the
     games at 100%."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         """
         SELECT
@@ -31,7 +31,7 @@ async def get_summary_totals(conn, user_id: int) -> dict:
 
 async def get_summary_by_platform(conn, user_id: int) -> list[dict]:
     """Per-platform game counts, achievements and playtime for one user."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT
@@ -56,7 +56,7 @@ async def get_summary_by_platform(conn, user_id: int) -> list[dict]:
 
 async def get_summary_last_syncs(conn, user_id: int) -> list[dict]:
     """Last successful sync time per platform for one user's accounts."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT sr.platform, MAX(sr.finished_at) AS last_sync

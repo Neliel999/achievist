@@ -111,12 +111,14 @@ async def test_game_detail_body_validates(db_conn, client):
 
 async def test_game_achievements_body_validates(db_conn, client, monkeypatch):
     g = await _seed_library(db_conn, client)
-    import app.routers.games as games_router
+    import app.guide_links as guide_links_module
 
     async def _noop(*_a, **_k):
         return None
 
-    monkeypatch.setattr(games_router, "_maybe_schedule_guide_refresh", _noop)
+    # patch at the source module: the router calls guide_links.<name>, so a
+    # shadowed module global in the router can never mask the real call
+    monkeypatch.setattr(guide_links_module, "maybe_schedule_guide_refresh", _noop)
 
     a1 = await upsert_achievement(db_conn, g["steam"], "a1", "First Blood", None, None, 10, 42.5)
     a2 = await upsert_achievement(db_conn, g["steam"], "a2", "Second", None, None, None, None)
@@ -207,12 +209,12 @@ async def test_dismiss_and_ungroup_bodies_validate(db_conn, client):
 
 async def test_refresh_guide_links_body_validates(db_conn, client, monkeypatch):
     g = await _seed_library(db_conn, client)
-    import app.routers.games as games_router
+    import app.guide_links as guide_links_module
 
     async def _fake_refresh(_platform_game_id):
         return None
 
-    monkeypatch.setattr(games_router, "_refresh_guide_links", _fake_refresh)
+    monkeypatch.setattr(guide_links_module, "refresh_guide_links", _fake_refresh)
 
     resp = await client.post(f"/api/games/{g['steam']}/refresh-guide-links")
     assert resp.status_code == 200, resp.text

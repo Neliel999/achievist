@@ -1,11 +1,11 @@
 """Statistics page, milestones, chase list and the activity feed."""
 
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 
 
 async def get_statistics_general(conn, user_id: int) -> dict:
     """Lifetime totals and records for the statistics tiles."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         """
         SELECT
@@ -30,7 +30,7 @@ async def get_statistics_general(conn, user_id: int) -> dict:
 
 async def get_statistics_daily_max(conn, user_id: int) -> dict | None:
     """Best day by unlock count."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         """
         SELECT COUNT(*) AS cnt
@@ -46,7 +46,7 @@ async def get_statistics_daily_max(conn, user_id: int) -> dict | None:
 
 async def get_statistics_monthly_max(conn, user_id: int) -> dict | None:
     """Best month by unlock count."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         """
         SELECT COUNT(*) AS cnt
@@ -62,7 +62,7 @@ async def get_statistics_monthly_max(conn, user_id: int) -> dict | None:
 
 async def get_statistics_rarity(conn, user_id: int) -> list[dict]:
     """Unlocked-achievement counts per rarity tier, rarest tier first."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT tier, COUNT(*) AS cnt
@@ -90,7 +90,7 @@ async def get_statistics_rarity(conn, user_id: int) -> list[dict]:
 
 async def get_statistics_completion_dist(conn, user_id: int) -> list[dict]:
     """How many of the user's games sit in each completion bracket."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT bracket, COUNT(*) AS cnt
@@ -134,7 +134,7 @@ async def get_statistics_completion_dist(conn, user_id: int) -> list[dict]:
 
 async def get_statistics_platform_earned(conn, user_id: int) -> list[dict]:
     """Achievements earned per platform."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT pg.platform, SUM(ug.earned_achievements) AS earned
@@ -149,7 +149,7 @@ async def get_statistics_platform_earned(conn, user_id: int) -> list[dict]:
 
 async def get_statistics_progression(conn, user_id: int) -> list[dict]:
     """Unlocks per month, oldest first."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT DATE_TRUNC('month', ua.unlocked_at)::date AS month, COUNT(*) AS cnt
@@ -165,7 +165,7 @@ async def get_statistics_progression(conn, user_id: int) -> list[dict]:
 
 async def get_statistics_points_progression(conn, user_id: int) -> list[dict]:
     """Achievist points earned per month, oldest first."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT DATE_TRUNC('month', ua.unlocked_at)::date AS month,
@@ -183,7 +183,7 @@ async def get_statistics_points_progression(conn, user_id: int) -> list[dict]:
 
 async def get_statistics_on_this_day(conn, user_id: int) -> list[dict]:
     """Achievements unlocked on today's month/day in earlier years."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT ua.unlocked_at AS unlocked_at, a.name AS ach_name, a.icon_url AS ach_icon,
@@ -204,7 +204,7 @@ async def get_statistics_on_this_day(conn, user_id: int) -> list[dict]:
 
 async def get_statistics_best_day(conn, user_id: int) -> dict | None:
     """The single day with the most unlocks, with its count."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         """
         SELECT ua.unlocked_at::date AS day, COUNT(*) AS cnt
@@ -220,7 +220,7 @@ async def get_statistics_best_day(conn, user_id: int) -> dict | None:
 
 async def get_statistics_best_month(conn, user_id: int) -> dict | None:
     """The single month with the most unlocks, with its count."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         """
         SELECT DATE_TRUNC('month', ua.unlocked_at)::date AS month, COUNT(*) AS cnt
@@ -236,7 +236,7 @@ async def get_statistics_best_month(conn, user_id: int) -> dict | None:
 
 async def get_statistics_streak(conn, user_id: int) -> dict | None:
     """Longest run of consecutive days with at least one unlock."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         """
         WITH daily AS (
@@ -262,7 +262,7 @@ async def get_statistics_streak(conn, user_id: int) -> dict | None:
 
 async def get_statistics_platform_games(conn, user_id: int, platform: str) -> list[dict]:
     """Top games by completion on one platform, for the drilldown modal."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT pg.id AS platform_game_id,
@@ -284,7 +284,7 @@ async def get_statistics_platform_games(conn, user_id: int, platform: str) -> li
 
 async def get_milestone_totals(conn, user_id: int) -> dict:
     """The two counters the milestones panel compares its thresholds against."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         """
         SELECT
@@ -300,7 +300,7 @@ async def get_milestone_totals(conn, user_id: int) -> dict:
 
 async def list_milestone_unlocks(conn, user_id: int, thresholds: list[int]) -> list[dict]:
     """The nth unlocked achievements, for the requested milestone thresholds."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         WITH ordered AS (
@@ -324,7 +324,7 @@ async def list_milestone_unlocks(conn, user_id: int, thresholds: list[int]) -> l
 
 async def list_milestone_mastered(conn, user_id: int, thresholds: list[int]) -> list[dict]:
     """The nth mastered games, for the requested milestone thresholds."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         WITH mastered AS (
@@ -360,7 +360,7 @@ async def list_milestone_mastered(conn, user_id: int, thresholds: list[int]) -> 
 
 async def get_chase_list(conn, user_id: int, recent_games: int, per_game: int, total: int) -> list[dict]:
     """The rarest achievements still locked in the most recently played games."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         WITH recent AS (
@@ -412,7 +412,7 @@ async def get_chase_list(conn, user_id: int, recent_games: int, per_game: int, t
 
 async def get_activity_heatmap(conn, user_id: int) -> list[dict]:
     """Unlock count per day over the last 53 weeks, oldest first."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT ua.unlocked_at::date AS day, COUNT(*) AS cnt
@@ -429,7 +429,7 @@ async def get_activity_heatmap(conn, user_id: int) -> list[dict]:
 
 async def get_activity_playtime_total(conn, user_id: int) -> dict:
     """Total playtime across every game the user owns."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         "SELECT COALESCE(SUM(ug.playtime_minutes), 0) AS total FROM user_games ug "
         "JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s",
@@ -439,7 +439,7 @@ async def get_activity_playtime_total(conn, user_id: int) -> dict:
 
 async def get_activity_feed(conn, user_id: int) -> list[dict]:
     """The 40 most recent days with unlocks, newest first, with sample icons."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT pg.id AS platform_game_id, pg.name, pg.platform,

@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from app import auth, config
-from app.db import _fetchrow, get_pool, migrate_single_user_to_admin
+from app.db import fetchrow, get_pool, migrate_single_user_to_admin
 from app.db.accounts import upsert_account
 from app.db.users import create_user, get_user_by_username
 from app.main import app
@@ -138,7 +138,7 @@ async def test_migrate_single_user_to_admin_attaches_existing_data(db_conn):
     pool = await get_pool()
     # Simulates a pre-multi-user row (no user_id yet) — can't use
     # upsert_account() here since it now always requires a real user_id.
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "INSERT INTO linked_accounts (platform, external_id, display_name) "
         "VALUES ('steam', '111', 'Old Profile Name') RETURNING id",
@@ -153,7 +153,7 @@ async def test_migrate_single_user_to_admin_attaches_existing_data(db_conn):
     assert admin is not None
     assert admin["is_admin"] is True
 
-    row = await _fetchrow(db_conn, "SELECT user_id FROM linked_accounts WHERE id = %s", account_id)
+    row = await fetchrow(db_conn, "SELECT user_id FROM linked_accounts WHERE id = %s", account_id)
     assert row["user_id"] == admin["id"]
 
     # Second call is a no-op — a user already exists.
@@ -167,7 +167,7 @@ async def test_migrate_single_user_to_admin_noop_on_fresh_install(db_conn):
 
 async def _seed_legacy_row(db_conn) -> None:
     """Pre-multi-user data: a linked account with no user_id, nothing else."""
-    await _fetchrow(
+    await fetchrow(
         db_conn,
         "INSERT INTO linked_accounts (platform, external_id, display_name) "
         "VALUES ('steam', '111', 'Old Profile Name') RETURNING id",

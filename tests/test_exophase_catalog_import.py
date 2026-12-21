@@ -10,7 +10,7 @@ by hand (unlike the older /api/exophase-import-icons).
 import httpx
 
 from app import auth
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 from app.db.accounts import upsert_linked_account
 from app.db.achievements import upsert_achievement, upsert_user_achievement
 from app.db.games import upsert_platform_game, upsert_user_game
@@ -61,7 +61,7 @@ async def test_imports_full_catalog_and_skips_already_synced(monkeypatch, db_con
     assert body["exo_slug"] == "guitar-hero-hits-xbox-360"
     assert body["achievements_created"] == 1  # "Golden Fingers" already existed, skipped
 
-    rows = await _fetch(
+    rows = await fetch(
         db_conn,
         "SELECT a.platform_ach_id, a.icon_url, ua.unlocked, ua.linked_account_id "
         "FROM achievements a JOIN user_achievements ua ON ua.achievement_id = a.id "
@@ -140,7 +140,7 @@ async def test_no_owner_reports_an_error_instead_of_attaching_to_an_arbitrary_ac
     assert "No xbox account owns this game" in body["detail"]
     assert "error" not in body
 
-    count = await _fetchrow(
+    count = await fetchrow(
         db_conn, "SELECT count(*) AS n FROM achievements WHERE platform_game_id = %s", pg_id,
     )
     assert count["n"] == 0

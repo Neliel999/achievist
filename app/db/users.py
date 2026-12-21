@@ -1,10 +1,10 @@
 """Users, sessions and the shared display profile."""
 
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 
 
 async def count_users(conn) -> int:
-    row = await _fetchrow(conn, "SELECT COUNT(*) AS n FROM users")
+    row = await fetchrow(conn, "SELECT COUNT(*) AS n FROM users")
     return row["n"]
 
 
@@ -12,7 +12,7 @@ async def create_user(
     conn, username: str, password_hash: str, display_name: str | None = None,
     avatar_url: str | None = None, is_admin: bool = False,
 ) -> dict:
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         "INSERT INTO users (username, password_hash, display_name, avatar_url, is_admin) "
         "VALUES (%s, %s, %s, %s, %s) "
@@ -22,11 +22,11 @@ async def create_user(
 
 
 async def get_user_by_username(conn, username: str) -> dict | None:
-    return await _fetchrow(conn, "SELECT * FROM users WHERE username = %s", username)
+    return await fetchrow(conn, "SELECT * FROM users WHERE username = %s", username)
 
 
 async def list_users(conn) -> list[dict]:
-    return await _fetch(
+    return await fetch(
         conn,
         "SELECT id, username, display_name, avatar_url, is_admin, share_stats, created_at FROM users ORDER BY id",
     )
@@ -34,7 +34,7 @@ async def list_users(conn) -> list[dict]:
 
 async def list_visible_users(conn, requesting_user_id: int) -> list[dict]:
     """Users whose activity requesting_user_id may see: opted-in via share_stats, plus always themself."""
-    return await _fetch(
+    return await fetch(
         conn,
         "SELECT id, username, display_name, avatar_url FROM users WHERE share_stats = true OR id = %s",
         requesting_user_id,
@@ -63,7 +63,7 @@ async def create_session(conn, token: str, user_id: int, expires_at) -> None:
 
 
 async def get_session_user(conn, token: str) -> dict | None:
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         "SELECT u.id, u.username, u.display_name, u.avatar_url, u.background_url, u.is_admin, u.share_stats "
         "FROM sessions s JOIN users u ON u.id = s.user_id "
@@ -90,14 +90,14 @@ async def delete_expired_sessions(conn) -> int:
 
 
 async def get_profile(conn) -> dict:
-    row = await _fetchrow(conn, "SELECT display_name, avatar_url FROM profile WHERE id = 1")
+    row = await fetchrow(conn, "SELECT display_name, avatar_url FROM profile WHERE id = 1")
     return dict(row) if row else {"display_name": None, "avatar_url": None}
 
 
 async def update_profile(conn, display_name: str | None, avatar_url: str | None) -> dict:
     """Overwrites both fields (not a partial patch) — pass None to clear a field
     back to its default, since the caller always submits the whole form."""
-    row = await _fetchrow(
+    row = await fetchrow(
         conn,
         """
         UPDATE profile SET display_name = %s, avatar_url = %s
@@ -116,5 +116,5 @@ async def get_first_admin_id(conn) -> int | None:
     this account (see config.env_seed_accounts), and skips seeding entirely
     while no admin exists yet.
     """
-    row = await _fetchrow(conn, "SELECT id FROM users WHERE is_admin ORDER BY id LIMIT 1")
+    row = await fetchrow(conn, "SELECT id FROM users WHERE is_admin ORDER BY id LIMIT 1")
     return row["id"] if row else None

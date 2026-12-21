@@ -13,7 +13,7 @@ from datetime import timedelta
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app import backup, config, jobs
-from app.sync import run_sync
+from app.sync import SyncService
 
 
 def _by_func(scheduler: AsyncIOScheduler) -> dict:
@@ -22,23 +22,33 @@ def _by_func(scheduler: AsyncIOScheduler) -> dict:
 
 def test_schedule_jobs_registers_the_periodic_set():
     scheduler = AsyncIOScheduler()  # fresh and deliberately NOT started
-    jobs.schedule_jobs(scheduler)
+    sync_service = SyncService()  # the injected service, not a module global
+    jobs.schedule_jobs(scheduler, sync_service)
 
     scheduled = _by_func(scheduler)
     assert len(scheduled) == 3, f"expected 3 jobs, got {sorted(f.__name__ for f in scheduled)}"
     assert set(scheduled) == {
         jobs._purge_expired_sessions,
-        run_sync,
+        sync_service.run,
         backup.create_backup_safe,
     }
 
     assert scheduled[jobs._purge_expired_sessions].trigger.interval == timedelta(hours=24)
-    assert scheduled[run_sync].trigger.interval == timedelta(hours=config.SYNC_INTERVAL_HOURS)
+    assert scheduled[sync_service.run].trigger.interval == timedelta(hours=config.SYNC_INTERVAL_HOURS)
     assert scheduled[backup.create_backup_safe].trigger.interval == timedelta(
         hours=config.BACKUP_INTERVAL_HOURS
     )
 
     assert not scheduler.running, "schedule_jobs must not start the scheduler"
+
+
+def test_register_subscribes_kick_enrichment_to_the_service():
+    """jobs.register() is how sync's post-run hook reaches the enrichment kick
+    without sync importing jobs (the cycle this breaks)."""
+    sync_service = SyncService()
+    assert sync_service.on_finished == []
+    jobs.register(sync_service)
+    assert sync_service.on_finished == [jobs.kick_enrichment]
 
 
 # ── Task supervisor: spawn() and kick_enrichment() ───────────────────────────

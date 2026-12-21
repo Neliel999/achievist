@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.db import get_pool
 from app.db.leaderboard import get_game_comparison, get_leaderboard, get_shared_games
 from app.deps import require_user
-from app.guide_links import _maybe_schedule_guide_refresh
+from app.guide_links import maybe_schedule_guide_refresh
 from app.schemas.leaderboard import GameComparison, LeaderboardResponse, SharedGamesResponse
 
 router = APIRouter()
@@ -49,7 +49,7 @@ async def leaderboard_games(platform: str | None = None, user: dict = Depends(re
 async def compare_game_achievements(platform_game_id: int, user: dict = Depends(require_user)):
     pool = await get_pool()
     async with pool.connection() as conn:
-        await _maybe_schedule_guide_refresh(conn, platform_game_id)
+        await maybe_schedule_guide_refresh(conn, platform_game_id)
         result = await get_game_comparison(conn, user["id"], platform_game_id)
     if not result:
         raise HTTPException(status_code=404, detail="Game not found in your library")

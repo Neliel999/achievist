@@ -95,11 +95,11 @@ async def migrate_single_user_to_admin(
     import secrets
 
     async with pool.connection() as conn:
-        existing = await _fetchrow(conn, "SELECT COUNT(*) AS n FROM users")
+        existing = await fetchrow(conn, "SELECT COUNT(*) AS n FROM users")
         if existing["n"] > 0:
             if not password:
                 return None
-            admin = await _fetchrow(
+            admin = await fetchrow(
                 conn,
                 "SELECT id, password_hash FROM users WHERE is_admin ORDER BY id LIMIT 1",
             )
@@ -122,7 +122,7 @@ async def migrate_single_user_to_admin(
             )
             return password
 
-        has_data = await _fetchrow(
+        has_data = await fetchrow(
             conn,
             "SELECT (EXISTS (SELECT 1 FROM linked_accounts) OR "
             "EXISTS (SELECT 1 FROM profile WHERE display_name IS NOT NULL OR avatar_url IS NOT NULL)) AS has_data"
@@ -130,7 +130,7 @@ async def migrate_single_user_to_admin(
         if not has_data["has_data"]:
             return None
 
-        profile_row = await _fetchrow(conn, "SELECT display_name, avatar_url FROM profile WHERE id = 1")
+        profile_row = await fetchrow(conn, "SELECT display_name, avatar_url FROM profile WHERE id = 1")
         # An empty ADMIN_PASSWORD means "unset", same as the env default.
         if not password:
             generated = secrets.token_urlsafe(12)
@@ -141,7 +141,7 @@ async def migrate_single_user_to_admin(
                 )
                 return None
             password = generated
-        user = await _fetchrow(
+        user = await fetchrow(
             conn,
             "INSERT INTO users (username, password_hash, display_name, avatar_url, is_admin) "
             "VALUES ('admin', %s, %s, %s, TRUE) RETURNING id",
@@ -153,13 +153,13 @@ async def migrate_single_user_to_admin(
         return password
 
 
-async def _fetchrow(conn, query: str, *args):
+async def fetchrow(conn, query: str, *args):
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(query, args)
         return await cur.fetchone()
 
 
-async def _fetch(conn, query: str, *args):
+async def fetch(conn, query: str, *args):
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(query, args)
         return await cur.fetchall()

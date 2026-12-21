@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 from app.db.accounts import upsert_linked_account
 from app.db.achievements import upsert_achievement
 from app.db.games import upsert_platform_game, upsert_user_game
@@ -124,7 +124,7 @@ async def _sync(conn) -> int:
 
 
 async def _user_game(conn, linked_id: int) -> dict:
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         "SELECT ug.playtime_minutes, ug.last_played_at, ug.earned_achievements FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "
@@ -134,7 +134,7 @@ async def _user_game(conn, linked_id: int) -> dict:
 
 
 async def _trophies(conn) -> list[dict]:
-    return await _fetch(
+    return await fetch(
         conn,
         "SELECT a.name, a.description, a.icon_url FROM achievements a "
         "JOIN platform_games pg ON pg.id = a.platform_game_id "
@@ -162,7 +162,7 @@ async def test_sync_stores_trophy_details_and_play_time(psn_api, db_conn):
         ("First Steps", "Finish the tutorial", "https://icon/0.png"),
         ("Seasoned", "Beat the game on Hard", "https://icon/1.png"),
     ]
-    unlocks = await _fetch(
+    unlocks = await fetch(
         db_conn,
         "SELECT ua.unlocked, ua.unlocked_at FROM user_achievements ua "
         "JOIN achievements a ON a.id = ua.achievement_id "
@@ -177,7 +177,7 @@ async def test_sync_stores_trophy_details_and_play_time(psn_api, db_conn):
     # Both regional releases count; the collection and the unrecognised title don't.
     assert game["playtime_minutes"] == (12 * 60 + 30) + 65
     assert game["last_played_at"] == datetime(2026, 10, 25, 21, 15, 30, 120000, tzinfo=timezone.utc)
-    console = await _fetchrow(
+    console = await fetchrow(
         db_conn,
         "SELECT pg.psn_console FROM platform_games pg WHERE pg.platform_app_id = %s",
         GAME,

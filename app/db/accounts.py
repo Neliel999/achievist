@@ -2,11 +2,11 @@
 
 from psycopg.types.json import Jsonb
 
-from app.db import _fetch, _fetchrow
+from app.db import fetch, fetchrow
 
 
 async def upsert_linked_account(conn, user_id: int, platform: str, external_id: str) -> int:
-    row = await _fetchrow(
+    row = await fetchrow(
         conn,
         """
         INSERT INTO linked_accounts (user_id, platform, external_id, display_name)
@@ -21,7 +21,7 @@ async def upsert_linked_account(conn, user_id: int, platform: str, external_id: 
 
 async def list_accounts(conn, user_id: int) -> list[dict]:
     """Return this user's connected accounts with their credentials and status."""
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT id, platform, external_id, display_name, enabled,
@@ -42,7 +42,7 @@ async def list_all_accounts(conn) -> list[dict]:
     the log buffer, never to return them. Never used by a request handler
     acting on behalf of one logged-in user.
     """
-    return await _fetch(
+    return await fetch(
         conn,
         """
         SELECT id, user_id, platform, external_id, display_name, enabled,
@@ -55,7 +55,7 @@ async def list_all_accounts(conn) -> list[dict]:
 
 async def get_account(conn, account_id: int, user_id: int) -> dict | None:
     """user_id is required so one user can't fetch/act on another's account by guessing its id."""
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         """
         SELECT id, platform, external_id, display_name, enabled,
@@ -67,7 +67,7 @@ async def get_account(conn, account_id: int, user_id: int) -> dict | None:
 
 
 async def get_account_by_key(conn, user_id: int, platform: str, external_id: str) -> dict | None:
-    return await _fetchrow(
+    return await fetchrow(
         conn,
         "SELECT id, platform, external_id, credentials FROM linked_accounts "
         "WHERE user_id = %s AND platform = %s AND external_id = %s",
@@ -78,7 +78,7 @@ async def get_account_by_key(conn, user_id: int, platform: str, external_id: str
 async def upsert_account(conn, user_id: int, platform: str, external_id: str,
                          credentials: dict, display_name: str | None = None) -> int:
     """Create or update a connected account, storing credentials as JSONB."""
-    row = await _fetchrow(
+    row = await fetchrow(
         conn,
         """
         INSERT INTO linked_accounts (user_id, platform, external_id, display_name, credentials, enabled, status)
@@ -130,7 +130,7 @@ async def delete_account(conn, account_id: int, user_id: int) -> None:
 
 
 async def account_exists(conn, user_id: int, platform: str) -> bool:
-    row = await _fetchrow(
+    row = await fetchrow(
         conn, "SELECT 1 AS x FROM linked_accounts WHERE user_id = %s AND platform = %s LIMIT 1",
         user_id, platform,
     )
@@ -147,7 +147,7 @@ async def set_account_credentials(conn, account_id: int, credentials: dict) -> N
 
 async def start_sync_run(conn, platform: str, linked_account_id: int | None) -> int | None:
     """Open a sync_runs row for this platform account; None when the id is unset."""
-    row = await _fetchrow(
+    row = await fetchrow(
         conn,
         "INSERT INTO sync_runs (platform, linked_account_id, started_at, status) "
         "VALUES (%s, %s, now(), 'running') RETURNING id",

@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from app import auth
-from app.db import _fetchrow
+from app.db import fetchrow
 from app.db.accounts import upsert_account
 from app.db.games import upsert_platform_game, upsert_user_game
 from app.db.users import create_user
@@ -38,7 +38,7 @@ async def _login(db_conn, client) -> int:
 
 
 async def _pct(db_conn, platform_app_id: str) -> float:
-    row = await _fetchrow(
+    row = await fetchrow(
         db_conn,
         "SELECT ug.completion_pct FROM user_games ug "
         "JOIN platform_games pg ON pg.id = ug.platform_game_id "
