@@ -99,7 +99,7 @@ def _handler(game_list_status: int = 200, profile_status: int = 200):
 @pytest.fixture
 def psn_api(monkeypatch):
     """Route the PSN sync to a stub API: call the returned function with a handler."""
-    async def fake_token():
+    async def fake_token(*_a, **_k):
         return "token"
 
     monkeypatch.setattr(psn, "get_access_token", fake_token)

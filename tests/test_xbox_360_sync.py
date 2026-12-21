@@ -96,7 +96,7 @@ async def test_a_failed_achievement_fetch_does_not_erase_or_fabricate_data(monke
         ),
     )
 
-    async def fake_get_tokens(refresh_token):
+    async def fake_get_tokens(refresh_token, *_a, **_k):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=XUID)
 
     monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
@@ -173,7 +173,7 @@ async def test_a_later_successful_sync_picks_up_the_new_unlock(monkeypatch, db_c
 
     real_async_client = httpx.AsyncClient
 
-    async def fake_get_tokens(refresh_token):
+    async def fake_get_tokens(refresh_token, *_a, **_k):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=XUID)
 
     monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
@@ -245,7 +245,7 @@ async def test_a_1753_placeholder_from_xbox_itself_is_stored_as_unlocked_with_no
 
     real_async_client = httpx.AsyncClient
 
-    async def fake_get_tokens(refresh_token):
+    async def fake_get_tokens(refresh_token, *_a, **_k):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=XUID)
 
     monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
@@ -293,7 +293,7 @@ async def test_360_achievement_icon_is_built_from_title_and_image_ids(monkeypatc
 
     real_async_client = httpx.AsyncClient
 
-    async def fake_get_tokens(refresh_token):
+    async def fake_get_tokens(refresh_token, *_a, **_k):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=XUID)
 
     monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)

@@ -8,6 +8,8 @@ run, or triggered by an admin route.
 import asyncio
 import logging
 
+from functools import partial
+
 from collections.abc import Awaitable, Callable
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -208,70 +210,70 @@ async def _enrich_exophase_360_icons(client_factory: HttpClientFactory | None = 
         log.exception("Exophase games list fetch failed")
         return
 
-        # Build title→exo_game map for ALL games
-        exo_by_title: dict[str, dict] = {}
-        for g in exo_games:
-            exo_by_title[_to_slug(g["title"])] = g
+    # Build title→exo_game map for ALL games
+    exo_by_title: dict[str, dict] = {}
+    for g in exo_games:
+        exo_by_title[_to_slug(g["title"])] = g
 
-        if not exo_by_title:
-            return
+    if not exo_by_title:
+        return
 
-        # Find ALL Xbox achievements without icons (earned and locked)
-        async with pool.connection() as conn:
-            rows = await _fetch(
-                conn,
-                """
-                SELECT a.id, a.name, pg.name AS game_name
-                FROM achievements a
-                JOIN platform_games pg ON pg.id = a.platform_game_id
-                WHERE pg.platform = 'xbox' AND a.icon_url IS NULL
-                """,
+    # Find ALL Xbox achievements without icons (earned and locked)
+    async with pool.connection() as conn:
+        rows = await _fetch(
+            conn,
+            """
+            SELECT a.id, a.name, pg.name AS game_name
+            FROM achievements a
+            JOIN platform_games pg ON pg.id = a.platform_game_id
+            WHERE pg.platform = 'xbox' AND a.icon_url IS NULL
+            """,
+        )
+
+    if not rows:
+        log.info("Exophase enrichment: no Xbox achievements missing icons")
+        return
+
+    log.info("Exophase enrichment: %d Xbox achievements missing icons", len(rows))
+
+    # Group achievements by game name
+    by_game: dict[str, list[dict]] = {}
+    for row in rows:
+        by_game.setdefault(row["game_name"], []).append(row)
+
+    updated = 0
+    for game_name, achs in by_game.items():
+        db_slug = _to_slug(game_name)
+        exo_slug = _EXOPHASE_TITLE_ALIASES.get(db_slug, db_slug)
+        exo_game = exo_by_title.get(exo_slug)
+        if not exo_game:
+            continue
+
+        try:
+            icons = await exo.fetch_earned_icons(
+                exo_game["master_playerid"], exo_game["master_id"]
             )
+        except Exception:
+            log.exception("Exophase earned fetch failed for %s", game_name)
+            continue
 
-        if not rows:
-            log.info("Exophase enrichment: no Xbox achievements missing icons")
-            return
+        if not icons:
+            continue
 
-        log.info("Exophase enrichment: %d Xbox achievements missing icons", len(rows))
+        await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
 
-        # Group achievements by game name
-        by_game: dict[str, list[dict]] = {}
-        for row in rows:
-            by_game.setdefault(row["game_name"], []).append(row)
+        async with pool.connection() as conn:
+            for ach in achs:
+                slug = _to_slug(ach["name"])
+                icon_url = icons.get(slug)
+                if icon_url:
+                    await conn.execute(
+                        "UPDATE achievements SET icon_url = %s WHERE id = %s",
+                        (icon_url, ach["id"]),
+                    )
+                    updated += 1
 
-        updated = 0
-        for game_name, achs in by_game.items():
-            db_slug = _to_slug(game_name)
-            exo_slug = _EXOPHASE_TITLE_ALIASES.get(db_slug, db_slug)
-            exo_game = exo_by_title.get(exo_slug)
-            if not exo_game:
-                continue
-
-            try:
-                icons = await exo.fetch_earned_icons(
-                    exo_game["master_playerid"], exo_game["master_id"]
-                )
-            except Exception:
-                log.exception("Exophase earned fetch failed for %s", game_name)
-                continue
-
-            if not icons:
-                continue
-
-            await asyncio.sleep(config.REQUEST_DELAY_SECONDS)
-
-            async with pool.connection() as conn:
-                for ach in achs:
-                    slug = _to_slug(ach["name"])
-                    icon_url = icons.get(slug)
-                    if icon_url:
-                        await conn.execute(
-                            "UPDATE achievements SET icon_url = %s WHERE id = %s",
-                            (icon_url, ach["id"]),
-                        )
-                        updated += 1
-
-        log.info("Exophase enrichment: updated %d achievement icons", updated)
+    log.info("Exophase enrichment: updated %d achievement icons", updated)
 
 
 async def _purge_expired_sessions() -> None:
@@ -353,13 +355,11 @@ def kick_job(name: str, job: Callable[[], Awaitable[None]]) -> None:
 
 def kick_enrichment(client_factory: HttpClientFactory | None = None) -> None:
     """Kick every enrichment job once; a job already running is skipped."""
-    from functools import partial
-
     for name, job in _ENRICHMENT_JOBS.items():
         kick_job(name, partial(job, client_factory=client_factory))
 
 
-def schedule_jobs(scheduler) -> None:
+def schedule_jobs(scheduler, client_factory=None) -> None:
     """Register the periodic jobs on `scheduler`; starting it is not our call.
 
     Kept separate from register_jobs() so the job set can be inspected without
@@ -371,14 +371,14 @@ def schedule_jobs(scheduler) -> None:
     from app.sync import run_sync
 
     scheduler.add_job(_purge_expired_sessions, "interval", hours=24)
-    scheduler.add_job(run_sync, "interval", hours=config.SYNC_INTERVAL_HOURS)
+    scheduler.add_job(partial(run_sync, client_factory=client_factory), "interval", hours=config.SYNC_INTERVAL_HOURS)
     scheduler.add_job(backup.create_backup_safe, "interval", hours=config.BACKUP_INTERVAL_HOURS)
 
 
-async def register_jobs() -> None:
+async def register_jobs(client_factory=None) -> None:
     """Run the boot sweep, then schedule the periodic jobs and start up."""
     await _purge_expired_sessions()
-    schedule_jobs(_scheduler)
+    schedule_jobs(_scheduler, client_factory)
     _scheduler.start()
 
 

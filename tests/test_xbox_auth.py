@@ -91,6 +91,28 @@ async def test_intermediate_answers_stay_pending(monkeypatch, error):
     assert await xbox_auth.poll_device_flow(_DEVICE_CODE, client_factory=factory) is None
 
 
+async def test_get_tokens_threads_the_injected_factory_through_every_hop(monkeypatch):
+    """DI contract: the factory passed to get_tokens must serve ALL token hops
+    (MS -> XBL -> XSTS) — none may fall back to a real client."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        host = request.url.host
+        if "login.microsoftonline.com" in host:
+            return httpx.Response(200, json={"access_token": "ms-tok", "refresh_token": _STUB_REFRESH_TOKEN})
+        if "user.auth.xboxlive.com" in host:
+            return httpx.Response(200, json={"Token": "xbl-tok", "DisplayClaims": {"xui": [{"uhs": "uhs"}]}})
+        if "xsts.auth.xboxlive.com" in host:
+            return httpx.Response(200, json={"Token": "xsts-tok", "DisplayClaims": {"xui": [{"uhs": "uhs", "xid": "123"}]}})
+        raise AssertionError(f"unexpected request: {request.url}")
+
+    factory, seen = mock_client_factory(handler)
+    tokens = await xbox_auth.get_tokens(_STUB_REFRESH_TOKEN, client_factory=factory)
+    assert tokens.xuid == "123"
+    assert len(seen) == 3
+    assert [r.url.host for r in seen] == [
+        "login.microsoftonline.com", "user.auth.xboxlive.com", "xsts.auth.xboxlive.com",
+    ]
+
+
 # --- the other payload-embedding raises -------------------------------------
 
 async def test_device_code_failure_reports_only_the_oauth_error(monkeypatch):

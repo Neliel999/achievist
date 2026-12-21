@@ -317,7 +317,7 @@ async def test_fetch_profile_game_stats_single_page_not_refetched(monkeypatch):
 async def test_sync_writes_profile_playtime(monkeypatch, db_conn):
     _patch_gog_http(monkeypatch)
 
-    async def user_data(token):
+    async def user_data(token, *_a, **_k):
         return {"userId": "goguser1", "username": "goguser"}
 
     async def stats(client, username):

@@ -205,7 +205,7 @@ class PSNPlatform(Platform):
         online_id = account["external_id"]
         delay = config.REQUEST_DELAY_SECONDS
 
-        access_token = await get_access_token()
+        access_token = await get_access_token(self._factory)
         headers = auth_headers(access_token)
 
         linked_id = await upsert_linked_account(conn, account["user_id"], "psn", online_id)

@@ -112,7 +112,7 @@ async def lifespan(app: FastAPI):
     # too would run every enrichment job twice at boot.
     jobs.spawn(run_sync(client_factory=app.state.client_factory), name="sync:boot")
 
-    await jobs.register_jobs()
+    await jobs.register_jobs(app.state.client_factory)
 
     yield
 

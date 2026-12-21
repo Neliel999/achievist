@@ -118,7 +118,7 @@ async def get_access_token(client_factory: HttpClientFactory | None = None) -> s
 
 async def service_ticket_valid(client_factory: HttpClientFactory | None = None) -> bool:
     try:
-        await get_access_token()
+        await get_access_token(client_factory)
         return True
     except Exception:
         return False

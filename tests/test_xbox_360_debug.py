@@ -63,7 +63,7 @@ async def test_debug_checks_the_games_actual_owner_not_the_signed_in_account(
         lambda **kw: real_async_client(transport=httpx.MockTransport(_handler)),
     )
 
-    async def fake_get_tokens(refresh_token):
+    async def fake_get_tokens(refresh_token, *_a, **_k):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=SIGNED_IN_XUID)
 
     monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
@@ -104,7 +104,7 @@ async def test_explicit_xuid_overrides_owner_lookup(monkeypatch, db_conn):
         lambda **kw: real_async_client(transport=httpx.MockTransport(_handler)),
     )
 
-    async def fake_get_tokens(refresh_token):
+    async def fake_get_tokens(refresh_token, *_a, **_k):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=SIGNED_IN_XUID)
 
     monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)
@@ -168,7 +168,7 @@ async def test_debug_surfaces_a_second_titleid_holding_the_missing_achievements(
         lambda **kw: real_async_client(transport=httpx.MockTransport(_handler_with_split_titles)),
     )
 
-    async def fake_get_tokens(refresh_token):
+    async def fake_get_tokens(refresh_token, *_a, **_k):
         return XboxTokens(xsts_token="t", user_hash="h", xuid=SIGNED_IN_XUID)
 
     monkeypatch.setattr("app.xbox_auth.get_tokens", fake_get_tokens)

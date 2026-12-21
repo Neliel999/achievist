@@ -193,7 +193,7 @@ class GOGPlatform(Platform):
 
     async def sync(self, account: dict, conn) -> None:
         credentials = account.get("credentials") or {}
-        access_token, new_credentials = await gog_auth.get_access_token(credentials)
+        access_token, new_credentials = await gog_auth.get_access_token(credentials, self._factory)
         if new_credentials != credentials and account.get("id"):
             # Persist the (possibly rotated) refresh token / fresh access token.
             await set_account_credentials(conn, account["id"], new_credentials)
@@ -209,7 +209,7 @@ class GOGPlatform(Platform):
         async with self._http() as client:
             owned = await fetch_owned_product_ids(client, access_token)
             log.info("gog: %d owned products", len(owned))
-            user_data = await gog_auth.fetch_user_data(access_token)
+            user_data = await gog_auth.fetch_user_data(access_token, self._factory)
             username = str(user_data.get("username") or "")
             playtime_by_product: dict[str, dict] = {}
             if username:

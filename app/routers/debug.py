@@ -53,7 +53,7 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
     refresh_token = config.XBOX_REFRESH_TOKEN or load_refresh_token()
     if not refresh_token:
         raise HTTPException(status_code=400, detail="Xbox not configured")
-    tokens = await get_tokens(refresh_token)
+    tokens = await get_tokens(refresh_token, client_factory)
 
     # Explicit ?xuid= wins; otherwise check every account that actually owns
     # this game (usually one, but nothing stops two family members owning

@@ -96,7 +96,7 @@ class XboxPlatform(Platform):
         if not refresh_token:
             raise RuntimeError("Xbox not signed in — use 'Sign in with Xbox' to connect the backend account.")
 
-        tokens = await get_tokens(refresh_token)
+        tokens = await get_tokens(refresh_token, self._factory)
         delay = config.REQUEST_DELAY_SECONDS
 
         target = (account.get("external_id") or "").strip()
@@ -105,7 +105,7 @@ class XboxPlatform(Platform):
         elif target.isdigit():
             xuid = target                                     # already an XUID
         else:
-            xuid = await resolve_gamertag(tokens, target)     # gamertag → XUID
+            xuid = await resolve_gamertag(tokens, target, self._factory)  # gamertag → XUID
 
         # Always key data by XUID so the same person added via sign-in and/or a
         # gamertag collapses into one account instead of duplicating the library.
