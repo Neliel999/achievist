@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from app import milestones as milestones_def
 from app.db import achievements as ach_db
 from app.db import admin as admin_db
 from app.db import games as games_db
@@ -148,21 +149,30 @@ async def test_get_statistics_tolerates_null_aggregates(stats_pool, monkeypatch)
 async def test_get_milestones_reached_next_and_points(stats_pool, monkeypatch):
     monkeypatch.setattr(stat_db, "get_milestone_totals", returning({"unlocked": 1200, "mastered": 12}))
 
+    # Expectations derive from the milestone tables themselves, so editing
+    # app/milestones.py doesn't break this response-shaping test.
+    ach_thresholds = [t for t, _ in milestones_def.ACHIEVEMENT_MILESTONES if t <= 1200]
+    mas_thresholds = [t for t, _ in milestones_def.MASTERED_MILESTONES if t <= 12]
+    ach_tiers = dict(milestones_def.ACHIEVEMENT_MILESTONES)
+    mas_tiers = dict(milestones_def.MASTERED_MILESTONES)
+    ach_next = next(t for t, _ in milestones_def.ACHIEVEMENT_MILESTONES if t > 1200)
+    mas_next = next(t for t, _ in milestones_def.MASTERED_MILESTONES if t > 12)
+
     async def fake_unlocks(conn, user_id, thresholds):
-        assert thresholds == [100, 250, 500, 1000]
+        assert thresholds == ach_thresholds
         return [
-            {"n": 100, "unlocked_at": datetime(2025, 3, 1), "achievement_name": "A100",
+            {"n": ach_thresholds[0], "unlocked_at": datetime(2025, 3, 1), "achievement_name": "A-first",
              "game_name": "G1", "platform": "steam", "icon_url": "i1"},
-            {"n": 1000, "unlocked_at": datetime(2026, 1, 1), "achievement_name": "A1000",
+            {"n": ach_thresholds[-1], "unlocked_at": datetime(2026, 1, 1), "achievement_name": "A-last",
              "game_name": "G2", "platform": "xbox", "icon_url": "i2"},
         ]
 
     async def fake_mastered(conn, user_id, thresholds):
-        assert thresholds == [1, 5, 10]
+        assert thresholds == mas_thresholds
         return [
             {"n": n, "reached_at": datetime(2026, 1, 1), "game_name": f"G{n}",
              "platform": "steam", "icon_url": None}
-            for n in (1, 5, 10)
+            for n in mas_thresholds
         ]
 
     monkeypatch.setattr(stat_db, "list_milestone_unlocks", fake_unlocks)
@@ -173,17 +183,23 @@ async def test_get_milestones_reached_next_and_points(stats_pool, monkeypatch):
     ach = result["achievements"]
     # reached lists newest threshold first; milestones without a timestamped
     # crossing point still appear, just without the detail fields
-    assert [m["threshold"] for m in ach["reached"]] == [1000, 500, 250, 100]
+    assert [m["threshold"] for m in ach["reached"]] == list(reversed(ach_thresholds))
     assert ach["reached"][1]["reached_at"] is None
     assert ach["reached"][1]["achievement_name"] is None
-    assert ach["reached"][0]["achievement_name"] == "A1000"
-    assert ach["next"] == {"threshold": 2500, "current": 1200, "remaining": 1300, "tier": "gold", "points": 2500}
-    assert ach["points_earned"] == 100 + 250 + 500 + 1000
+    assert ach["reached"][0]["achievement_name"] == "A-last"
+    assert ach["next"] == {
+        "threshold": ach_next, "current": 1200, "remaining": ach_next - 1200,
+        "tier": ach_tiers[ach_next], "points": milestones_def.achievement_milestone_points(ach_next),
+    }
+    assert ach["points_earned"] == sum(milestones_def.achievement_milestone_points(t) for t in ach_thresholds)
 
     mas = result["mastered"]
-    assert [m["threshold"] for m in mas["reached"]] == [10, 5, 1]
-    assert mas["next"] == {"threshold": 25, "current": 12, "remaining": 13, "tier": "silver", "points": 2500}
-    assert mas["points_earned"] == (1 + 5 + 10) * 100
+    assert [m["threshold"] for m in mas["reached"]] == list(reversed(mas_thresholds))
+    assert mas["next"] == {
+        "threshold": mas_next, "current": 12, "remaining": mas_next - 12,
+        "tier": mas_tiers[mas_next], "points": milestones_def.mastered_milestone_points(mas_next),
+    }
+    assert mas["points_earned"] == sum(milestones_def.mastered_milestone_points(t) for t in mas_thresholds)
 
 
 async def test_get_chase_list_uses_caps_and_returns_rows(stats_pool, monkeypatch):
