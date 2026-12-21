@@ -181,7 +181,7 @@ async def test_xbox_dedup_games_shape(db_conn, client):
 async def test_service_status_and_ticket(db_conn, client, monkeypatch):
     await _login(db_conn, client)
 
-    async def fake_valid():
+    async def fake_valid(*_a, **_k):
         return True
 
     import app.psn_auth as psn_auth
@@ -198,7 +198,7 @@ async def test_service_status_and_ticket(db_conn, client, monkeypatch):
     assert resp.json() == {"signed_in": True}
     ServiceStatus.model_validate(resp.json())
 
-    async def fake_exchange(npsso):
+    async def fake_exchange(npsso, *_a, **_k):
         assert npsso == "a" * 64
 
     monkeypatch.setattr(psn_auth, "exchange_npsso", fake_exchange)

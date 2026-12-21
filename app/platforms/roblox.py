@@ -8,7 +8,6 @@ from app import config
 from app.db.accounts import upsert_linked_account
 from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
 from app.db.games import upsert_platform_game, upsert_user_game
-from app.http import make_client
 from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
@@ -36,7 +35,7 @@ class RobloxPlatform(Platform):
         username = account["external_id"]
         delay = config.REQUEST_DELAY_SECONDS
 
-        async with make_client() as client:
+        async with self._http() as client:
             resp = await client.post(
                 f"{_USERS}/usernames/users",
                 json={"usernames": [username], "excludeBannedUsers": True},

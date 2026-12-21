@@ -1,14 +1,16 @@
 """Image proxy route: allowlist, per-IP budget and disk cache in app/imgproxy.py."""
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from app import imgproxy
+from app.deps import get_client_factory
+from app.http import HttpClientFactory
 
 router = APIRouter()
 
 
 @router.get("/api/img")
-async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
+async def proxy_image(request: Request, url: str = Query(..., max_length=2048), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """Proxy a remote image through the backend (allowlist + disk cache in
     app/imgproxy.py), so clients that cannot reach the CDN directly still
     see covers/icons. Non-allowlisted hosts are rejected with 400, and the
@@ -26,7 +28,7 @@ async def proxy_image(request: Request, url: str = Query(..., max_length=2048)):
         # successful proxied bodies carry the immutable cache header.
         raise HTTPException(status_code=400, detail="host not allowed", headers={"Cache-Control": "no-store"})
     try:
-        result = await imgproxy.fetch_image(url)
+        result = await imgproxy.fetch_image(url, client_factory)
     except imgproxy.Throttled:
         # Admission control, not an upstream failure — say so, and tell the
         # client when to retry.

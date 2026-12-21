@@ -14,7 +14,7 @@ import logging
 from pathlib import Path
 
 from app.auth import restrict_secret_file, write_secret_file
-from app.http import make_client
+from app.http import HttpClientFactory
 
 log = logging.getLogger(__name__)
 
@@ -30,13 +30,14 @@ _TOKEN_URL = "https://ca.account.sony.com/api/authz/v3/oauth/token"
 _TOKEN_FILE = Path("/data/psn_refresh_token.txt")
 
 
-async def exchange_npsso(npsso: str) -> None:
+async def exchange_npsso(npsso: str, client_factory: HttpClientFactory | None = None) -> None:
     """Validate an npsso token and store the resulting refresh token."""
     npsso = (npsso or "").strip()
     if not npsso:
         raise RuntimeError("No npsso token provided.")
 
-    async with make_client(follow_redirects=False) as client:
+    http = client_factory or HttpClientFactory()
+    async with http.create(follow_redirects=False) as client:
         resp = await client.get(
             _AUTH_URL,
             params={
@@ -85,14 +86,15 @@ def _extract_query_param(url: str, key: str) -> str | None:
     return vals[0] if vals else None
 
 
-async def get_access_token() -> str:
+async def get_access_token(client_factory: HttpClientFactory | None = None) -> str:
     """Refresh the stored PSN refresh token and return a live access token."""
     refresh_token = _load_refresh_token()
     if not refresh_token:
         raise RuntimeError(
             "PlayStation not signed in. Paste an npsso token in the Accounts tab to connect."
         )
-    async with make_client() as client:
+    http = client_factory or HttpClientFactory()
+    async with http.create() as client:
         resp = await client.post(
             _TOKEN_URL,
             data={
@@ -114,7 +116,7 @@ async def get_access_token() -> str:
     return data["access_token"]
 
 
-async def service_ticket_valid() -> bool:
+async def service_ticket_valid(client_factory: HttpClientFactory | None = None) -> bool:
     try:
         await get_access_token()
         return True

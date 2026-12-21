@@ -10,8 +10,8 @@ body on disk with a TTL so previously-synced games keep rendering even when
 an upstream host is unreachable (stale-if-error).
 
 Config lives in app/config.py (IMG_PROXY_*); read at call time so tests can
-monkeypatch it. Tests inject an httpx.MockTransport through app.http's
-transport hook (tests/conftest.py install_mock_transport).
+monkeypatch it. Tests inject an httpx.MockTransport by patching
+fetch_image's client_factory (tests inject a MockTransport-backed one).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from app import config
-from app.http import make_client
+from app.http import HttpClientFactory
 
 log = logging.getLogger(__name__)
 
@@ -297,7 +297,7 @@ def _evict_if_needed(cache_dir: str, added_bytes: int) -> None:
         _last_sync = now
 
 
-async def fetch_image(url: str) -> tuple[bytes, str] | None:
+async def fetch_image(url: str, client_factory: HttpClientFactory | None = None) -> tuple[bytes, str] | None:
     """Fetch `url` upstream (allowlist-checked) with disk cache.
 
     Returns (body, content_type), or None if upstream failed and there is no
@@ -331,7 +331,8 @@ async def fetch_image(url: str) -> tuple[bytes, str] | None:
         # Image fetches keep their own timeout knob, shorter than the general
         # HTTP_TIMEOUT_SECONDS default: a hung CDN must not pin a fetch slot
         # (bounded by IMG_PROXY_MAX_INFLIGHT) for the full default.
-        async with make_client(timeout=config.IMG_PROXY_TIMEOUT_SECONDS) as client:
+        http = client_factory or HttpClientFactory()
+        async with http.create(timeout=config.IMG_PROXY_TIMEOUT_SECONDS) as client:
             current = url
             for _ in range(_MAX_REDIRECTS + 1):
                 async with client.stream("GET", current, follow_redirects=False) as resp:

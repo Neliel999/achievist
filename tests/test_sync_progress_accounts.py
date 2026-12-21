@@ -45,6 +45,8 @@ class _Pool:
 
 
 class _StubSteam:
+    def __init__(self, client_factory=None):
+        pass  # sync.py passes the injected HttpClientFactory
     """One platform, two accounts: the second one's key is revoked.
 
     Realistic shape for the bug — the same platform class syncing two accounts

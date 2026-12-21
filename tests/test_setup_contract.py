@@ -43,7 +43,7 @@ async def _login_admin(db_conn, client) -> int:
 
 
 def _mock_xbox_flow(monkeypatch, *, refresh_token):
-    async def fake_start():
+    async def fake_start(*_a, **_k):
         return {
             "user_code": "ABCD-1234",
             "verification_uri": "https://microsoft.com/devicelogin",
@@ -52,14 +52,14 @@ def _mock_xbox_flow(monkeypatch, *, refresh_token):
             "interval": 5,
         }
 
-    async def fake_poll(device_code):
+    async def fake_poll(device_code, *_a, **_k):
         assert device_code == _DEVICE_CODE
         return refresh_token
 
     class _Tokens:
         xuid = "2533274790396104"
 
-    async def fake_get_tokens(rt):
+    async def fake_get_tokens(rt, *_a, **_k):
         assert rt == refresh_token
         return _Tokens()
 
@@ -72,14 +72,14 @@ def _mock_gog(monkeypatch):
     monkeypatch.setattr(gog_auth, "authorize_url", lambda: "https://embed.gog.com/auth?client_id=stub")
     monkeypatch.setattr(gog_auth, "extract_code", lambda raw: "stub-code")
 
-    async def fake_exchange(code):
+    async def fake_exchange(code, *_a, **_k):
         assert code == "stub-code"
         return {"user_id": "123456789", "access_token": "stub-access", "refresh_token": "stub-refresh"}
 
     def fake_creds(tokens):
         return {"access_token": tokens["access_token"], "refresh_token": tokens["refresh_token"]}
 
-    async def fake_user_data(access_token):
+    async def fake_user_data(access_token, *_a, **_k):
         return {"username": "GogUser"}
 
     monkeypatch.setattr(gog_auth, "exchange_code", fake_exchange)

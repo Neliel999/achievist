@@ -108,7 +108,7 @@ def _patch_gog_http(monkeypatch):
     monkeypatch.setattr(gog_module, "fetch_product_info", _product_info)
     monkeypatch.setattr(gog_module, "fetch_achievements", _achievements)
     # no real network: no profile stats unless a test overrides these
-    async def no_user_data(token):
+    async def no_user_data(token, *_a, **_k):
         return {}
     async def no_stats(client, username):
         return {}
@@ -198,11 +198,11 @@ async def test_second_sync_uses_cached_client_id(monkeypatch, db_conn):
 @requires_db
 async def test_refresh_token_rotation_persisted(monkeypatch, db_conn):
     monkeypatch.setattr(config, "REQUEST_DELAY_SECONDS", 0)
-    async def no_user_data(token):
+    async def no_user_data(token, *_a, **_k):
         return {}
     monkeypatch.setattr(gog_auth, "fetch_user_data", no_user_data)
 
-    async def fake_refresh(refresh_token):
+    async def fake_refresh(refresh_token, *_a, **_k):
         assert refresh_token == "rt-old"
         return {"access_token": "at-new", "refresh_token": "rt-new", "expires_in": 3600, "user_id": "goguser1"}
 

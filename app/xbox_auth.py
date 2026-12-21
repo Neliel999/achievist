@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.auth import restrict_secret_file, write_secret_file
-from app.http import make_client
+from app.http import HttpClientFactory
 
 log = logging.getLogger(__name__)
 
@@ -73,7 +73,7 @@ def _oauth_error_detail(resp) -> str:
     return f"HTTP {resp.status_code}" + (f" — {detail}" if detail else "")
 
 
-async def start_device_flow() -> dict:
+async def start_device_flow(client_factory: HttpClientFactory | None = None) -> dict:
     """Start device code flow. Returns dict with user_code, verification_uri, device_code, interval."""
     if not _CLIENT_ID:
         raise RuntimeError(
@@ -82,7 +82,8 @@ async def start_device_flow() -> dict:
             "URI), then Authentication → Allow public client flows → Yes. Set XBOX_CLIENT_ID "
             "to the Application (client) ID."
         )
-    async with make_client() as client:
+    http = client_factory or HttpClientFactory()
+    async with http.create() as client:
         resp = await client.post(
             _DEVICE_CODE_URL,
             data={"client_id": _CLIENT_ID, "scope": _SCOPE},
@@ -92,12 +93,13 @@ async def start_device_flow() -> dict:
     return resp.json()
 
 
-async def poll_device_flow(device_code: str) -> str | None:
+async def poll_device_flow(device_code: str, client_factory: HttpClientFactory | None = None) -> str | None:
     """
     Poll once for token. Returns refresh token if done, None if still pending.
     Raises RuntimeError on terminal errors (expired, denied).
     """
-    async with make_client() as client:
+    http = client_factory or HttpClientFactory()
+    async with http.create() as client:
         resp = await client.post(
             _MS_TOKEN_URL,
             data={
@@ -127,8 +129,9 @@ async def poll_device_flow(device_code: str) -> str | None:
     return refresh_token
 
 
-async def _get_ms_access_token(refresh_token: str) -> str:
-    async with make_client() as client:
+async def _get_ms_access_token(refresh_token: str, client_factory: HttpClientFactory | None = None) -> str:
+    http = client_factory or HttpClientFactory()
+    async with http.create() as client:
         resp = await client.post(
             _MS_TOKEN_URL,
             data={
@@ -147,9 +150,10 @@ async def _get_ms_access_token(refresh_token: str) -> str:
     return data["access_token"]
 
 
-async def _get_xbl_token(ms_access_token: str) -> tuple[str, str]:
+async def _get_xbl_token(ms_access_token: str, client_factory: HttpClientFactory | None = None) -> tuple[str, str]:
     """Returns (xbl_token, user_hash)."""
-    async with make_client() as client:
+    http = client_factory or HttpClientFactory()
+    async with http.create() as client:
         resp = await client.post(
             _XBL_URL,
             json={
@@ -170,9 +174,10 @@ async def _get_xbl_token(ms_access_token: str) -> tuple[str, str]:
     return token, user_hash
 
 
-async def _get_xsts_token(xbl_token: str) -> tuple[str, str, str]:
+async def _get_xsts_token(xbl_token: str, client_factory: HttpClientFactory | None = None) -> tuple[str, str, str]:
     """Returns (xsts_token, user_hash, xuid)."""
-    async with make_client() as client:
+    http = client_factory or HttpClientFactory()
+    async with http.create() as client:
         resp = await client.post(
             _XSTS_URL,
             json={
@@ -201,17 +206,18 @@ async def _get_xsts_token(xbl_token: str) -> tuple[str, str, str]:
     return xsts_token, user_hash, xuid
 
 
-async def get_tokens(refresh_token: str) -> XboxTokens:
+async def get_tokens(refresh_token: str, client_factory: HttpClientFactory | None = None) -> XboxTokens:
     """Exchange a refresh token for live XSTS tokens ready for API calls."""
-    ms_token = await _get_ms_access_token(refresh_token)
-    xbl_token, _ = await _get_xbl_token(ms_token)
-    xsts_token, user_hash, xuid = await _get_xsts_token(xbl_token)
+    ms_token = await _get_ms_access_token(refresh_token, client_factory)
+    xbl_token, _ = await _get_xbl_token(ms_token, client_factory)
+    xsts_token, user_hash, xuid = await _get_xsts_token(xbl_token, client_factory)
     return XboxTokens(xsts_token=xsts_token, user_hash=user_hash, xuid=xuid)
 
 
-async def resolve_gamertag(tokens: XboxTokens, gamertag: str) -> str:
+async def resolve_gamertag(tokens: XboxTokens, gamertag: str, client_factory: HttpClientFactory | None = None) -> str:
     """Resolve an Xbox gamertag to its XUID using the signed-in session."""
-    async with make_client() as client:
+    http = client_factory or HttpClientFactory()
+    async with http.create() as client:
         resp = await client.get(
             f"https://profile.xboxlive.com/users/gt({gamertag})/profile/settings",
             params={"settings": "Gamertag"},

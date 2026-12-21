@@ -46,7 +46,6 @@ from app.db.games import (
     upsert_user_game,
 )
 from app.db.repair import repair_legacy_gog_exophase_rows
-from app.http import make_client
 from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
@@ -207,7 +206,7 @@ class GOGPlatform(Platform):
         await repair_legacy_gog_exophase_rows(conn, linked_id)
 
         delay = config.REQUEST_DELAY_SECONDS
-        async with make_client() as client:
+        async with self._http() as client:
             owned = await fetch_owned_product_ids(client, access_token)
             log.info("gog: %d owned products", len(owned))
             user_data = await gog_auth.fetch_user_data(access_token)

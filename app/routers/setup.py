@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.db import get_pool
 from app.db.accounts import delete_other_accounts_for_platform, upsert_account
-from app.deps import require_admin, require_user
+from app.deps import get_client_factory, require_admin, require_user
+from app.http import HttpClientFactory
 from app.schemas.setup import (
     GogSetupResponse,
     GogSetupSubmitResponse,
@@ -20,7 +21,7 @@ router = APIRouter()
 
 
 @router.get("/api/xbox-setup", response_model=XboxSetupResponse)
-async def xbox_setup(admin: dict = Depends(require_admin)):
+async def xbox_setup(admin: dict = Depends(require_admin), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """Start device code flow. Returns a user_code to enter at microsoft.com/devicelogin.
 
     Admin-only: the token this flow ends up storing is the install-wide
@@ -29,7 +30,7 @@ async def xbox_setup(admin: dict = Depends(require_admin)):
     """
     from app.xbox_auth import start_device_flow
     try:
-        data = await start_device_flow()
+        data = await start_device_flow(client_factory)
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {
@@ -52,7 +53,7 @@ async def xbox_setup(admin: dict = Depends(require_admin)):
     # doesn't set must not be emitted as nulls on the wire.
     response_model_exclude_unset=True,
 )
-async def xbox_setup_poll(device_code: str, admin: dict = Depends(require_admin)):
+async def xbox_setup_poll(device_code: str, admin: dict = Depends(require_admin), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """Poll for device code flow completion. Call repeatedly until status=done.
 
     Admin-only for the same reason as /api/xbox-setup, and because the done
@@ -60,13 +61,13 @@ async def xbox_setup_poll(device_code: str, admin: dict = Depends(require_admin)
     """
     from app.xbox_auth import poll_device_flow, get_tokens
     try:
-        refresh_token = await poll_device_flow(device_code)
+        refresh_token = await poll_device_flow(device_code, client_factory)
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if refresh_token is None:
         return {"status": "pending"}
     try:
-        tokens = await get_tokens(refresh_token)
+        tokens = await get_tokens(refresh_token, client_factory)
         xuid = tokens.xuid
     except Exception as e:
         xuid = "unknown"
@@ -94,7 +95,7 @@ async def gog_setup(_user: dict = Depends(require_user)):
 
 
 @router.post("/api/gog-setup", response_model=GogSetupSubmitResponse)
-async def gog_setup_submit(payload: dict, user: dict = Depends(require_user)):
+async def gog_setup_submit(payload: dict, user: dict = Depends(require_user), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """
     Exchange a pasted GOG authorization code for tokens and connect the account.
     Body: {"code": "<code or full on_login_success URL>"}
@@ -104,14 +105,14 @@ async def gog_setup_submit(payload: dict, user: dict = Depends(require_user)):
     from app import gog_auth
     try:
         code = gog_auth.extract_code(payload.get("code") or "")
-        tokens = await gog_auth.exchange_code(code)
+        tokens = await gog_auth.exchange_code(code, client_factory)
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
     user_id = str(tokens.get("user_id") or "")
     if not user_id:
         raise HTTPException(status_code=400, detail="GOG token response had no user_id")
     creds = gog_auth.creds_from_token_response(tokens)
-    user_data = await gog_auth.fetch_user_data(creds["access_token"])
+    user_data = await gog_auth.fetch_user_data(creds["access_token"], client_factory)
     username = user_data.get("username") or None
     pool = await get_pool()
     async with pool.connection() as conn:

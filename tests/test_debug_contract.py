@@ -42,14 +42,14 @@ async def test_exophase_debug_body_validates(db_conn, client, monkeypatch):
 
     import app.platforms.exophase as exophase
 
-    async def fake_fetch_games_list(client, player_id, access_token):
+    async def fake_fetch_games_list(client, player_id, access_token, environment="xbox"):
         # the JSON API sends master_id as a number
         return [
             {"title": "Halo 3", "master_id": 777, "is_360": True},
             {"title": "Other Game", "master_id": 888, "is_360": False},
         ]
 
-    monkeypatch.setattr(exophase, "fetch_games_list", fake_fetch_games_list)
+    monkeypatch.setattr(exophase, "_fetch_games_list", fake_fetch_games_list)
 
     resp = await client.get("/api/exophase-debug")
     assert resp.status_code == 200

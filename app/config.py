@@ -50,7 +50,7 @@ COOKIE_SECURE = os.getenv("COOKIE_SECURE", "auto").strip().lower()
 SYNC_INTERVAL_HOURS = int(os.getenv("SYNC_INTERVAL_HOURS", "12"))
 REQUEST_DELAY_SECONDS = float(os.getenv("REQUEST_DELAY_SECONDS", "0.4"))
 
-# Default timeout for every outbound httpx client built by app.http.make_client
+# Default timeout for every outbound httpx client built by HttpClientFactory.create (app/http.py)
 # (issue #98). Call sites pass an explicit timeout only where a different value
 # is justified, with a comment saying why; the image proxy keeps its own knob
 # (IMG_PROXY_TIMEOUT_SECONDS below).

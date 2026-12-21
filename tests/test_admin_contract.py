@@ -4,7 +4,8 @@ response models (issue #96): each served body validates against
 app/schemas/admin.py and carries exactly the model's keys.
 
 Upstream calls are stubbed: howlongtobeatpy for /api/hltb-test,
-httpx.MockTransport behind a patched make_client for /api/sgdb-search, and a
+a MockTransport-backed HttpClientFactory on app.state.client_factory for
+/api/sgdb-search (the route reads it via Depends(get_client_factory)), and a
 recorded no-op for kick_job on the refresh triggers so no enrichment job
 actually spawns.
 """
@@ -26,7 +27,7 @@ from app.schemas.admin import (
     SgdbSearchResult,
 )
 from app.schemas.common import StatusOk, SyncTriggerResponse
-from tests.conftest import requires_db
+from tests.conftest import mock_client_factory, requires_db
 
 pytestmark = pytest.mark.asyncio
 
@@ -84,8 +85,9 @@ async def test_hltb_test_body_validates(db_conn, client, monkeypatch):
     }
 
 
-def _sgdb_mock_client(handler):
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+def _sgdb_mock_factory(handler):
+    factory, _ = mock_client_factory(handler)
+    return factory
 
 
 def _sgdb_handler(request: httpx.Request) -> httpx.Response:
@@ -110,7 +112,7 @@ async def test_sgdb_search_text_query_body_validates(db_conn, client, monkeypatc
     monkeypatch.setattr(config, "SGDB_API_KEY", "test-key")
     import app.routers.admin as admin_router
 
-    monkeypatch.setattr(admin_router, "make_client", lambda **kw: _sgdb_mock_client(_sgdb_handler))
+    monkeypatch.setattr(app.state, "client_factory", _sgdb_mock_factory(_sgdb_handler), raising=False)
 
     resp = await client.get("/api/sgdb-search", params={"q": "halo"})
     assert resp.status_code == 200
@@ -135,7 +137,7 @@ async def test_sgdb_search_numeric_id_body_validates(db_conn, client, monkeypatc
     monkeypatch.setattr(config, "SGDB_API_KEY", "test-key")
     import app.routers.admin as admin_router
 
-    monkeypatch.setattr(admin_router, "make_client", lambda **kw: _sgdb_mock_client(_sgdb_handler))
+    monkeypatch.setattr(app.state, "client_factory", _sgdb_mock_factory(_sgdb_handler), raising=False)
 
     resp = await client.get("/api/sgdb-search", params={"q": "7"})
     assert resp.status_code == 200

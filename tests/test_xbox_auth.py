@@ -9,9 +9,9 @@ whole payload, access_token included, into a response an admin browser (and
 anything logging response bodies) could read. ``start_device_flow`` and
 ``_get_ms_access_token`` echoed ``resp.text`` the same way.
 
-Outbound HTTP is faked by monkeypatching ``xbox_auth.make_client`` with a
-client on ``httpx.MockTransport`` (app/http.py resolves ``httpx.AsyncClient``
-per call for exactly this reason). Every credential below is a throwaway stub.
+Outbound HTTP is faked by passing a MockTransport-backed ``HttpClientFactory``
+(as ``client_factory=``) to the xbox_auth calls under test (see
+tests/conftest.py mock_client_factory). Every credential below is a throwaway stub.
 """
 
 import httpx
@@ -20,26 +20,20 @@ import pytest
 from app import auth, xbox_auth
 from app.db.users import create_user
 from app.main import app
-from tests.conftest import requires_db
+from tests.conftest import mock_client_factory, requires_db
 
 _DEVICE_CODE = "stub-device-code"
 _STUB_ACCESS_TOKEN = "stub-access-token-do-not-leak"
 _STUB_REFRESH_TOKEN = "stub-refresh-token-do-not-leak"
 
 
-def mock_token_endpoint(monkeypatch, status_code: int, payload: dict) -> list[httpx.Request]:
-    """Serve one canned response for every outbound call; return the requests."""
-    calls: list[httpx.Request] = []
-
+def mock_token_endpoint(monkeypatch, status_code: int, payload: dict):
+    """Serve one canned response for every outbound call; return (factory, requests)."""
     def handler(request: httpx.Request) -> httpx.Response:
-        calls.append(request)
         return httpx.Response(status_code, json=payload)
 
-    def _make_client(**_kw):
-        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
-
-    monkeypatch.setattr(xbox_auth, "make_client", _make_client)
-    return calls
+    factory, calls = mock_client_factory(handler)
+    return factory, calls
 
 
 def _token_error_payload() -> dict:
@@ -60,10 +54,10 @@ def _assert_no_token_material(message: str) -> None:
 # --- poll_device_flow unit tests ---------------------------------------------
 
 async def test_token_error_keeps_the_payload_out_of_the_message(monkeypatch):
-    calls = mock_token_endpoint(monkeypatch, 400, _token_error_payload())
+    factory, calls = mock_token_endpoint(monkeypatch, 400, _token_error_payload())
 
     with pytest.raises(RuntimeError) as excinfo:
-        await xbox_auth.poll_device_flow(_DEVICE_CODE)
+        await xbox_auth.poll_device_flow(_DEVICE_CODE, client_factory=factory)
 
     message = str(excinfo.value)
     # The actionable fields survive: the modal shows this string.
@@ -75,14 +69,14 @@ async def test_token_error_keeps_the_payload_out_of_the_message(monkeypatch):
 
 async def test_missing_refresh_token_does_not_echo_the_access_token(monkeypatch):
     """Success-shaped body, no refresh_token: the old message printed it all."""
-    mock_token_endpoint(
+    factory, _ = mock_token_endpoint(
         monkeypatch,
         200,
         {"access_token": _STUB_ACCESS_TOKEN, "token_type": "Bearer", "expires_in": 3599},
     )
 
     with pytest.raises(RuntimeError) as excinfo:
-        await xbox_auth.poll_device_flow(_DEVICE_CODE)
+        await xbox_auth.poll_device_flow(_DEVICE_CODE, client_factory=factory)
 
     message = str(excinfo.value)
     assert "refresh token" in message.lower()
@@ -92,16 +86,16 @@ async def test_missing_refresh_token_does_not_echo_the_access_token(monkeypatch)
 @pytest.mark.parametrize("error", ["authorization_pending", "slow_down"])
 async def test_intermediate_answers_stay_pending(monkeypatch, error):
     """Not errors: the caller keeps polling."""
-    mock_token_endpoint(monkeypatch, 400, {"error": error})
+    factory, _ = mock_token_endpoint(monkeypatch, 400, {"error": error})
 
-    assert await xbox_auth.poll_device_flow(_DEVICE_CODE) is None
+    assert await xbox_auth.poll_device_flow(_DEVICE_CODE, client_factory=factory) is None
 
 
 # --- the other payload-embedding raises -------------------------------------
 
 async def test_device_code_failure_reports_only_the_oauth_error(monkeypatch):
     monkeypatch.setattr(xbox_auth, "_CLIENT_ID", "stub-client-id")
-    mock_token_endpoint(
+    factory, _ = mock_token_endpoint(
         monkeypatch,
         400,
         {
@@ -112,7 +106,7 @@ async def test_device_code_failure_reports_only_the_oauth_error(monkeypatch):
     )
 
     with pytest.raises(RuntimeError) as excinfo:
-        await xbox_auth.start_device_flow()
+        await xbox_auth.start_device_flow(client_factory=factory)
 
     message = str(excinfo.value)
     assert "invalid_client" in message
@@ -121,7 +115,7 @@ async def test_device_code_failure_reports_only_the_oauth_error(monkeypatch):
 
 
 async def test_token_refresh_failure_reports_only_the_oauth_error(monkeypatch):
-    mock_token_endpoint(
+    factory, _ = mock_token_endpoint(
         monkeypatch,
         400,
         {
@@ -133,7 +127,7 @@ async def test_token_refresh_failure_reports_only_the_oauth_error(monkeypatch):
     )
 
     with pytest.raises(RuntimeError) as excinfo:
-        await xbox_auth._get_ms_access_token(_STUB_REFRESH_TOKEN)
+        await xbox_auth._get_ms_access_token(_STUB_REFRESH_TOKEN, client_factory=factory)
 
     message = str(excinfo.value)
     assert "invalid_grant" in message
@@ -171,7 +165,8 @@ async def test_poll_endpoint_returns_400_without_token_material(
 ):
     """A 400 detail is what the connect modal now renders, so it has to
     explain the failure without handing the token payload to the browser."""
-    mock_token_endpoint(monkeypatch, status_code, payload)
+    factory, _ = mock_token_endpoint(monkeypatch, status_code, payload)
+    monkeypatch.setattr(app.state, "client_factory", factory, raising=False)
 
     await create_user(db_conn, "admin", auth.hash_password("stubpassword1"), is_admin=True)
     await db_conn.commit()

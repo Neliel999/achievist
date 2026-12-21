@@ -34,6 +34,8 @@ _STUB_EA_KEY = "STUBEAKEY0123456789"
 
 
 class _BrokenWorker:
+    def __init__(self, client_factory=None):
+        pass  # sync.py passes the injected HttpClientFactory
     """A platform worker whose sync dies on a database error."""
 
     async def sync(self, account, conn):
@@ -41,6 +43,8 @@ class _BrokenWorker:
 
 
 class _HealthyWorker:
+    def __init__(self, client_factory=None):
+        pass  # sync.py passes the injected HttpClientFactory
     """A platform worker that syncs without touching anything."""
 
     async def sync(self, account, conn):

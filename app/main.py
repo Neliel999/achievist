@@ -49,9 +49,9 @@ redact.register_secret_loader(auth.admin_password_file_loader)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Refuse to boot with the test-only transport hook armed: it would reroute
-    # every outbound HTTP call through whatever transport was set.
-    http.check_transport_hook_clean()
+    # Composition root for outbound HTTP: the one real factory, injected into
+    # routes via Depends(get_client_factory) and into sync/jobs explicitly.
+    app.state.client_factory = http.HttpClientFactory()
 
     # Re-attach after uvicorn's own logging config: dictConfig replaces the
     # handlers of the loggers it configures, so a handler added at import time
@@ -110,7 +110,7 @@ async def lifespan(app: FastAPI):
     # Boot sync only — its post-sync pass kicks the enrichment jobs
     # (jobs.kick_enrichment() at the end of run_sync), so kicking them here
     # too would run every enrichment job twice at boot.
-    jobs.spawn(run_sync(), name="sync:boot")
+    jobs.spawn(run_sync(client_factory=app.state.client_factory), name="sync:boot")
 
     await jobs.register_jobs()
 

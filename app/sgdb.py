@@ -4,7 +4,7 @@ import re
 import httpx
 
 from app import config
-from app.http import make_client
+from app.http import HttpClientFactory
 
 log = logging.getLogger(__name__)
 
@@ -18,13 +18,14 @@ def _headers() -> dict | None:
     return {"Authorization": f"Bearer {config.SGDB_API_KEY}"}
 
 
-async def search_grid(name: str) -> str | None:
+async def search_grid(name: str, client_factory: HttpClientFactory | None = None) -> str | None:
     """Return a wide backdrop art URL for the best matching game, or None."""
     headers = _headers()
     if not headers:
         return None
     clean_name = _CLEAN_RE.sub('', name).strip()
-    async with make_client() as client:
+    http = client_factory or HttpClientFactory()
+    async with http.create() as client:
         # Search for game
         resp = await client.get(
             f"{_BASE}/search/autocomplete/{clean_name}",

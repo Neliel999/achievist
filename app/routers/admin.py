@@ -29,8 +29,8 @@ from app.db.admin import (
 )
 from app.db.art import ART_FIELDS, set_game_art, set_sgdb_cover
 from app.db.games import list_xbox_owner_ids
-from app.deps import require_admin, require_user
-from app.http import make_client
+from app.deps import get_client_factory, require_admin, require_user
+from app.http import HttpClientFactory
 from app.jobs import (
     _enrich_exophase_360_icons,
     _enrich_hltb,
@@ -74,12 +74,12 @@ async def hltb_test(name: str = Query(...), admin: dict = Depends(require_admin)
 
 
 @router.post("/api/exophase-refresh", status_code=202, response_model=SyncTriggerResponse)
-async def exophase_refresh(admin: dict = Depends(require_admin)):
+async def exophase_refresh(admin: dict = Depends(require_admin), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """Clear all Exophase-sourced icons and re-enrich from scratch."""
     pool = await get_pool()
     async with pool.connection() as conn:
         await clear_exophase_icons(conn)
-    kick_job("exophase_360_icons", _enrich_exophase_360_icons)
+    kick_job("exophase_360_icons", partial(_enrich_exophase_360_icons, client_factory=client_factory))
     return {"status": "started"}
 
 
@@ -164,17 +164,17 @@ async def exophase_import_icons(payload: dict, admin: dict = Depends(require_adm
 
 
 @router.post("/api/hltb-refresh", status_code=202, response_model=SyncTriggerResponse)
-async def hltb_refresh(admin: dict = Depends(require_admin)):
+async def hltb_refresh(admin: dict = Depends(require_admin), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """Reset all HLTB data and re-enrich from scratch."""
     pool = await get_pool()
     async with pool.connection() as conn:
         await clear_hltb(conn)
-    kick_job("hltb", _enrich_hltb)
+    kick_job("hltb", partial(_enrich_hltb, client_factory=client_factory))
     return {"status": "started"}
 
 
 @router.post("/api/igdb-refresh", status_code=202, response_model=SyncTriggerResponse)
-async def igdb_refresh(platform: str | None = None, *, admin: dict = Depends(require_admin)):
+async def igdb_refresh(platform: str | None = None, *, admin: dict = Depends(require_admin), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """Re-run IGDB enrichment across all platforms, including previously
     failed (-1) lookups. ?platform=xbox only resets that platform's failed
     (-1) IDs back to "not tried yet" first — the retry sweep itself is not
@@ -184,18 +184,18 @@ async def igdb_refresh(platform: str | None = None, *, admin: dict = Depends(req
         async with pool.connection() as conn:
             await reset_failed_igdb_ids(conn, platform)
         log.info("Reset failed IGDB lookups for platform=%s", platform)
-    kick_job("igdb", partial(_enrich_igdb, retry_failed=True))
+    kick_job("igdb", partial(_enrich_igdb, retry_failed=True, client_factory=client_factory))
     return {"status": "started"}
 
 
 @router.post("/api/sgdb-refresh", status_code=202, response_model=SyncTriggerResponse)
-async def sgdb_refresh(force: bool = False, *, admin: dict = Depends(require_admin)):
+async def sgdb_refresh(force: bool = False, *, admin: dict = Depends(require_admin), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """
     Re-run SteamGridDB enrichment. By default only fills in games that don't
     have a cover yet; pass ?force=true to re-fetch every cover from scratch
     (e.g. after a change to which SGDB asset type is preferred).
     """
-    kick_job("sgdb", partial(_enrich_sgdb, retry_failed=True, force=force))
+    kick_job("sgdb", partial(_enrich_sgdb, retry_failed=True, force=force, client_factory=client_factory))
     return {"status": "started"}
 
 
@@ -235,7 +235,7 @@ async def _sgdb_art_for(client, headers: dict, base: str, game_id: int) -> dict:
 
 
 @router.get("/api/sgdb-search", response_model=SgdbSearchResponse)
-async def sgdb_search(q: str, _user: dict = Depends(require_user)):
+async def sgdb_search(q: str, _user: dict = Depends(require_user), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """
     Search SteamGridDB by name or numeric game ID. Returns Heroes (wide banner
     art, no logo — best for full-bleed covers), landscape Grids, vertical
@@ -246,7 +246,7 @@ async def sgdb_search(q: str, _user: dict = Depends(require_user)):
         raise HTTPException(status_code=500, detail="SGDB not configured")
     headers = {"Authorization": f"Bearer {config.SGDB_API_KEY}"}
     base = "https://www.steamgriddb.com/api/v2"
-    async with make_client() as client:
+    async with client_factory.create() as client:
         # If query is a numeric ID, fetch art directly
         if q.strip().isdigit():
             game_id = int(q.strip())

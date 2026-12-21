@@ -28,7 +28,7 @@ import time
 from urllib.parse import urlencode
 
 from app import config
-from app.http import make_client
+from app.http import HttpClientFactory
 
 log = logging.getLogger(__name__)
 
@@ -68,10 +68,11 @@ def extract_code(text: str) -> str:
     )
 
 
-async def _token_request(params: dict) -> dict:
+async def _token_request(params: dict, client_factory: HttpClientFactory | None = None) -> dict:
     """GET auth.gog.com/token with query params (GOG's non-standard but required shape)."""
     params = {**params, "client_id": config.GOG_CLIENT_ID, "client_secret": config.GOG_CLIENT_SECRET}
-    async with make_client() as client:
+    http = client_factory or HttpClientFactory()
+    async with http.create() as client:
         resp = await client.get(_TOKEN_URL, params=params)
     if resp.status_code != 200:
         detail = ""
@@ -87,21 +88,21 @@ async def _token_request(params: dict) -> dict:
     return data
 
 
-async def exchange_code(code: str) -> dict:
+async def exchange_code(code: str, client_factory: HttpClientFactory | None = None) -> dict:
     """Exchange an authorization code for access + refresh tokens."""
-    return await _token_request({
+    return await _token_request(client_factory=client_factory, params={
         "grant_type": "authorization_code",
         "code": code,
         "redirect_uri": _REDIRECT_URI,
     })
 
 
-async def refresh(refresh_token: str) -> dict:
+async def refresh(refresh_token: str, client_factory: HttpClientFactory | None = None) -> dict:
     """
     Refresh-token grant. GOG may return a new refresh_token — callers must
     persist whatever comes back (rotation not guaranteed, but assumed).
     """
-    return await _token_request({
+    return await _token_request(client_factory=client_factory, params={
         "grant_type": "refresh_token",
         "refresh_token": refresh_token,
         "without_new_session": "1",
@@ -117,7 +118,7 @@ def creds_from_token_response(data: dict) -> dict:
     }
 
 
-async def get_access_token(credentials: dict) -> tuple[str, dict]:
+async def get_access_token(credentials: dict, client_factory: HttpClientFactory | None = None) -> tuple[str, dict]:
     """
     Return (access_token, credentials_to_persist). Uses the cached access token
     while it is valid (60s safety margin), otherwise refreshes. The returned
@@ -131,15 +132,16 @@ async def get_access_token(credentials: dict) -> tuple[str, dict]:
     refresh_token = creds.get("refresh_token")
     if not refresh_token:
         raise RuntimeError("GOG account has no refresh token — reconnect via 'Sign in with GOG'.")
-    data = await refresh(refresh_token)
+    data = await refresh(refresh_token, client_factory)
     new_creds = {**creds, **creds_from_token_response(data)}
     return new_creds["access_token"], new_creds
 
 
-async def fetch_user_data(access_token: str) -> dict:
+async def fetch_user_data(access_token: str, client_factory: HttpClientFactory | None = None) -> dict:
     """embed.gog.com/userData.json → {userId, username, ...}; {} on any failure."""
     try:
-        async with make_client() as client:
+        http = client_factory or HttpClientFactory()
+        async with http.create() as client:
             resp = await client.get(
                 _USER_DATA_URL,
                 headers={"Authorization": f"Bearer {access_token}"},

@@ -132,7 +132,7 @@ def _progress_key(account: dict) -> str:
     return f"{account.get('platform')}:{account.get('external_id')}"
 
 
-async def _sync_one_account(pool, account: dict) -> None:
+async def _sync_one_account(pool, account: dict, client_factory=None) -> None:
     """Sync a single connected account, recording status + sync_run rows.
 
     The attempt itself runs in one transaction that is closed before any error
@@ -160,7 +160,7 @@ async def _sync_one_account(pool, account: dict) -> None:
     try:
         async with pool.connection() as conn:
             run_id = await start_sync_run(conn, plat, account.get("id"))
-            worker = platform_cls()
+            worker = platform_cls(client_factory)
             worker._progress = progress
             await worker.sync(account, conn)
             if run_id:
@@ -189,7 +189,7 @@ async def _sync_one_account(pool, account: dict) -> None:
         await _record_sync_failure(pool, account, plat, msg)
 
 
-async def run_sync(account_id: int | None = None, user_id: int | None = None) -> None:
+async def run_sync(account_id: int | None = None, user_id: int | None = None, client_factory=None) -> None:
     """
     Syncs every enabled account by default (the scheduled background job).
     Pass user_id to scope a run to one logged-in user's own accounts (the
@@ -216,7 +216,7 @@ async def run_sync(account_id: int | None = None, user_id: int | None = None) ->
 
             for account in accounts:
                 try:
-                    await _sync_one_account(pool, account)
+                    await _sync_one_account(pool, account, client_factory)
                 except Exception as exc:
                     # _sync_one_account records its own failures; arriving here
                     # means even that recording failed (a dead database, say).
@@ -250,4 +250,4 @@ async def run_sync(account_id: int | None = None, user_id: int | None = None) ->
 
         # The one place enrichment is kicked at boot (main.py spawns run_sync
         # and nothing else); per-job locks inside skip anything already running.
-        jobs.kick_enrichment()
+        jobs.kick_enrichment(client_factory)

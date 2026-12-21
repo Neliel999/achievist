@@ -38,7 +38,8 @@ from app.db.games import (
     owned_platform_game_ids,
     platform_game_exists,
 )
-from app.deps import require_admin, require_user
+from app.deps import get_client_factory, require_admin, require_user
+from app.http import HttpClientFactory
 from app.guide_links import _maybe_schedule_guide_refresh, _refresh_guide_links
 from app.schemas.games import (
     AchievementSearchResponse,
@@ -238,7 +239,7 @@ async def game_detail(platform_game_id: int, user: dict = Depends(require_user))
 
 
 @router.post("/api/games/{platform_game_id}/refresh-guide-links", response_model=RefreshGuideLinksResponse)
-async def refresh_guide_links(platform_game_id: int, user: dict = Depends(require_user)):
+async def refresh_guide_links(platform_game_id: int, user: dict = Depends(require_user), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """
     Force an immediate re-scrape, bypassing the 30-day cache — for when a
     slug override/fix ships after a game was already marked checked (see
@@ -251,16 +252,16 @@ async def refresh_guide_links(platform_game_id: int, user: dict = Depends(requir
         if not await platform_game_exists(conn, platform_game_id):
             raise HTTPException(status_code=404, detail="Game not found")
         await clear_guide_links(conn, platform_game_id)
-        await _refresh_guide_links(platform_game_id)
+        await _refresh_guide_links(platform_game_id, client_factory)
         guide_url = await get_platform_game_guide_url(conn, platform_game_id)
     return {"guide_url": guide_url}
 
 
 @router.get("/api/games/{platform_game_id}/achievements", response_model=list[GameAchievement])
-async def game_achievements(platform_game_id: int, user: dict = Depends(require_user)):
+async def game_achievements(platform_game_id: int, user: dict = Depends(require_user), client_factory: HttpClientFactory = Depends(get_client_factory)):
     pool = await get_pool()
     async with pool.connection() as conn:
-        await _maybe_schedule_guide_refresh(conn, platform_game_id)
+        await _maybe_schedule_guide_refresh(conn, platform_game_id, client_factory)
         rows = await list_game_achievements(conn, user["id"], platform_game_id)
     return [dict(r) for r in rows]
 
@@ -268,6 +269,7 @@ async def game_achievements(platform_game_id: int, user: dict = Depends(require_
 @router.post("/api/games/{platform_game_id}/import-exophase-catalog", response_model=ImportExophaseCatalogResponse)
 async def import_exophase_catalog(
     platform_game_id: int, payload: dict | None = None, admin: dict = Depends(require_admin),
+    client_factory: HttpClientFactory = Depends(get_client_factory),
 ):
     """
     Backfill the full locked+unlocked achievement catalog (with icons) for
@@ -281,7 +283,7 @@ async def import_exophase_catalog(
     that doesn't match Exophase's listing for it (e.g. a name that differs
     slightly from Xbox's own).
     """
-    from app.platforms.exophase import fetch_game_page_awards, _to_slug, _to_int, _to_float
+    from app.platforms.exophase import ExophaseService, _to_slug, _to_int, _to_float
 
     pool = await get_pool()
     async with pool.connection() as conn:
@@ -303,7 +305,7 @@ async def import_exophase_catalog(
     used_slug = None
     for title in candidate_titles:
         exo_slug = f"{_to_slug(title)}-xbox-360"
-        awards = await fetch_game_page_awards(exo_slug)
+        awards = await ExophaseService(client_factory).fetch_game_page_awards(exo_slug)
         if awards:
             used_slug = exo_slug
             break

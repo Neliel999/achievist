@@ -5,7 +5,7 @@ from html.parser import HTMLParser
 
 import httpx
 
-from app.http import BROWSER_UA, make_client
+from app.http import BROWSER_UA, HttpClientFactory
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ _EXOPHASE_TITLE_ALIASES: dict[str, str] = {
 }
 
 
-async def fetch_games_list(
+async def _fetch_games_list(
     client: httpx.AsyncClient, player_id: str, access_token: str, environment: str = "xbox"
 ) -> list[dict]:
     """Return all games in the given Exophase environment for the player."""
@@ -120,7 +120,7 @@ def _slug_and_page_type_from_endpoint(endpoint_awards: str) -> tuple[str | None,
     return m.group(1), m.group(2)
 
 
-async def fetch_environment_games(
+async def _fetch_environment_games(
     client: httpx.AsyncClient, player_id: str, access_token: str, environment: str
 ) -> list[dict]:
     """
@@ -167,13 +167,13 @@ async def fetch_environment_games(
     return all_games
 
 
-async def fetch_earned(master_playerid: int, game_id: int) -> dict[str, dict]:
+async def _fetch_earned(http, master_playerid: int, game_id: int) -> dict[str, dict]:
     """Return {achievement_slug: {"timestamp": int, "icon": str}} for earned achievements."""
     earned: dict[str, dict] = {}
     last = 9999999999999
     seen: set[int] = set()
 
-    async with make_client(headers=_BASE_HEADERS) as client:
+    async with http(headers=_BASE_HEADERS) as client:
         while True:
             resp = await client.get(
                 f"{_API}/public/player/{master_playerid}/game/{game_id}/earned",
@@ -317,13 +317,13 @@ class _AwardsPageParser(HTMLParser):
             self._desc_buf.append(data)
 
 
-async def fetch_game_page_awards(exo_slug: str, page_type: str = "achievements") -> list[dict]:
+async def _fetch_game_page_awards(http, exo_slug: str, page_type: str = "achievements") -> list[dict]:
     """
     Scrape the Exophase game achievements/challenges page for every award
     (locked and unlocked), with name/description/points/rarity_pct/icon.
     """
     url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
-    async with make_client(follow_redirects=True) as client:
+    async with http(follow_redirects=True) as client:
         resp = await client.get(url, headers=_PAGE_HEADERS)
     if resp.status_code != 200:
         log.warning("Exophase game page HTTP %d for %s", resp.status_code, exo_slug)
@@ -429,8 +429,8 @@ async def _dedupe_stored_achievements(conn, platform_game_id: int) -> None:
     )
 
 
-async def sync_environment(
-    worker, conn, platform_key: str, environment: str, account: dict,
+async def _sync_environment(
+    http, worker, conn, platform_key: str, environment: str, account: dict,
     player_id: str | None = None, access_token: str | None = None,
 ) -> None:
     """
@@ -467,8 +467,8 @@ async def sync_environment(
     await delete_other_accounts_for_platform(conn, account["user_id"], platform_key, account["external_id"])
     earned_cache = await get_earned_counts(conn, linked_id)
 
-    async with make_client() as client:
-        games = await fetch_environment_games(
+    async with http() as client:
+        games = await _fetch_environment_games(
             client, player_id, access_token, environment,
         )
     log.info("%s (via Exophase): %d games", platform_key, len(games))
@@ -502,10 +502,10 @@ async def sync_environment(
             continue
 
         await asyncio.sleep(delay)
-        awards = _dedupe_awards(await fetch_game_page_awards(exo_slug, g["page_type"] or "achievements"))
+        awards = _dedupe_awards(await _fetch_game_page_awards(http, exo_slug, g["page_type"] or "achievements"))
         awards_by_slug = {a["slug"]: a for a in awards}
         await asyncio.sleep(delay)
-        earned = await fetch_earned(g["master_playerid"], g["master_id"])  # {slug: {timestamp, icon}}
+        earned = await _fetch_earned(http, g["master_playerid"], g["master_id"])  # {slug: {timestamp, icon}}
 
         # Union both slug sets: the page scrape may in principle miss a
         # secret achievement, and vice versa the earned feed's own slug is
@@ -538,15 +538,15 @@ async def sync_environment(
             )
 
 
-async def fetch_earned_icons(
-    master_playerid: int, game_id: int
+async def _fetch_earned_icons(
+    http, master_playerid: int, game_id: int
 ) -> dict[str, str]:
     """Return {achievement_slug: icon_url} for all earned achievements in a game."""
     icons: dict[str, str] = {}
     last = 9999999999999
     seen: set[int] = set()
 
-    async with make_client(headers=_BASE_HEADERS) as client:
+    async with http(headers=_BASE_HEADERS) as client:
         while True:
             resp = await client.get(
                 f"{_API}/public/player/{master_playerid}/game/{game_id}/earned",
@@ -578,3 +578,43 @@ async def fetch_earned_icons(
             last = oldest
 
     return icons
+
+
+class ExophaseService:
+    """Exophase API + page-scrape client, built on an injected HttpClientFactory.
+
+    The module-level helpers above stay functions; this class is the public
+    seam — construct it with the app's factory in production, or with a
+    MockTransport-backed one in tests.
+    """
+
+    def __init__(self, client_factory: HttpClientFactory | None = None):
+        self._factory = client_factory or HttpClientFactory()
+
+    def _http(self, **kw) -> httpx.AsyncClient:
+        return self._factory.create(**kw)
+
+    async def fetch_games_list(self, player_id: str, access_token: str, environment: str = "xbox") -> list[dict]:
+        async with self._http() as client:
+            return await _fetch_games_list(client, player_id, access_token, environment)
+
+    async def fetch_environment_games(self, player_id: str, access_token: str, environment: str) -> list[dict]:
+        async with self._http() as client:
+            return await _fetch_environment_games(client, player_id, access_token, environment)
+
+    async def fetch_earned(self, master_playerid: int, game_id: int) -> dict[str, dict]:
+        return await _fetch_earned(self._http, master_playerid, game_id)
+
+    async def fetch_game_page_awards(self, exo_slug: str, page_type: str = "achievements") -> list[dict]:
+        return await _fetch_game_page_awards(self._http, exo_slug, page_type)
+
+    async def fetch_earned_icons(self, master_playerid: int, game_id: int) -> dict[str, str]:
+        return await _fetch_earned_icons(self._http, master_playerid, game_id)
+
+    async def sync_environment(
+        self, worker, conn, platform_key: str, environment: str, account: dict,
+        player_id: str | None = None, access_token: str | None = None,
+    ) -> None:
+        await _sync_environment(
+            self._http, worker, conn, platform_key, environment, account, player_id, access_token,
+        )

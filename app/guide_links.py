@@ -15,10 +15,11 @@ from app.db.achievements import (
     set_achievement_guide_urls,
     set_platform_game_guide_url,
 )
+from app.http import HttpClientFactory
 from app.platforms import trueachievements
 
 
-async def _refresh_guide_links_via_search(conn, platform_game_id: int, game: dict) -> None:
+async def _refresh_guide_links_via_search(conn, platform_game_id: int, game: dict, client_factory=None) -> None:
     """
     Look up exact achievement URLs via the Google Custom Search API instead
     of scraping TA/TSA directly — their site blocks server-side scraping
@@ -34,14 +35,14 @@ async def _refresh_guide_links_via_search(conn, platform_game_id: int, game: dic
     )
     mapping = {}
     for a in achievements:
-        url = await trueachievements.search_achievement_url(game["platform"], game["name"], a["name"])
+        url = await trueachievements.search_achievement_url(game["platform"], game["name"], a["name"], client_factory=client_factory)
         if url:
             mapping[a["id"]] = url
     if mapping:
         await set_achievement_guide_urls(conn, mapping)
 
 
-async def _refresh_guide_links(platform_game_id: int) -> None:
+async def _refresh_guide_links(platform_game_id: int, client_factory=None) -> None:
     """
     Finds TrueSteamAchievements/TrueAchievements per-achievement links for
     this game and caches the result on the achievements themselves. Runs
@@ -58,7 +59,7 @@ async def _refresh_guide_links(platform_game_id: int) -> None:
             return
 
         if trueachievements.search_api_configured():
-            await _refresh_guide_links_via_search(conn, platform_game_id, game)
+            await _refresh_guide_links_via_search(conn, platform_game_id, game, client_factory)
             return  # no 30-day gate for this path — see _maybe_schedule_guide_refresh
 
         # Fallback: the direct-scrape approach. TA/TSA's bot protection
@@ -66,7 +67,7 @@ async def _refresh_guide_links(platform_game_id: int) -> None:
         # docstring), so this mostly just confirms there's nothing to find —
         # kept as a cheap opportunistic attempt in case that ever changes,
         # and so an unconfigured deployment doesn't silently do nothing.
-        links = await trueachievements.fetch_achievement_links(game["platform"], game["name"])
+        links = await trueachievements.fetch_achievement_links(game["platform"], game["name"], client_factory=client_factory)
         if links:
             # A non-empty result means the guessed/overridden slug actually
             # resolved to a real achievements page — safe to cache as the
@@ -85,12 +86,12 @@ async def _refresh_guide_links(platform_game_id: int) -> None:
         await mark_guide_links_fetched(conn, platform_game_id)
 
 
-async def _maybe_schedule_guide_refresh(conn, platform_game_id: int) -> None:
+async def _maybe_schedule_guide_refresh(conn, platform_game_id: int, client_factory: HttpClientFactory | None = None) -> None:
     if trueachievements.search_api_configured():
         # No 30-day gate here — only ever looks up achievements still
         # missing a link (bounded per call), so repeat views just
         # naturally taper off to zero work once everything's matched.
         if await has_unmatched_achievements(conn, platform_game_id):
-            jobs.spawn(_refresh_guide_links(platform_game_id), name=f"guide-links:{platform_game_id}")
+            jobs.spawn(_refresh_guide_links(platform_game_id, client_factory), name=f"guide-links:{platform_game_id}")
     elif await guide_links_need_refresh(conn, platform_game_id):
-        jobs.spawn(_refresh_guide_links(platform_game_id), name=f"guide-links:{platform_game_id}")
+        jobs.spawn(_refresh_guide_links(platform_game_id, client_factory), name=f"guide-links:{platform_game_id}")

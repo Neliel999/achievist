@@ -17,14 +17,14 @@ from app.db import _fetch, get_pool
 from app.db.art import set_sgdb_cover
 from app.db.games import set_igdb_aliases, set_igdb_id, update_hltb, upsert_igdb_game
 from app.db.users import delete_expired_sessions
-from app.http import make_client
+from app.http import HttpClientFactory
 
 log = logging.getLogger(__name__)
 
 _scheduler = AsyncIOScheduler()
 
 
-async def _enrich_igdb(retry_failed: bool = False) -> None:
+async def _enrich_igdb(retry_failed: bool = False, client_factory: HttpClientFactory | None = None) -> None:
     """Fetch IGDB cover art for games that don't have it yet (parallel with semaphore)."""
     if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
         return
@@ -47,7 +47,7 @@ async def _enrich_igdb(retry_failed: bool = False) -> None:
     async def _lookup(row):
         async with sem:
             try:
-                result = await search_cover(row["name"], row["platform"])
+                result = await search_cover(row["name"], row["platform"], client_factory=client_factory)
                 if result:
                     igdb_id, cover_url = result
                     async with pool.connection() as conn:
@@ -66,7 +66,7 @@ async def _enrich_igdb(retry_failed: bool = False) -> None:
     await asyncio.gather(*[_lookup(row) for row in rows])
 
 
-async def _enrich_igdb_aliases() -> None:
+async def _enrich_igdb_aliases(client_factory: HttpClientFactory | None = None) -> None:
     """Cache IGDB alternative names for matched games (feeds grouping suggestions)."""
     if not config.IGDB_CLIENT_ID or not config.IGDB_CLIENT_SECRET:
         return
@@ -87,7 +87,7 @@ async def _enrich_igdb_aliases() -> None:
     async def _lookup(row):
         async with sem:
             try:
-                names = await fetch_aliases(row["id"])
+                names = await fetch_aliases(row["id"], client_factory=client_factory)
                 async with pool.connection() as conn:
                     await set_igdb_aliases(conn, row["id"], names)
                     await conn.commit()
@@ -99,7 +99,7 @@ async def _enrich_igdb_aliases() -> None:
     await asyncio.gather(*[_lookup(row) for row in rows])
 
 
-async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
+async def _enrich_sgdb(retry_failed: bool = False, force: bool = False, client_factory: HttpClientFactory | None = None) -> None:
     """Fetch SteamGridDB landscape cover art for games that don't have it yet."""
     if not config.SGDB_API_KEY:
         return
@@ -133,7 +133,7 @@ async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
     async def _lookup(row):
         async with sem:
             try:
-                url = await search_grid(row["name"])
+                url = await search_grid(row["name"], client_factory=client_factory)
                 async with pool.connection() as conn:
                     await set_sgdb_cover(conn, row["id"], url or "")
                 if url:
@@ -145,7 +145,7 @@ async def _enrich_sgdb(retry_failed: bool = False, force: bool = False) -> None:
     await asyncio.gather(*[_lookup(row) for row in rows])
 
 
-async def _enrich_hltb() -> None:
+async def _enrich_hltb(client_factory: HttpClientFactory | None = None) -> None:  # no direct HTTP; param keeps kick uniform
     """Fetch How Long To Beat times for games that don't have them yet (parallel with semaphore)."""
     from howlongtobeatpy import HowLongToBeat
 
@@ -184,7 +184,7 @@ async def _enrich_hltb() -> None:
     await asyncio.gather(*[_lookup(row) for row in rows])
 
 
-async def _enrich_exophase_360_icons() -> None:
+async def _enrich_exophase_360_icons(client_factory: HttpClientFactory | None = None) -> None:
     """Fetch Xbox 360 achievement icons from Exophase (earned + locked via page scrape)."""
     if not config.EXOPHASE_PLAYER_ID:
         return
@@ -192,8 +192,7 @@ async def _enrich_exophase_360_icons() -> None:
     from app.platforms.exophase import (
         _EXOPHASE_TITLE_ALIASES,
         _to_slug,
-        fetch_earned_icons,
-        fetch_games_list,
+        ExophaseService,
     )
 
     access_token = config.EXOPHASE_ACCESS_TOKEN
@@ -202,12 +201,12 @@ async def _enrich_exophase_360_icons() -> None:
         return
 
     pool = await get_pool()
-    async with make_client() as client:
-        try:
-            exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
-        except Exception:
-            log.exception("Exophase games list fetch failed")
-            return
+    exo = ExophaseService(client_factory)
+    try:
+        exo_games = await exo.fetch_games_list(config.EXOPHASE_PLAYER_ID, access_token)
+    except Exception:
+        log.exception("Exophase games list fetch failed")
+        return
 
         # Build title→exo_game map for ALL games
         exo_by_title: dict[str, dict] = {}
@@ -249,7 +248,7 @@ async def _enrich_exophase_360_icons() -> None:
                 continue
 
             try:
-                icons = await fetch_earned_icons(
+                icons = await exo.fetch_earned_icons(
                     exo_game["master_playerid"], exo_game["master_id"]
                 )
             except Exception:
@@ -352,10 +351,12 @@ def kick_job(name: str, job: Callable[[], Awaitable[None]]) -> None:
     spawn(_run_guarded(name, job), name=f"enrich:{name}")
 
 
-def kick_enrichment() -> None:
+def kick_enrichment(client_factory: HttpClientFactory | None = None) -> None:
     """Kick every enrichment job once; a job already running is skipped."""
+    from functools import partial
+
     for name, job in _ENRICHMENT_JOBS.items():
-        kick_job(name, job)
+        kick_job(name, partial(job, client_factory=client_factory))
 
 
 def schedule_jobs(scheduler) -> None:

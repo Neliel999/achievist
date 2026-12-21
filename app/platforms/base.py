@@ -1,5 +1,9 @@
 from abc import ABC, abstractmethod
 
+import httpx
+
+from app.http import HttpClientFactory
+
 
 class Platform(ABC):
     # ── Connection metadata (drives the Settings UI) ─────────────────────────
@@ -29,8 +33,15 @@ class Platform(ABC):
     # Empty = don't filter (multi-platform catalogs like RetroAchievements).
     IGDB_PLATFORM_IDS: tuple[int, ...] = ()
 
-    def __init__(self):
+    def __init__(self, client_factory: HttpClientFactory | None = None):
+        # The outbound-HTTP factory is injected here; tests pass a
+        # MockTransport-backed one, production gets the app.state instance.
+        self._factory = client_factory or HttpClientFactory()
         self._progress: dict | None = None
+
+    def _http(self, **kw) -> httpx.AsyncClient:
+        """Build an outbound client through the injected factory."""
+        return self._factory.create(**kw)
 
     def _inc(self, key: str, amount: int = 1) -> None:
         if self._progress is not None:

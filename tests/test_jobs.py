@@ -52,7 +52,7 @@ async def test_kick_enrichment_twice_concurrently_runs_each_job_once(monkeypatch
     release = asyncio.Event()
 
     def make_body(name: str):
-        async def body() -> None:
+        async def body(**_kw) -> None:  # kick_enrichment passes client_factory=
             runs[name] += 1
             started[name].set()
             await release.wait()

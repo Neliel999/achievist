@@ -130,6 +130,8 @@ async def test_sync_failure_scrubs_all_three_sinks(monkeypatch):
         return httpx.Response(401, request=request)
 
     class _FailingSteam:
+        def __init__(self, client_factory=None):
+            pass  # sync.py passes the injected HttpClientFactory
         async def sync(self, account, conn):
             # Same path a real sync takes: httpx builds the message (and puts
             # the request URL, key included, in it) inside raise_for_status().

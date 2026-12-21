@@ -17,7 +17,7 @@ import unicodedata
 import httpx
 
 from app import config
-from app.http import BROWSER_UA, make_client
+from app.http import BROWSER_UA, HttpClientFactory
 from app.platforms import PLATFORMS
 
 log = logging.getLogger(__name__)
@@ -114,7 +114,7 @@ def game_url(platform: str, game_name: str) -> str | None:
     return f"https://{host}/game/{slug}/achievements"
 
 
-async def fetch_achievement_links(platform: str, game_name: str) -> dict[str, str]:
+async def fetch_achievement_links(platform: str, game_name: str, client_factory: HttpClientFactory | None = None) -> dict[str, str]:
     """Return {normalized_achievement_name: full_url} scraped from the game's page."""
     host = _guide_host(platform)
     if not host:
@@ -124,7 +124,8 @@ async def fetch_achievement_links(platform: str, game_name: str) -> dict[str, st
         return {}
 
     try:
-        async with make_client(headers=_HEADERS, follow_redirects=True) as client:
+        http = client_factory or HttpClientFactory()
+        async with http.create(headers=_HEADERS, follow_redirects=True) as client:
             resp = await client.get(url)
     except httpx.HTTPError as e:
         log.warning("TrueAchievements fetch failed for %r: %s", game_name, e)
@@ -150,7 +151,7 @@ def search_api_configured() -> bool:
     return bool(config.GOOGLE_SEARCH_API_KEY and config.GOOGLE_SEARCH_ENGINE_ID)
 
 
-async def search_achievement_url(platform: str, game_name: str, achievement_name: str) -> str | None:
+async def search_achievement_url(platform: str, game_name: str, achievement_name: str, client_factory: HttpClientFactory | None = None) -> str | None:
     """
     Find a specific achievement's real TSA/TA permalink via the Google
     Custom Search JSON API, since their site blocks scraping the page
@@ -177,7 +178,8 @@ async def search_achievement_url(platform: str, game_name: str, achievement_name
         # Justified exception to the HTTP_TIMEOUT_SECONDS default: this runs
         # inline in POST /api/games/{id}/refresh-guide-links while a DB pool
         # connection is held, up to GUIDE_SEARCH_MAX_PER_REFRESH times per call.
-        async with make_client(timeout=15) as client:
+        http = client_factory or HttpClientFactory()
+        async with http.create(timeout=15) as client:
             resp = await client.get("https://www.googleapis.com/customsearch/v1", params=params)
     except httpx.HTTPError as e:
         log.warning("Guide search failed for %r / %r: %s", game_name, achievement_name, e)

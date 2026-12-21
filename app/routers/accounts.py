@@ -24,7 +24,8 @@ from app.db.admin import (
     list_duplicate_xbox_game_rows,
     list_xbox_accounts_by_game_count,
 )
-from app.deps import require_admin, require_user
+from app.deps import get_client_factory, require_admin, require_user
+from app.http import HttpClientFactory
 from app.platforms import PLATFORMS
 from app.schemas.accounts import (
     Account,
@@ -145,7 +146,7 @@ async def disconnect_account(account_id: int, user: dict = Depends(require_user)
 
 
 @router.post("/api/accounts/{account_id}/sync", status_code=202, response_model=SyncTriggerResponse)
-async def sync_account(account_id: int, user: dict = Depends(require_user)):
+async def sync_account(account_id: int, user: dict = Depends(require_user), client_factory: HttpClientFactory = Depends(get_client_factory)):
     if sync._sync_lock.locked():
         raise HTTPException(status_code=409, detail="Sync already in progress")
     pool = await get_pool()
@@ -153,7 +154,7 @@ async def sync_account(account_id: int, user: dict = Depends(require_user)):
         acct = await get_account(conn, account_id, user["id"])
     if not acct:
         raise HTTPException(status_code=404, detail="Account not found")
-    jobs.spawn(sync.run_sync(account_id=account_id), name="sync:account")
+    jobs.spawn(sync.run_sync(account_id=account_id, client_factory=client_factory), name="sync:account")
     return {"status": "started"}
 
 
@@ -207,14 +208,14 @@ async def xbox_dedup_games(admin: dict = Depends(require_admin)):
 
 
 @router.get("/api/psn-service-status", response_model=ServiceStatus)
-async def psn_service_status(_user: dict = Depends(require_user)):
+async def psn_service_status(_user: dict = Depends(require_user), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """Whether the backend PlayStation session is present and still valid."""
     from app.psn_auth import service_ticket_valid
-    return {"signed_in": await service_ticket_valid()}
+    return {"signed_in": await service_ticket_valid(client_factory)}
 
 
 @router.post("/api/psn-service-ticket", response_model=PsnServiceTicketResponse)
-async def psn_service_ticket(payload: dict, admin: dict = Depends(require_admin)):
+async def psn_service_ticket(payload: dict, admin: dict = Depends(require_admin), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """
     Store the backend PlayStation credential from an npsso token.
     Body: {"npsso": "<64-char token from ca.account.sony.com/api/v1/ssocookie>"}
@@ -228,7 +229,7 @@ async def psn_service_ticket(payload: dict, admin: dict = Depends(require_admin)
     if not npsso:
         raise HTTPException(status_code=400, detail="npsso is required")
     try:
-        await exchange_npsso(npsso)
+        await exchange_npsso(npsso, client_factory)
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"status": "ok", "message": "PlayStation session saved. You can now add accounts by Online ID."}

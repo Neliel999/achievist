@@ -39,7 +39,7 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
             "exo_slug": "mini-metro-android", "page_type": "achievements",
         }]
 
-    async def fake_awards(exo_slug, page_type="achievements"):
+    async def fake_awards(http, exo_slug, page_type="achievements"):
         assert exo_slug == "mini-metro-android"
         assert page_type == "achievements"
         return [
@@ -51,13 +51,13 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
              "icon": "https://cdn/c.png", "points": "30", "rarity_pct": "5.0", "locked": True},
         ]
 
-    async def fake_earned(master_playerid, game_id):
+    async def fake_earned(http, master_playerid, game_id):
         assert (master_playerid, game_id) == (999, 1)
         return {"1-first-line": {"timestamp": 1704067200, "icon": "https://cdn/a-earned.png"}}
 
-    monkeypatch.setattr(exophase_module, "fetch_environment_games", fake_games)
-    monkeypatch.setattr(exophase_module, "fetch_game_page_awards", fake_awards)
-    monkeypatch.setattr(exophase_module, "fetch_earned", fake_earned)
+    monkeypatch.setattr(exophase_module, "_fetch_environment_games", fake_games)
+    monkeypatch.setattr(exophase_module, "_fetch_game_page_awards", fake_awards)
+    monkeypatch.setattr(exophase_module, "_fetch_earned", fake_earned)
 
     await GooglePlayPlatform().sync({"external_id": "googleplay", "user_id": user["id"]}, db_conn)
     await db_conn.commit()

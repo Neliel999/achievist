@@ -209,7 +209,7 @@ async def test_refresh_guide_links_body_validates(db_conn, client, monkeypatch):
     g = await _seed_library(db_conn, client)
     import app.routers.games as games_router
 
-    async def _fake_refresh(_platform_game_id):
+    async def _fake_refresh(_platform_game_id, *_a, **_k):  # route passes client_factory
         return None
 
     monkeypatch.setattr(games_router, "_refresh_guide_links", _fake_refresh)
@@ -229,10 +229,10 @@ async def test_import_exophase_catalog_body_validates(db_conn, client, monkeypat
     await db_conn.commit()
     await client.post("/api/auth/login", json={"username": "admin_exo_games", "password": "password1234"})
 
-    async def fake_awards(exo_slug, page_type="achievements"):
+    async def fake_awards(http, exo_slug, page_type="achievements"):
         return [{"name": "I Wanna Rock", "description": "d", "icon": "https://cdn/i.png", "points": "15", "rarity_pct": "30.1"}]
 
-    monkeypatch.setattr(exophase, "fetch_game_page_awards", fake_awards)
+    monkeypatch.setattr(exophase, "_fetch_game_page_awards", fake_awards)
 
     resp = await client.post(f"/api/games/{pg_id}/import-exophase-catalog")
     assert resp.status_code == 200, resp.text

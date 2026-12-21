@@ -13,15 +13,15 @@ from app.db.admin import (
     list_platform_game_owners,
     list_xbox_games_by_missing_icons,
 )
-from app.deps import require_admin
-from app.http import make_client
+from app.deps import get_client_factory, require_admin
+from app.http import HttpClientFactory
 from app.schemas.debug import ExophaseDebugResponse, Xbox360DebugResponse
 
 router = APIRouter()
 
 
 @router.get("/api/xbox-360-debug", response_model=Xbox360DebugResponse)
-async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict = Depends(require_admin)):
+async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict = Depends(require_admin), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """
     Return raw contract v1/v2 achievement API responses for a 360 game (use
     the Achievist game_id from /game/<id> URL).
@@ -63,7 +63,7 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
         else (owners or [{"xuid": tokens.xuid, "display_name": None, "username": "(signed-in account; no owner found)"}])
     )
 
-    async with make_client() as client:
+    async with client_factory.create() as client:
         title_v1_resp = await client.get(
             f"{_ACH}/titles/{title_id}/achievements",
             params={"maxItems": 5},
@@ -143,12 +143,12 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None, *, admin: dict =
 
 
 @router.get("/api/exophase-debug", response_model=ExophaseDebugResponse)
-async def exophase_debug(admin: dict = Depends(require_admin)):
+async def exophase_debug(admin: dict = Depends(require_admin), client_factory: HttpClientFactory = Depends(get_client_factory)):
     """Debug Exophase integration: show games list fetch result and sample icon lookup."""
     from app.platforms.exophase import (
         _EXOPHASE_TITLE_ALIASES,
         _to_slug,
-        fetch_games_list,
+        ExophaseService,
     )
 
     if not config.EXOPHASE_PLAYER_ID:
@@ -159,11 +159,11 @@ async def exophase_debug(admin: dict = Depends(require_admin)):
         raise HTTPException(status_code=500, detail="EXOPHASE_ACCESS_TOKEN not set — copy the ACCESS_TOKEN cookie from your browser on exophase.com")
 
     pool = await get_pool()
-    async with make_client() as client:
-        try:
-            exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
-        except Exception as e:
-            raise HTTPException(status_code=502, detail=f"Games list fetch failed: {e}")
+    exo = ExophaseService(client_factory)
+    try:
+        exo_games = await exo.fetch_games_list(config.EXOPHASE_PLAYER_ID, access_token)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Games list fetch failed: {e}")
 
     xbox_360_games = [g for g in exo_games if g["is_360"]]
     all_games_slugs = {_to_slug(g["title"]): g["master_id"] for g in exo_games}

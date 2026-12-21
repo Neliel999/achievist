@@ -122,7 +122,7 @@ async def test_exophase_debug_upstream_failure_is_502(monkeypatch, db_conn):
     async def _boom(*_args, **_kwargs):
         raise RuntimeError("exophase unreachable")
 
-    monkeypatch.setattr(exophase, "fetch_games_list", _boom)
+    monkeypatch.setattr(exophase, "_fetch_games_list", _boom)
     async with _client_for(db_conn, "admin_exo502", is_admin=True) as c:
         resp = await c.get("/api/exophase-debug")
     assert resp.status_code == 502

@@ -14,7 +14,8 @@ from fastapi.responses import FileResponse
 from app import backup, config, jobs, sync
 from app.db import get_pool
 from app.db.export import get_user_export
-from app.deps import require_admin, require_user
+from app.deps import get_client_factory, require_admin, require_user
+from app.http import HttpClientFactory
 from app.schemas.ops import (
     BackupsResponse,
     CreateBackupResponse,
@@ -62,10 +63,10 @@ async def recent_unlocks(since: str = "", user: dict = Depends(require_user)):
 
 
 @router.post("/api/sync", status_code=202, response_model=SyncTriggerResponse)
-async def trigger_sync(user: dict = Depends(require_user)):
+async def trigger_sync(user: dict = Depends(require_user), client_factory: HttpClientFactory = Depends(get_client_factory)):
     if sync._sync_lock.locked():
         raise HTTPException(status_code=409, detail="Sync already in progress")
-    jobs.spawn(sync.run_sync(user_id=user["id"]), name="sync:manual")
+    jobs.spawn(sync.run_sync(user_id=user["id"], client_factory=client_factory), name="sync:manual")
     return {"status": "started"}
 
 

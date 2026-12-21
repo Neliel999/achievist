@@ -6,7 +6,7 @@ from app import config
 from app.db.accounts import upsert_linked_account
 from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
 from app.db.games import upsert_platform_game, upsert_user_game
-from app.http import BROWSER_UA, make_client
+from app.http import BROWSER_UA
 from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
@@ -69,7 +69,7 @@ class EpicPlatform(Platform):
         linked_id = await upsert_linked_account(conn, account["user_id"], "epic", account_id)
         earned_cache = await get_earned_counts(conn, linked_id)
 
-        async with make_client() as client:
+        async with self._http() as client:
             # 1) Enumerate the player's games (paginated).
             games: list[dict] = []
             for page in range(1, 40):

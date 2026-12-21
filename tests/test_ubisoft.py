@@ -39,7 +39,7 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
             "exo_slug": "far-cry-6-uplay", "page_type": "challenges",
         }]
 
-    async def fake_awards(exo_slug, page_type="achievements"):
+    async def fake_awards(http, exo_slug, page_type="achievements"):
         assert exo_slug == "far-cry-6-uplay"
         assert page_type == "challenges"  # Ubisoft's page path differs from EA's
         return [
@@ -51,16 +51,16 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
              "icon": "https://cdn/c.png", "points": "30", "rarity_pct": "1.0", "locked": True},
         ]
 
-    async def fake_earned(master_playerid, game_id):
+    async def fake_earned(http, master_playerid, game_id):
         assert (master_playerid, game_id) == (999, 1)
         return {
             "first-blood": {"timestamp": 1704067200, "icon": "https://cdn/a-earned.png"},
             "well-armed": {"timestamp": 1704067300, "icon": "https://cdn/b-earned.png"},
         }
 
-    monkeypatch.setattr(exophase_module, "fetch_environment_games", fake_games)
-    monkeypatch.setattr(exophase_module, "fetch_game_page_awards", fake_awards)
-    monkeypatch.setattr(exophase_module, "fetch_earned", fake_earned)
+    monkeypatch.setattr(exophase_module, "_fetch_environment_games", fake_games)
+    monkeypatch.setattr(exophase_module, "_fetch_game_page_awards", fake_awards)
+    monkeypatch.setattr(exophase_module, "_fetch_earned", fake_earned)
 
     await UbisoftPlatform().sync({"external_id": "ubisoft", "user_id": user["id"]}, db_conn)
     await db_conn.commit()
