@@ -59,7 +59,7 @@ def to_slug(name: str) -> str:
 
 
 # Manual slug aliases for games with abbreviated/different names in our DB vs Exophase
-TITLE_ALIASES: dict[str, str] = {
+_TITLE_ALIASES: dict[str, str] = {
     "pgr-4": "project-gotham-racing-4",
     "pgr-3": "project-gotham-racing-3",
     "gta-iv": "grand-theft-auto-iv",
@@ -83,7 +83,7 @@ def match_title(title: str) -> str:
     to_slug() and look DB titles up through this.
     """
     slug = to_slug(title)
-    return TITLE_ALIASES.get(slug, slug)
+    return _TITLE_ALIASES.get(slug, slug)
 
 
 async def fetch_games_list(
