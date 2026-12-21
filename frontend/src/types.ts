@@ -451,3 +451,33 @@ export interface DiagnosticsLogs {
   buffer_size: number;
   buffer_capacity: number;
 }
+
+// GET /api/xbox-setup: what the user has to type at microsoft.com/devicelogin.
+export interface XboxSetupResponse {
+  user_code: string;
+  verification_uri: string;
+  device_code: string;
+  expires_in_seconds?: number | null;
+  interval?: number;
+  instructions?: string;
+}
+
+export interface XboxSetupPollResponse {
+  // "pending" while the user is still signing in, "done" once the refresh
+  // token is stored. Deliberately a plain string, not a union: the poll loop
+  // must treat any other value as terminal instead of polling forever.
+  status: string;
+  xuid?: string;
+  message?: string;
+  env_hint?: string;
+}
+
+// POST /api/games/{id}/import-exophase-catalog. Failures (no owner, no
+// Exophase match) come back as non-2xx and throw — there is no `error`
+// field on the success body.
+export interface ImportExophaseCatalogResponse {
+  game_name?: string;
+  exo_slug?: string;
+  awards_found?: number;
+  achievements_created?: number;
+}
