@@ -1,7 +1,7 @@
-import type { SyncProgress } from "../types";
+import type { SyncProgress, SyncTriggerResponse } from "../types";
 import { get, send } from "./client";
 
 export const syncApi = {
-  syncAll: () => send<{ status: string }>("/api/sync", "POST"),
+  syncAll: () => send<SyncTriggerResponse>("/api/sync", "POST"),
   syncProgress: () => get<SyncProgress>("/api/sync/progress"),
 };

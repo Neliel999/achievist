@@ -60,6 +60,9 @@ describe("ConnectModal Xbox sign-in", () => {
       user_code: "ABCD-1234",
       verification_uri: "https://microsoft.com/devicelogin",
       device_code: DEVICE_CODE,
+      expires_in_seconds: 900,
+      interval: 5,
+      instructions: "",
     });
     mocked.connectAccount.mockResolvedValue({ id: 1, status: "connected" });
   });

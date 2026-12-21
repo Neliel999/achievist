@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { api, onUnauthorized } from "../api";
-import type { User } from "../types";
+import type { SessionUser } from "../types";
 import { LoginScreen } from "../features/auth/LoginScreen.tsx";
 
 interface AuthContextValue {
-  user: User;
+  user: SessionUser;
   logout: () => Promise<void>;
 }
 
@@ -24,7 +24,7 @@ export function useAuth(): AuthContextValue {
  * back here too, not just on initial load.
  */
 export function AuthGate({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null | undefined>(undefined); // undefined = still checking
+  const [user, setUser] = useState<SessionUser | null | undefined>(undefined); // undefined = still checking
   const [needsSetup, setNeedsSetup] = useState(false);
 
   const check = useCallback(() => {

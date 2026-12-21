@@ -1,9 +1,9 @@
-import type { BackupsResponse } from "../types";
+import type { BackupsResponse, CreateBackupResponse } from "../types";
 import { get, send } from "./client";
 
 export const backupsApi = {
   backups: () => get<BackupsResponse>("/api/backups"),
-  createBackup: () => send<{ filename: string }>("/api/backups", "POST"),
+  createBackup: () => send<CreateBackupResponse>("/api/backups", "POST"),
   deleteBackup: (filename: string) =>
     send<void>(`/api/backups/${encodeURIComponent(filename)}`, "DELETE"),
 };
