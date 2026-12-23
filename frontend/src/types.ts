@@ -66,11 +66,7 @@ export type SgdbSearchResult = S["SgdbSearchResult"];
 export type SharedGame = S["SharedGame"];
 export type SharedGamePlayer = S["SharedGamePlayer"];
 export type SharedGamesResponse = S["SharedGamesResponse"];
-export type Stats = Omit<S["Stats"], "general"> & {
-  // The statistics page reads `general` by string key (num("unlocked")), so
-  // keep an index signature over the generated field set.
-  general: S["GeneralStats"] & Record<string, number | string | null>;
-};
+export type Stats = S["Stats"];
 export type StatusOk = S["StatusOk"];
 export type Summary = S["Summary"];
 export type SyncProgress = S["SyncProgress"];
