@@ -175,6 +175,9 @@ async def search_achievement_url(platform: str, game_name: str, achievement_name
         "num": 3,
     }
     try:
+        # Justified exception to the HTTP_TIMEOUT_SECONDS default: this runs
+        # inline in POST /api/games/{id}/refresh-guide-links while a DB pool
+        # connection is held, up to GUIDE_SEARCH_MAX_PER_REFRESH times per call.
         async with make_client(timeout=15) as client:
             resp = await client.get("https://www.googleapis.com/customsearch/v1", params=params)
     except httpx.HTTPError as e:

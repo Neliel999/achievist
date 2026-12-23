@@ -57,6 +57,12 @@ DATA_DIR = os.getenv("DATA_DIR") or "/data"
 SYNC_INTERVAL_HOURS = int(os.getenv("SYNC_INTERVAL_HOURS", "12"))
 REQUEST_DELAY_SECONDS = float(os.getenv("REQUEST_DELAY_SECONDS", "0.4"))
 
+# Default timeout for every outbound httpx client built by app.http.make_client
+# (issue #98). Call sites pass an explicit timeout only where a different value
+# is justified, with a comment saying why; the image proxy keeps its own knob
+# (IMG_PROXY_TIMEOUT_SECONDS below).
+HTTP_TIMEOUT_SECONDS = float(os.getenv("HTTP_TIMEOUT_SECONDS", "30"))
+
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql://pantheon:pantheon@db:5432/pantheon",

@@ -70,7 +70,7 @@ class EpicPlatform(Platform):
         linked_id = await upsert_linked_account(conn, account["user_id"], "epic", account_id)
         earned_cache = await get_earned_counts(conn, linked_id)
 
-        async with make_client(timeout=30) as client:
+        async with make_client() as client:
             # 1) Enumerate the player's games (paginated).
             games: list[dict] = []
             for page in range(1, 40):
