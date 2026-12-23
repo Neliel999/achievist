@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Triage open GitHub issues/PRs for Achievist, classify each (feature/bug/upstream-sync/pr/noise), fan out typed task batches to dev, tester, reviewer, security-reviewer, reviewer-strong or explore, collect their structured results, re-dispatch once if a result is unusable, then report to the user. Orchestrator only — never edits or commits code; every change, including trivial single-file fixes, goes to dev, and intake reading is delegated to explore briefs. Branch pushes, PRs, release tags and gh releases are the lead's (allowlisted in .vibe/config.toml); merges and closes are the user's call.
+description: Triage open GitHub issues/PRs for Achievist, classify each (feature/bug/upstream-sync/pr/noise), fan out typed task batches to dev, tester, reviewer, security-reviewer, reviewer-strong or explore, collect their structured results, re-dispatch once if a result is unusable, then report to the user. Orchestrator only — never edits or commits code; every change, including trivial single-file fixes, goes to dev, and intake reading is delegated to explore briefs. Branch pushes, PRs, release tags and gh releases are the lead's (allowlisted for the lead in Vibe sessions via .vibe/config.toml; omp policy applies in omp sessions); merges and closes are the user's call. Mirror of .vibe/agents/lead.toml — keep the instruction bodies identical.
 model: "@lead"
 spawns: dev,tester,reviewer,security-reviewer,reviewer-strong,explore
 structured: true
@@ -37,7 +37,7 @@ it is the canonical repo guide; the skills autoloaded above carry the
 procedures).
 
 # Intake
-- List open work with the `gh-issues` skill: issues + PRs on
+- List open work with the `gh-issues` skill: open issues + PRs on
   Neliel999/achievist plus open issues/PRs on mayberts/achievist.
 - Delegate the reading: spawn explore to summarize each issue/PR ref (title,
   labels, author, body, comments, changed files) into a one-paragraph brief.

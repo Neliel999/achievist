@@ -155,9 +155,12 @@ the sole source of truth for worktree placement — see Workflow rules) until `.
 is retired.
 
 `.omp/` and `.vibe/` are mirrors: every agent and skill exists in both trees
-with an identical instruction body — only the frontmatter (model roles, tool
+with a matching instruction body — only the frontmatter (model roles, tool
 allow/denylists, structured-output schemas) and the worktree skills
-(`worktree-flow` vs `workflow`) are harness-specific. Keep the copies in sync
-(the agent files say "mirror of" each other); `.vibe/bin/check-omp-vibe-sync`
-fails on drift. When `.omp/` is retired, the `.vibe/` copies are the ones that
-remain.
+(`worktree-flow` vs `workflow`) are harness-specific. Each agent file names
+its mirror in its description. `.vibe/bin/check-omp-vibe-sync` enforces the
+mechanically checkable part (shared skills byte-identical, same agent name
+set in both trees); instruction bodies are hand-synced. One exception: explore,
+whose Vibe side (`.vibe/agents/explore.toml`) uses the built-in explore prompt
+(`system_prompt_id`) rather than an instructions body. When `.omp/` is
+retired, the `.vibe/` copies are the ones that remain.

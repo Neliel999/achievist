@@ -9,7 +9,14 @@
 #
 # Usage: .vibe/bin/check-omp-vibe-sync   (from anywhere; exits 1 on drift)
 set -u
-cd "$(dirname "$0")/../.." || exit 2
+self=$0
+case $self in
+  */*) ;;
+  *) for d in $(echo "$PATH" | tr ':' ' '); do
+       if [ -x "$d/$self" ]; then self="$d/$self"; break; fi
+     done ;;
+esac
+cd "$(dirname "$self")/../.." || exit 2
 
 fail=0
 
