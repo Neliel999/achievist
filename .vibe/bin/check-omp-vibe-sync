@@ -1,0 +1,44 @@
+#!/bin/sh
+# Drift check for the mirrored .omp/ <-> .vibe/ trees (see AGENTS.md "Agent
+# team"): every shared skill must be byte-identical in both trees and both
+# trees must define the same agent name set. The worktree skills
+# (.omp/skills/worktree-flow vs .vibe/skills/workflow) are intentionally
+# harness-specific and exempt. Agent instruction BODIES can't be compared
+# across formats (md frontmatter vs toml), so keep them in sync by hand —
+# each agent file names its mirror in the description.
+#
+# Usage: .vibe/bin/check-omp-vibe-sync   (from anywhere; exits 1 on drift)
+set -u
+cd "$(dirname "$0")/../.." || exit 2
+
+fail=0
+
+shared_skills="beta-test-plan deep-code-review gh-issues platform-sync rebase-stable release-prep test-loop"
+for s in $shared_skills; do
+  if [ ! -f ".omp/skills/$s/SKILL.md" ] || [ ! -f ".vibe/skills/$s/SKILL.md" ]; then
+    echo "DRIFT: skill '$s' missing from one tree" >&2
+    fail=1
+  elif ! cmp -s ".omp/skills/$s/SKILL.md" ".vibe/skills/$s/SKILL.md"; then
+    echo "DRIFT: .omp/skills/$s/SKILL.md != .vibe/skills/$s/SKILL.md" >&2
+    fail=1
+  fi
+done
+
+omp_agents=$(ls .omp/agents 2>/dev/null | sed 's/\.md$//' | sort)
+vibe_agents=$(ls .vibe/agents 2>/dev/null | sed 's/\.toml$//' | sort)
+if [ "$omp_agents" != "$vibe_agents" ]; then
+  echo "DRIFT: agent name sets differ (.omp/agents vs .vibe/agents):" >&2
+  echo "  omp:  $(echo $omp_agents)" >&2
+  echo "  vibe: $(echo $vibe_agents)" >&2
+  fail=1
+fi
+
+if [ ! -f .omp/skills/worktree-flow/SKILL.md ] || [ ! -f .vibe/skills/workflow/SKILL.md ]; then
+  echo "DRIFT: harness-specific worktree skills missing (worktree-flow / workflow)" >&2
+  fail=1
+fi
+
+if [ "$fail" -eq 0 ]; then
+  echo "omp/vibe trees in sync"
+fi
+exit "$fail"

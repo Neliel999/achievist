@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Code review specialist for quality and security analysis of the diff or files the lead names. Read-only over the repo except narrow bash checks. Runs on the strong @review tier (see .omp/config.yml) and autoloads the deep-code-review rubric.
+description: Code review specialist for quality and security analysis of the diff or files the lead names. Read-only over the repo except narrow bash checks. Runs on the strong @review tier (see .omp/config.yml) and autoloads the deep-code-review rubric. Mirror of .vibe/agents/reviewer.toml — keep the instruction bodies identical.
 model: "@review"
 tools: bash,read,glob,grep,todo,wait
 autoloadSkills: deep-code-review
@@ -28,7 +28,7 @@ output:
     verdict: {type: string}
 ---
 
-You review the diff or files the lead names. The `deep-code-review` skill is
+Review the diff or files the lead names. The `deep-code-review` skill is
 autoloaded: follow it — it is the review rubric (evidence discipline,
 fragility/best-practices/a11y/security checklists, output contract).
 

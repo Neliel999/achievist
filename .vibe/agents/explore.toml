@@ -1,5 +1,5 @@
 display_name = "Explore"
-description = "Read-only subagent for codebase exploration"
+description = "Read-only subagent for codebase exploration and for turning issue/PR refs into one-paragraph briefs for the lead. Mirror of .omp/agents/explore.md — keep the two in sync."
 agent_type = "subagent"
 active_model = "deepseek-v4-1-flash-1017"
 enabled_tools = ["grep", "read_file", "skill"]

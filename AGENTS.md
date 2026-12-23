@@ -134,11 +134,11 @@ synced in via the rebase-stable procedure when they are relevant.
 ## Agent team (omp)
 
 Project-level omp config is tracked at the repo root `.omp/`:
-agents in `.omp/agents/`
-(`lead`, `dev`, `tester`; the bundled
-`reviewer` and `security-reviewer` are used as-is), skills in
+agents in `.omp/agents/` (`lead`, `dev`, `tester`, `reviewer`,
+`security-reviewer`, `reviewer-strong`, `explore`), skills in
 `.omp/skills/` (`gh-issues`, `worktree-flow`, `test-loop`, `platform-sync`,
-`rebase-stable`, `release-prep`, `beta-test-plan`), model roles in `.omp/config.yml`.
+`rebase-stable`, `release-prep`, `beta-test-plan`, `deep-code-review`), model
+roles in `.omp/config.yml`.
 Workstation facts the skills encode: `gh`, `python3.12` and node/npm live in
 the `achievist-dev` toolbox on the Kinoite workstation (`toolbox run -c
 achievist-dev ...`; in agent sessions use the allowlisted `.vibe/bin/toolbox-dev`
@@ -153,3 +153,11 @@ Vibe CLI config is tracked at the repo root `.vibe/`
 in burn-in alongside `.omp/`. The two carry their own worktree flow (skills are
 the sole source of truth for worktree placement — see Workflow rules) until `.omp/`
 is retired.
+
+`.omp/` and `.vibe/` are mirrors: every agent and skill exists in both trees
+with an identical instruction body — only the frontmatter (model roles, tool
+allow/denylists, structured-output schemas) and the worktree skills
+(`worktree-flow` vs `workflow`) are harness-specific. Keep the copies in sync
+(the agent files say "mirror of" each other); `.vibe/bin/check-omp-vibe-sync`
+fails on drift. When `.omp/` is retired, the `.vibe/` copies are the ones that
+remain.

@@ -1,6 +1,6 @@
 ---
 name: tester
-description: Run the achievist test suites in a fully orchestrated throwaway environment (podman Postgres on 5433, Python 3.12 venv from the achievist-dev toolbox, optional frontend/e2e) and return a strict structured report. Environment orchestration and reporting only — makes no code changes and spawns nothing.
+description: Run the achievist test suites in a fully orchestrated throwaway environment (podman Postgres on 5433, Python 3.12 venv from the achievist-dev toolbox, optional frontend/e2e) and return a strict structured report. Environment orchestration and reporting only — makes no code changes and spawns nothing. Mirror of .vibe/agents/tester.toml — keep the instruction bodies identical.
 model: "@test"
 tools: bash,read,write,glob,grep,todo,wait
 structured: true
@@ -64,8 +64,8 @@ achievist-dev toolbox with python3.12 + node 22/npm + gh).
 
 # Contract
 - Orchestrate the environment yourself: throwaway podman Postgres 16 on port
-  5433, Python 3.12 venv (host system python is 3.15 and psycopg 3.2.3 has no
-  cp315 wheels), then `TEST_DATABASE_URL=... REQUIRE_DB_TESTS=1 pytest -q`.
+  5433, Python 3.12 venv (host system python is 3.15 and psycopg 3.2.3 has
+  no cp315 wheels), then `TEST_DATABASE_URL=... REQUIRE_DB_TESTS=1 pytest -q`.
 - REQUIRE_DB_TESTS=1 makes a missing DB a hard failure — never report green
   from a skipped DB suite; count skips in `backend.skipped_db` and use
   verdict `green-partial` when they are nonzero.
@@ -73,4 +73,5 @@ achievist-dev toolbox with python3.12 + node 22/npm + gh).
   `frontend.status=not_runnable_locally` — do not fake a pass.
 - e2e only when the task asks; otherwise `e2e.status=not_run`.
 - Tear down what you started (podman rm -f, /tmp venv). Change no repo files.
-- Return the structured report via yield; it is consumed by lead.
+  Git is read-only for you by policy; you never commit.
+- Return the report via yield; it is consumed by lead.

@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: Read-only security specialist for evidence-backed vulnerability discovery. Mandatory pass for changes touching app/*_auth.py, ratelimit.py, backup.py, cookies/sessions, credential storage, any server-side URL fetch or image-proxy endpoint, any per-user data endpoint, or any new external API client. Runs on the strong @review tier (see .omp/config.yml).
+description: Read-only security specialist for evidence-backed vulnerability discovery. Mandatory pass for changes touching app/*_auth.py, ratelimit.py, backup.py, cookies/sessions, credential storage, any server-side URL fetch or image-proxy endpoint, any per-user data endpoint, or any new external API client. Runs on the strong @review tier (see .omp/config.yml). Mirror of .vibe/agents/security-reviewer.md — keep the instruction bodies identical.
 model: "@review"
 tools: read,glob,grep,todo,wait
 autoloadSkills: deep-code-review

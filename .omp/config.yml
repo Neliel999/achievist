@@ -21,7 +21,7 @@ modelRoles:
   # reviews): Vibe's reviewer pair now runs mistral-flash-5 (max) as primary,
   # with mistral-large-4 as a risky-PR second pass (reviewer-strong agent).
   # omp stays on GLM 5.4 high here — already the strong tier for this harness;
-  # mirror reviewer-strong only if/when omp becomes the primary harness.
+  # reviewer-strong is mirrored as .omp/agents/reviewer-strong.md on @review.
 # Bundled agents (task/scout/sonic) stay on the flash roles; the review pair is
 # re-tiered to @review here and has project agents in .omp/agents/ so it can
 # autoload the deep-code-review rubric.
