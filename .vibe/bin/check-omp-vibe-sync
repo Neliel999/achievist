@@ -1,7 +1,10 @@
 #!/bin/sh
 # Drift check for the mirrored .omp/ <-> .vibe/ trees (see AGENTS.md "Agent
 # team"): every shared skill must be byte-identical in both trees and both
-# trees must define the same agent name set. The worktree skills
+# trees must define the same agent name set. test-loop is deliberately NOT
+# compared — the harnesses differ in maturity here: the Vibe copy routes
+# through the allowlisted .vibe/bin/toolbox-dev wrapper (Vibe cannot unwrap
+# `toolbox run`), the omp copy runs raw `toolbox run`. The worktree skills
 # (.omp/skills/worktree-flow vs .vibe/skills/workflow) are intentionally
 # harness-specific and exempt. Agent instruction BODIES can't be compared
 # across formats (md frontmatter vs toml), so keep them in sync by hand —
@@ -20,7 +23,7 @@ cd "$(dirname "$self")/../.." || exit 2
 
 fail=0
 
-shared_skills="beta-test-plan deep-code-review gh-issues platform-sync rebase-stable release-prep test-loop"
+shared_skills="beta-test-plan deep-code-review gh-issues platform-sync rebase-stable release-prep"
 for s in $shared_skills; do
   if [ ! -f ".omp/skills/$s/SKILL.md" ] || [ ! -f ".vibe/skills/$s/SKILL.md" ]; then
     echo "DRIFT: skill '$s' missing from one tree" >&2

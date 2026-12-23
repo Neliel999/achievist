@@ -14,14 +14,14 @@ description: Verified local test-loop for Achievist — podman Postgres on 5433,
   10.9.8 (matches CI's node 22), psycopg 3.2.3 wheel installs and imports in
   the 3.12 venv. A static gh also lives on the host at `~/.local/bin/gh`.
 
-- Agents: prefer the repo-root wrapper `.vibe/bin/toolbox-dev` (from
-  `frontend/`: `../.vibe/bin/toolbox-dev`) over raw `toolbox run -c
-  achievist-dev ...`. In a Vibe session raw toolbox is not allowlisted (a
-  prefix entry would auto-approve any inner command and bypass the deny
-  layer), so it prompts; keep wrapper commands on ONE line (a `\`-newline
-  continuation prompts). `podman run` / `podman rm -f` (container
-  create/teardown) are likewise not allowlisted and prompt once per Vibe
-  session; `podman ps` / `podman exec achievist-test-pg` are allowlisted.
+- Agents in a Vibe session: call the allowlisted wrapper `.vibe/bin/toolbox-dev`
+  (from `frontend/`: `../.vibe/bin/toolbox-dev`) instead of raw `toolbox run -c
+  achievist-dev ...`. Raw toolbox is not allowlisted — a prefix entry would
+  auto-approve any inner command and bypass the deny layer — so it prompts.
+  Keep wrapper commands on ONE line (a `\`-newline continuation prompts).
+  `podman run` / `podman rm -f` (container create/teardown) are not allowlisted
+  either and prompt once per session; `podman ps` / `podman exec achievist-test-pg`
+  are allowlisted.
 
 # Backend suite (the real gate)
 ```sh
@@ -59,8 +59,8 @@ a pass; CI (.github/workflows/test.yml frontend job) covers it.
 
 # e2e (only when asked)
 Needs the built frontend + `playwright install chromium` (in the venv; not in the
-wrapper whitelist — run it via raw `toolbox run -c achievist-dev ...`, answering
-the approval prompt in a Vibe session) + a
+wrapper whitelist — run it via raw `toolbox run -c achievist-dev ...` and answer the
+prompt) + a
 running server + `E2E_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/pantheon_e2e pytest e2e -q`
 (README "Browser smoke tests"; e2e/conftest.py seeds its own data). jsdom
 cannot check real layout — e2e is the only place that can.
