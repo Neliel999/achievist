@@ -1,6 +1,8 @@
 """Unit tests for the app.http.make_client defaults (issue #98): the
 config-driven default timeout, and the single browser User-Agent."""
 
+import pathlib
+
 import httpx
 
 from app import config
@@ -30,3 +32,17 @@ async def test_legacy_asyncclient_monkeypatch_still_works(monkeypatch):
     async with make_client() as client:
         resp = await client.get("https://api.example.com/")
     assert resp.text == "patched"
+
+
+def test_browser_ua_is_the_only_mozilla_literal_in_app():
+    """Regression guard: exactly one Mozilla/5.0 literal exists under app/, and
+    it is BROWSER_UA in app/http.py — every platform imports it from there."""
+    root = pathlib.Path(__file__).resolve().parent.parent / "app"
+    hits = [
+        f"{path.relative_to(root).as_posix()}:{n}"
+        for path in root.rglob("*.py")
+        for n, line in enumerate(path.read_text().splitlines(), 1)
+        if "Mozilla/5.0" in line
+    ]
+    assert len(hits) == 1, hits
+    assert hits[0].startswith("http.py:"), hits

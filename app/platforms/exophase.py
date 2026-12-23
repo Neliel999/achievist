@@ -5,7 +5,7 @@ from html.parser import HTMLParser
 
 import httpx
 
-from app.http import make_client
+from app.http import BROWSER_UA, make_client
 
 log = logging.getLogger(__name__)
 
@@ -16,7 +16,7 @@ _BASE_HEADERS = {
     "Referer": "https://www.exophase.com/",
     "Accept": "application/json, text/plain, */*",
     "x-requested-with": "XMLHttpRequest",
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
+    "User-Agent": BROWSER_UA,
 }
 _PAGE_HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
