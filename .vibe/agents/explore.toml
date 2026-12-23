@@ -1,6 +1,6 @@
 display_name = "Explore"
-description = "Read-only subagent for codebase and log exploration; returns findings to the lead, not steps. Mirror of .omp/agents/explore.md — keep the two in sync."
+description = "Read-only subagent for codebase and log exploration; returns findings to the lead, not steps."
 agent_type = "subagent"
 active_model = "deepseek-v4-1-flash-1017"
-enabled_tools = ["grep", "read_file", "skill"]
+enabled_tools = ["grep", "read_file"]
 system_prompt_id = "explore"
