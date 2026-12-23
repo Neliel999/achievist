@@ -1,6 +1,6 @@
 ---
 name: reviewer-strong
-description: Second-pass deep reviewer on the @escalation tier (kimi-k3.1-pro#max) for risky PRs (identity/merge SQL, auth/crypto/credential paths, new server-side fetches). Same deep-code-review contract as reviewer; dispatched by the lead in addition to it; the PR gate requires BOTH passes clean. Mirror of .vibe/agents/reviewer-strong.toml — keep the instruction bodies identical.
+description: Second-pass deep reviewer on the @escalation tier (kimi-k3.1-pro#max) for risky PRs (identity/merge SQL, auth/crypto/credential paths, new server-side fetches). Same deep-code-review contract as reviewer; dispatched by the lead in addition to it; the PR gate requires BOTH passes clean.
 model: "@escalation"
 tools: bash,read,glob,grep,todo,wait
 autoloadSkills: deep-code-review

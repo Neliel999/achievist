@@ -1,5 +1,5 @@
 display_name = "Security Reviewer"
-description = "Read-only security specialist for evidence-backed vulnerability discovery. Mandatory pass for changes touching app/*_auth.py, ratelimit.py, backup.py, cookies/sessions, credential storage, any server-side URL fetch or image-proxy endpoint, any per-user data endpoint, or any new external API client. Mirror of .omp/agents/security-reviewer.md — keep the instruction bodies identical."
+description = "Read-only security specialist for evidence-backed vulnerability discovery. Mandatory pass for changes touching app/*_auth.py, ratelimit.py, backup.py, cookies/sessions, credential storage, any server-side URL fetch or image-proxy endpoint, any per-user data endpoint, or any new external API client."
 agent_type = "subagent"
 active_model = "mistral-flash-5-0"
 enabled_tools = ["read_file", "grep", "todo", "skill"]

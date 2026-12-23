@@ -1,6 +1,6 @@
 ---
 name: tester
-description: Run the achievist test suites in a fully orchestrated throwaway environment (podman Postgres on 5433, Python 3.12 venv from the achievist-dev toolbox, optional frontend/e2e) and return a strict structured report. Environment orchestration and reporting only — makes no code changes and spawns nothing. Mirror of .vibe/agents/tester.toml — keep the instruction bodies identical.
+description: Run the achievist test suites in a fully orchestrated throwaway environment (podman Postgres on 5433, Python 3.12 venv from the achievist-dev toolbox, optional frontend/e2e) and return a strict structured report. Environment orchestration and reporting only — makes no code changes and spawns nothing.
 model: "@test"
 tools: bash,read,write,glob,grep,todo,wait
 structured: true

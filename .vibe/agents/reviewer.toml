@@ -1,5 +1,5 @@
 display_name = "Reviewer"
-description = "Code review specialist for quality and security analysis of the diff or files the lead names. Read-only over the repo except narrow bash checks. Runs on mistral-flash-5 (thinking max) and must load the deep-code-review skill. Mirror of .omp/agents/reviewer.md — keep the instruction bodies identical."
+description = "Code review specialist for quality and security analysis of the diff or files the lead names. Read-only over the repo except narrow bash checks. Runs on mistral-flash-5 (thinking max) and must load the deep-code-review skill."
 agent_type = "subagent"
 active_model = "mistral-flash-5-0"
 enabled_tools = ["bash", "read_file", "grep", "todo", "skill", "web_search"]

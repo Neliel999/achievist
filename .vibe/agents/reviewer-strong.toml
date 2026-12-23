@@ -1,5 +1,5 @@
 display_name = "Reviewer (strong)"
-description = "Second-pass deep reviewer on mistral-large-4 for risky PRs (identity/merge SQL, auth/crypto/credential paths, new server-side fetches). Same deep-code-review contract as the primary reviewer; dispatched by the lead in addition to it. Mirror of .omp/agents/reviewer-strong.md — keep the instruction bodies identical."
+description = "Second-pass deep reviewer on mistral-large-4 for risky PRs (identity/merge SQL, auth/crypto/credential paths, new server-side fetches). Same deep-code-review contract as the primary reviewer; dispatched by the lead in addition to it."
 agent_type = "subagent"
 active_model = "mistral-large-4-0"
 enabled_tools = ["bash", "read_file", "grep", "todo", "skill", "web_search"]

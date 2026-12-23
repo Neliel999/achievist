@@ -1,6 +1,6 @@
 ---
 name: explore
-description: Read-only subagent for codebase and log exploration; returns findings to the lead, not steps. Mirror of .vibe/agents/explore.toml — keep the two in sync.
+description: Read-only subagent for codebase and log exploration; returns findings to the lead, not steps.
 model: "@test"
 tools: read,glob,grep,todo,wait
 ---

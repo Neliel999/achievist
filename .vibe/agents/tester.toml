@@ -1,5 +1,5 @@
 display_name = "Tester"
-description = "Run the achievist test suites in a fully orchestrated throwaway environment (podman Postgres on 5433, Python 3.12 venv from the achievist-dev toolbox, optional frontend/e2e) and return a strict report. Environment orchestration and reporting only — makes no code changes and spawns nothing. Mirror of .omp/agents/tester.md — keep the instruction bodies identical."
+description = "Run the achievist test suites in a fully orchestrated throwaway environment (podman Postgres on 5433, Python 3.12 venv from the achievist-dev toolbox, optional frontend/e2e) and return a strict report. Environment orchestration and reporting only — makes no code changes and spawns nothing."
 agent_type = "subagent"
 active_model = "deepseek-v4-1-flash-1017"
 enabled_tools = ["bash", "read_file", "grep", "todo", "skill"]
