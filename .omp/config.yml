@@ -1,30 +1,33 @@
-# Achievist agent team — model routing.
-# Roles are referenced as @lead / @dev / @test in .omp/agents/*.md frontmatter.
-# Project-layer model roles: re-tier an agent by editing one line here.
-# Policy (2026-11-10, amended 2026-12-16): only the orchestrator (lead) runs on a
-# strong model; every worker/subagent runs on a flash tier to keep fan-outs
-# cheap. EXCEPTION (2026-12-16): the review pair (reviewer, security-reviewer)
-# runs on GLM 5.4 high via @review — review runs once per change, so
-# the cost delta is negligible, and a flash-tier reviewer is the root cause of
-# the glaring issues external strong-model reviews kept finding. If a worker's
-# output quality regresses, bump its role back up here — one line.
+# Achievist agent team — model routing (opencode-go provider).
+# Roles are referenced as @lead / @dev / @test / @review / @escalation in
+# .omp/agents/*.md frontmatter. Project-layer model roles: re-tier an agent by
+# editing one line here.
+# Role -> tier mapping (routing table, 2026-12-23):
+#   lead       = planner          -> opencode-go/glm-5.3#high
+#   dev        = default coder    -> opencode-go/deepseek-v4.1-flash#high
+#   test       = cheap subagents  -> opencode-go/hy4-flash#none (tester, explore, scout, sonic)
+#   review     = reviewer         -> opencode-go/glm-5.3#high (reviewer, security-reviewer)
+#   escalation = hard escalation  -> opencode-go/kimi-k3.1-pro#max (reviewer-strong, risky PRs)
+# Tiers with no omp role today (no agent does multimodal/PDF work; wire one up
+# here when a task needs it):
+#   cheap multimodal/audio: "opencode-go/mimo-v2.6-flash"
+#   image/video:            "opencode-go/glm-5.3-flash#high"
+#   PDF sensitive (sparingly): "opencode-go/glm-5.4#high"
+#   PDF non-sensitive:      "opencode-go/gemini-4-argon#high" or "opencode-go/muse-ember-1.1#high"
+# Policy kept from the 2026-12-16 amendment: review runs once per change, so
+# its cost delta is negligible — a cheap reviewer was the root cause of the
+# glaring issues external strong-model reviews kept finding; keep @review on a
+# strong tier. If a worker's output quality regresses, bump its role back up
+# here — one line.
 modelRoles:
-  # lead: "mistral/mistral-large-4-0:high"
-  lead: "zai/glm-5.4:low"
-  # dev: "mistral/deepseek-v4-1-flash-1017"
-  dev: "zai/glm-5.3-flash"
-  # test: "mistral/deepseek-v4-1-flash-1017"
-  test: "zai/glm-5.3-flash"
-  # review: strong tier for the review pair (once per change, negligible cost)
-  review: "zai/glm-5.4:high"
-  # 2026-12-18 routing decision (4-leg benchmark vs external strong-model
-  # reviews): Vibe's reviewer pair now runs mistral-flash-5 (max) as primary,
-  # with mistral-large-4 as a risky-PR second pass (reviewer-strong agent).
-  # omp stays on GLM 5.4 high here — already the strong tier for this harness;
-  # reviewer-strong is mirrored as .omp/agents/reviewer-strong.md on @review.
+  lead: "opencode-go/glm-5.3#high"
+  dev: "opencode-go/deepseek-v4.1-flash#high"
+  test: "opencode-go/hy4-flash#none"
+  review: "opencode-go/glm-5.3#high"
+  escalation: "opencode-go/kimi-k3.1-pro#max"
 # Bundled agents (task/scout/sonic) stay on the flash roles; the review pair is
-# re-tiered to @review here and has project agents in .omp/agents/ so it can
-# autoload the deep-code-review rubric.
+# re-tiered to @review and reviewer-strong to @escalation; all have project
+# agents in .omp/agents/ so they can autoload the deep-code-review rubric.
 task:
   agentModelOverrides:
     task: "@dev"
