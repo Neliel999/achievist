@@ -1,7 +1,10 @@
-# Achievist agent team — model routing (opencode-go provider).
+# Achievist agent team — model routing.
 # Roles are referenced as @lead / @dev / @test / @review / @escalation in
-# .omp/agents/*.md frontmatter. Project-layer model roles: re-tier an agent by
-# editing one line here.
+# .omp/agents/*.md frontmatter. This PROJECT layer holds only the team-default
+# role names and policy: the concrete provider/model strings below are the
+# default routing and are per-developer — override them in the omp GLOBAL
+# layer (`~/.omp/agent/config.yml`, see `omp config path`) and never commit
+# personal routing. Re-tiering the team default stays a one-line edit here.
 # Role -> tier mapping (routing table, 2026-12-23):
 #   lead       = planner          -> opencode-go/glm-5.3#high
 #   dev        = default coder    -> opencode-go/deepseek-v4.1-flash#high
