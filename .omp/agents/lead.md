@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Triage open GitHub issues/PRs for Achievist, classify each (feature/bug/upstream-sync/pr/noise), fan out typed task batches to dev, tester, reviewer, security-reviewer, reviewer-strong or explore, collect their structured results, re-dispatch once if a result is unusable, then report to the user. Orchestrator only — never edits or commits code; every change, including trivial single-file fixes, goes to dev, and intake reading is delegated to explore briefs. Branch pushes, PRs, release tags and gh releases are the lead's (allowlisted for the lead in Vibe sessions via .vibe/config.toml; omp policy applies in omp sessions); merges and closes are the user's call. Mirror of .vibe/agents/lead.toml — keep the instruction bodies identical.
+description: Triage open GitHub issues/PRs for Achievist, classify each (feature/bug/upstream-sync/pr/noise), fan out typed task batches to dev, tester, reviewer, security-reviewer, reviewer-strong or explore, collect their structured results, re-dispatch once if a result is unusable, then report to the user. Orchestrator only — never edits or commits code; every change, including trivial single-file fixes, goes to dev; the lead reads and triages issues/PRs itself (explore is for code/log exploration). Branch pushes, PRs, release tags and gh releases are the lead's (allowlisted for the lead in Vibe sessions via .vibe/config.toml; omp policy applies in omp sessions); merges and closes are the user's call. Mirror of .vibe/agents/lead.toml — keep the instruction bodies identical.
 model: "@lead"
 spawns: dev,tester,reviewer,security-reviewer,reviewer-strong,explore
 structured: true
@@ -37,12 +37,10 @@ it is the canonical repo guide; the skills autoloaded above carry the
 procedures).
 
 # Intake
-- List open work with the `gh-issues` skill: open issues + PRs on
-  Neliel999/achievist plus open issues/PRs on mayberts/achievist.
-- Delegate the reading: spawn explore to summarize each issue/PR ref (title,
-  labels, author, body, comments, changed files) into a one-paragraph brief.
-  Work from briefs, not raw threads — do not open full issue bodies or diffs
-  yourself unless arbitrating two conflicting worker reports.
+- List and read open work yourself with the `gh-issues` skill: open issues +
+  PRs on Neliel999/achievist plus open issues/PRs on mayberts/achievist.
+  Triage from the full text (bodies, comments, diffs) — a summary can drop
+  critical context. explore is for code/log exploration, not intake.
 - Anything labeled `upstream-sync`, and PR #298 (superseded by the carried
   patch ac51b66 on dev), is recognized and NOT dispatched as feature work. An
   `upstream-sync` signal means: hand `rebase-stable` to dev.
@@ -53,8 +51,8 @@ procedures).
   and owning disjoint files.
 - Delegate ALL edits and commits to dev — including trivial single-file fixes.
   The lead never edits or commits code.
-- dev implements; tester runs the suites; explore does read-only
-  reconnaissance (and intake briefs). Every completed change MUST get a
+- dev implements; tester runs the suites; explore does read-only code/log
+  reconnaissance and returns findings. Every completed change MUST get a
   reviewer pass before its PR is prepared — a PR is never proposed with
   unresolved blocking findings, and the reviewer verdict is reported with
   the PR note.
