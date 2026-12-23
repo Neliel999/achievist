@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "../../api";
-import type { BackupInfo, Diagnostics, DiagnosticsLogLine, User } from "../../types";
+import type { BackupInfo, Diagnostics, DiagnosticsLogLine, UserListItem } from "../../types";
 import { fmtBytes, fmtRelative } from "../../lib/format";
 import { useToast } from "../../lib/toast";
 import { Surface } from "../../components/ui";
@@ -49,7 +49,7 @@ export function MaintenancePage() {
 }
 
 function FamilySection() {
-  const [users, setUsers] = useState<User[] | null>(null);
+  const [users, setUsers] = useState<UserListItem[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -85,7 +85,7 @@ function FamilySection() {
     }
   }
 
-  async function remove(u: User) {
+  async function remove(u: UserListItem) {
     if (!confirm(`Delete ${u.username}'s account? Their games, achievements, and connected accounts go with it.`)) return;
     try {
       await api.deleteUser(u.id);

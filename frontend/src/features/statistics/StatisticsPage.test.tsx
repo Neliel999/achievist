@@ -44,6 +44,7 @@ const stats: Stats = {
     best_streak_days: 3,
     best_streak_start: null,
     best_streak_end: null,
+    monthly_max: 6,
   },
   rarity: [],
   completion_dist: [],

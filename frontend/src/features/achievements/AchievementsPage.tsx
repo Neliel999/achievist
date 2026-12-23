@@ -235,7 +235,6 @@ export function AchievementsPage() {
                       platform={a.platform}
                       gameName={a.game_name}
                       achievementName={a.name}
-                      achievementGuideUrl={a.guide_url}
                     />
                   )}
                 </div>

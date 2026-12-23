@@ -116,7 +116,7 @@ export function StatisticsPage() {
 
   const stats = state.stats;
   const g = stats.general;
-  const num = (k: string) => Number(g[k] ?? 0);
+  const num = (k: keyof typeof g) => Number(g[k] ?? 0);
   const platforms = stats.platforms
     .map((p) => ({ name: platformLabel(p.platform), earned: p.earned }))
     .sort((a, b) => b.earned - a.earned);

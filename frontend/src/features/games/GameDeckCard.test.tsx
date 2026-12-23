@@ -17,7 +17,6 @@ const gog: Game = {
   store_id: null,
   psn_console: null,
   sgdb_cover_url: null,
-  guide_url: null,
   igdb_cover_url: null,
   playtime_minutes: 5,
   earned_achievements: 8,

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import type { Account, PlatformSchema } from "../../types";
+import type { Account, PlatformSchema, XboxSetupResponse } from "../../types";
 import { api } from "../../api";
 import { useModal } from "../../lib/useModal";
 import { Surface } from "../../components/ui";
@@ -67,7 +67,10 @@ function FormFlow({
       for (const f of schema.fields) {
         if (f.secret) continue;
         if (f.name === "external_id") init[f.name] = account.external_id;
-        else if (account.credentials[f.name] != null) init[f.name] = account.credentials[f.name];
+        else {
+          const v = account.credentials[f.name];
+          if (typeof v === "string") init[f.name] = v;
+        }
       }
     }
     return init;
@@ -369,7 +372,7 @@ function GOGFlow({ onConnected }: { onConnected: () => void }) {
 }
 
 function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnected: () => void }) {
-  const [flow, setFlow] = useState<{ user_code: string; verification_uri: string; device_code: string } | null>(null);
+  const [flow, setFlow] = useState<XboxSetupResponse | null>(null);
   const [status, setStatus] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
@@ -394,7 +397,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
         await new Promise((res) => setTimeout(res, 5000));
         if (stop) return;
         try {
-          const data = await api.xboxSetupPoll(flow.device_code);
+          const data = await api.xboxSetupPoll(flow.device_code ?? "");
           if (data.status === "done") {
             // register the account so it shows in the DB-backed list
             await api.connectAccount({ platform: schema.key, credentials: {} }).catch(() => {});
@@ -445,7 +448,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
     <div className="space-y-3 text-center">
       <p className="text-sm text-muted">Go to</p>
       <a
-        href={flow.verification_uri}
+        href={flow.verification_uri ?? "#"}
         target="_blank"
         rel="noopener"
         className="block text-accent underline"
