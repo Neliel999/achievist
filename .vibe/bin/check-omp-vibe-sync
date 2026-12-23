@@ -2,13 +2,12 @@
 # Drift check for the mirrored .omp/ <-> .vibe/ trees (see AGENTS.md "Agent
 # team"): every shared skill must be byte-identical in both trees and both
 # trees must define the same agent name set. test-loop is deliberately NOT
-# compared — the harnesses differ in maturity here: the Vibe copy routes
-# through the allowlisted .vibe/bin/toolbox-dev wrapper (Vibe cannot unwrap
-# `toolbox run`), the omp copy runs raw `toolbox run`. The worktree skills
-# (.omp/skills/worktree-flow vs .vibe/skills/workflow) are intentionally
-# harness-specific and exempt. Agent instruction BODIES can't be compared
-# across formats (md frontmatter vs toml), so keep them in sync by hand —
-# each agent file names its mirror in the description.
+# compared — the harnesses have different maturity: the Vibe copy routes
+# through the allowlisted .vibe/bin/toolbox-dev wrapper (Vibe matches
+# allow/deny on the outer command only and cannot unwrap `toolbox run`), the
+# omp copy runs raw `toolbox run`. Agent instruction BODIES can't be compared
+# across formats (md frontmatter vs toml) — they are hand-synced per the
+# AGENTS.md mirror convention.
 #
 # Usage: .vibe/bin/check-omp-vibe-sync   (from anywhere; exits 1 on drift)
 set -u
@@ -23,7 +22,7 @@ cd "$(dirname "$self")/../.." || exit 2
 
 fail=0
 
-shared_skills="beta-test-plan deep-code-review gh-issues platform-sync rebase-stable release-prep"
+shared_skills="beta-test-plan deep-code-review gh-issues platform-sync rebase-stable release-prep workflow"
 for s in $shared_skills; do
   if [ ! -f ".omp/skills/$s/SKILL.md" ] || [ ! -f ".vibe/skills/$s/SKILL.md" ]; then
     echo "DRIFT: skill '$s' missing from one tree" >&2
@@ -40,11 +39,6 @@ if [ "$omp_agents" != "$vibe_agents" ]; then
   echo "DRIFT: agent name sets differ (.omp/agents vs .vibe/agents):" >&2
   echo "  omp:  $(echo $omp_agents)" >&2
   echo "  vibe: $(echo $vibe_agents)" >&2
-  fail=1
-fi
-
-if [ ! -f .omp/skills/worktree-flow/SKILL.md ] || [ ! -f .vibe/skills/workflow/SKILL.md ]; then
-  echo "DRIFT: harness-specific worktree skills missing (worktree-flow / workflow)" >&2
   fail=1
 fi
 

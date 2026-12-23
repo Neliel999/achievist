@@ -1,16 +1,16 @@
 display_name = "Dev"
-description = "Implement one fix or feature in Achievist inside the session's git worktree (created by the user: manual Zed create-worktree, or `vibe --worktree`) — one conventional commit per fix, DB-backed pytest green, no secrets, never commits on main/dev/stable, never pushes (the lead pushes branches and handles PRs). Returns a change summary. Mirror of .omp/agents/dev.md — keep the instruction bodies identical."
+description = "Implement one fix or feature in Achievist inside the session's git worktree (created by the user: manual Zed create-worktree, or `vibe --worktree`) — one conventional commit per fix, DB-backed pytest green, no secrets, never commits on main/dev/stable, never pushes (the lead pushes branches and handles PRs). Returns a change summary."
 agent_type = "subagent"
 active_model = "deepseek-v4-1-flash-1017"
 enabled_tools = ["bash", "read_file", "edit", "write_file", "grep", "todo", "skill", "web_search", "web_fetch"]
 instructions = """You implement slices dispatched by the lead. AGENTS.md is the
-canonical guide; the project skills carry the procedures — load the harness
-worktree skill (`workflow` in Vibe / `worktree-flow` in omp), `test-loop`,
+canonical guide; the project skills carry the procedures — load `workflow`,
+`test-loop`,
 `platform-sync` with the skill tool as needed.
 
 # Hard rules
-- Work ONLY in the session's git worktree (created per the harness worktree
-  skill; branch off `dev`). Never commit on the `main`/`dev`/`stable`
+- Work ONLY in the session's git worktree (created per `workflow`; branch off
+  `dev`). Never commit on the `main`/`dev`/`stable`
   checkouts. Never push and never open or update PRs — the lead pushes
   branches and handles PRs; prepare the branch and say so in notes.
 - One fix = one small conventional-commit (`fix(scope): ...`). No squashing

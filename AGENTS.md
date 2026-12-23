@@ -24,15 +24,15 @@ synced in via the rebase-stable procedure when they are relevant.
 
 - Work happens in a per-session git worktree; never commit on the
   main/dev/stable checkouts directly. AGENTS.md is deliberately agnostic about
-  WHERE worktrees live: in a Vibe session the user creates the worktree (manual
-  `git worktree add`, Zed's create-worktree, or `vibe --worktree`) and
-  `.vibe/skills/workflow` governs the work inside it; in an omp session
-  `.omp/skills/worktree-flow` mandates sibling worktrees in the group folder.
+  WHERE worktrees live: the user creates the worktree (manual `git worktree
+  add`, Zed's create-worktree, or `vibe --worktree`) and the `workflow` skill
+  (present byte-identical in `.vibe/skills/` and `.omp/skills/`) governs the
+  work inside it.
 - Workstation layout: the group folder `~/Projects/Achievist/` houses the main
   clone at `achievist/` (checked out on `dev`); omp sessions create sibling
   worktrees next to it, Vibe sessions may use sibling/Zed worktrees there or
-  Vibe-managed worktrees under `$VIBE_HOME/worktrees` (each flow per its skill
-  above). This AGENTS.md plus
+  Vibe-managed worktrees under `$VIBE_HOME/worktrees` (see the `workflow`
+  skill). This AGENTS.md plus
   `.omp/` and `.vibe/` are tracked at the repo root. Run Vibe/omp from the repo
   root `~/Projects/Achievist/achievist` (or from a worktree) so the in-repo
   `.vibe/` deny layer loads; `~/Projects/achievist` is only a symlink to the
@@ -136,7 +136,7 @@ synced in via the rebase-stable procedure when they are relevant.
 Project-level omp config is tracked at the repo root `.omp/`:
 agents in `.omp/agents/` (`lead`, `dev`, `tester`, `reviewer`,
 `security-reviewer`, `reviewer-strong`, `explore`), skills in
-`.omp/skills/` (`gh-issues`, `worktree-flow`, `test-loop`, `platform-sync`,
+`.omp/skills/` (`gh-issues`, `workflow`, `test-loop`, `platform-sync`,
 `rebase-stable`, `release-prep`, `beta-test-plan`, `deep-code-review`), model
 roles in `.omp/config.yml`.
 Workstation facts the skills encode: `gh`, `python3.12` and node/npm live in
@@ -150,17 +150,20 @@ upstream mayberts/achievist.
 
 Vibe CLI config is tracked at the repo root `.vibe/`
 (`config.toml`, `agents/`, `skills/`); it is
-in burn-in alongside `.omp/`. The two carry their own worktree flow (skills are
-the sole source of truth for worktree placement — see Workflow rules) until `.omp/`
-is retired.
+in burn-in alongside `.omp/` until `.omp/` is retired.
 
 `.omp/` and `.vibe/` are mirrors: every agent and skill exists in both trees
-with a matching instruction body — only the frontmatter (model roles, tool
-allow/denylists, structured-output schemas) and the worktree skills
-(`worktree-flow` vs `workflow`) are harness-specific. Each agent file names
-its mirror in its description. `.vibe/bin/check-omp-vibe-sync` enforces the
-mechanically checkable part (shared skills byte-identical, same agent name
-set in both trees); instruction bodies are hand-synced. One exception: explore,
-whose Vibe side (`.vibe/agents/explore.toml`) uses the built-in explore prompt
-(`system_prompt_id`) rather than an instructions body. When `.omp/` is
+with a matching instruction body — only the frontmatter (tool allow/denylists,
+structured-output schemas) is harness-specific. Model routing is the
+exception: `.omp/config.yml` commits the team-default role names
+(`@lead`/`@dev`/`@test`/`@review`/`@escalation`), their default routing
+strings and the policy; personal provider/model overrides belong in the omp
+global layer (`~/.omp/agent/config.yml`) and are never committed. `.vibe/bin/check-omp-vibe-sync`
+enforces the mechanically checkable part (shared skills byte-identical, same
+agent name set in both trees); instruction bodies are hand-synced. Two
+deliberate exceptions: explore, whose Vibe side (`.vibe/agents/explore.toml`)
+uses the built-in explore prompt (`system_prompt_id`) rather than an
+instructions body, and `test-loop`, which diverges on purpose — the Vibe copy
+routes through the allowlisted `.vibe/bin/toolbox-dev` wrapper (Vibe cannot
+unwrap `toolbox run`), the omp copy runs raw `toolbox run`. When `.omp/` is
 retired, the `.vibe/` copies are the ones that remain.

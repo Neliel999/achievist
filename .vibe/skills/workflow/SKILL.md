@@ -1,29 +1,32 @@
 ---
 name: workflow
-description: In-worktree workflow for Achievist Vibe sessions. Run from a user-created git worktree (manual `git worktree add`, Zed create-worktree, or `vibe --worktree`), given a GitHub issue number or a task description. One conventional commit per fix, PRs base dev, branch pushes/PRs ungated (user judges PRs), tag pushes lead-executed (allowlisted for the lead only).
+description: In-worktree workflow for Achievist agent sessions (Vibe and omp). Run from a user-created git worktree (manual `git worktree add`, Zed create-worktree, or `vibe --worktree`), given a GitHub issue number or a task description. One conventional commit per fix, PRs base dev, branch pushes/PRs ungated (user judges PRs), tag pushes lead-executed (allowlisted for the lead only).
 ---
 
 From AGENTS.md (canonical). AGENTS.md is deliberately agnostic about where
 worktrees live. This skill governs the work INSIDE a worktree; it does not
 create one — the user creates the worktree by any means (manual
 `git worktree add`, Zed's create-worktree, or `vibe --worktree <topic>`) and
-starts the Vibe session from the worktree root.
+starts the session from the worktree root.
 
-- Session placement: run Vibe with the worktree root as cwd (`cd <worktree> &&
-  vibe`) so the session workdir IS the worktree — file ops inside it are then
-  in-scope and not ask-gated. First launch in a fresh worktree prompts for
-  trust once (the worktree is the closest `.git` ancestor), then the decision
-  persists in `~/.vibe/trusted_folders.toml`; the in-repo `.vibe/` deny layer
-  loads because the checkout is trusted. `vibe --worktree` grants the same
-  trust for the spawning session, but note the session workdir still stays
-  the launch directory — only trust moves, not file scope. Vibe-managed
-  worktrees live under `$VIBE_HOME/worktrees/<repo-bucket>/<name>/` (the root
-  is only movable via the `VIBE_HOME` env var, never from project config);
-  Zed/sibling worktrees live under `~/Projects/Achievist/`. For Vibe-managed
-  worktrees, the using session registers a holder under
-  `$VIBE_HOME/worktrees/.claims/`, so retention cleanup cannot reap it while
-  in use; inactive ones are snapshotted to `refs/vibe/reaped/<name>-<sha>`
-  before removal.
+- Session placement:
+  - Vibe: run Vibe with the worktree root as cwd (`cd <worktree> && vibe`) so
+    the session workdir IS the worktree — file ops inside it are then
+    in-scope and not ask-gated. First launch in a fresh worktree prompts for
+    trust once (the worktree is the closest `.git` ancestor), then the
+    decision persists in `~/.vibe/trusted_folders.toml`; the in-repo `.vibe/`
+    deny layer loads because the checkout is trusted. `vibe --worktree` grants
+    the same trust for the spawning session, but note the session workdir
+    still stays the launch directory — only trust moves, not file scope.
+    Vibe-managed worktrees live under `$VIBE_HOME/worktrees/<repo-bucket>/<name>/`
+    (the root is only movable via the `VIBE_HOME` env var, never from project
+    config); the using session registers a holder under
+    `$VIBE_HOME/worktrees/.claims/`, so retention cleanup cannot reap it
+    while in use; inactive ones are snapshotted to `refs/vibe/reaped/<name>-<sha>`
+    before removal. Sibling/Zed worktrees live under `~/Projects/Achievist/`.
+  - omp: create a SIBLING worktree in the group folder:
+    `cd ~/Projects/Achievist/achievist && git worktree add ../<topic> -b <topic> dev`
+    (`~/Projects/achievist` is only a symlink to the main clone).
 - Input: a GitHub issue number (`gh issue view <N> -R Neliel999/achievist`, or
   an upstream mayberts/achievist issue) or a plain task description. Work ONLY
   on that slice in this worktree.
@@ -48,7 +51,8 @@ starts the Vibe session from the worktree root.
   `stable-pr-guard` check in test.yml plus branch protection. Never open any
   other PR against stable.
 - When upstream moves, use the `rebase-stable` skill instead of merging.
-- Cross-session rule: programmatic `vibe -p` runs untrusted (the deny layer
-  does not load) — never spawn it inside a worktree. Use an interactive session
-  in the worktree; bounded one-shot automation may run `vibe --trust -p "..."` from
-  the worktree cwd, and never for deny-layer-covered actions.
+- Cross-session rule (Vibe only): programmatic `vibe -p` runs untrusted (the
+  deny layer does not load) — never spawn it inside a worktree. Use an
+  interactive session in the worktree; bounded one-shot automation may run
+  `vibe --trust -p "..."` from the worktree cwd, and never for
+  deny-layer-covered actions.

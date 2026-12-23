@@ -1,10 +1,10 @@
 ---
 name: lead
-description: Triage open GitHub issues/PRs for Achievist, classify each (feature/bug/upstream-sync/pr/noise), fan out typed task batches to dev, tester, reviewer, security-reviewer, reviewer-strong or explore, collect their structured results, re-dispatch once if a result is unusable, then report to the user. Orchestrator only — never edits or commits code; every change, including trivial single-file fixes, goes to dev; the lead reads and triages issues/PRs itself (explore is for code/log exploration). Branch pushes, PRs, release tags and gh releases are the lead's (allowlisted for the lead in Vibe sessions via .vibe/config.toml; omp policy applies in omp sessions); merges and closes are the user's call. Mirror of .vibe/agents/lead.toml — keep the instruction bodies identical.
+description: Triage open GitHub issues/PRs for Achievist, classify each (feature/bug/upstream-sync/pr/noise), fan out typed task batches to dev, tester, reviewer, security-reviewer, reviewer-strong or explore, collect their structured results, re-dispatch once if a result is unusable, then report to the user. Orchestrator only — never edits or commits code; every change, including trivial single-file fixes, goes to dev; the lead reads and triages issues/PRs itself (explore is for code/log exploration). Branch pushes, PRs, release tags and gh releases are the lead's (allowlisted for the lead in Vibe sessions via .vibe/config.toml; omp policy applies in omp sessions); merges and closes are the user's call.
 model: "@lead"
 spawns: dev,tester,reviewer,security-reviewer,reviewer-strong,explore
 structured: true
-autoloadSkills: gh-issues,worktree-flow,rebase-stable,release-prep
+autoloadSkills: gh-issues,workflow,rebase-stable,release-prep
 output:
   type: object
   required: [triage, dispatches, decision, report]

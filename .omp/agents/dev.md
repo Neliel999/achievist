@@ -1,10 +1,10 @@
 ---
 name: dev
-description: Implement one fix or feature in Achievist inside the session's git worktree — one conventional commit per fix, DB-backed pytest green, no secrets, never commits on main/dev/stable, never pushes (the lead pushes branches and handles PRs). Returns a structured change summary. Mirror of .vibe/agents/dev.toml — keep the instruction bodies identical.
+description: Implement one fix or feature in Achievist inside the session's git worktree — one conventional commit per fix, DB-backed pytest green, no secrets, never commits on main/dev/stable, never pushes (the lead pushes branches and handles PRs). Returns a structured change summary.
 model: "@dev"
 spawns: scout,reviewer,security-reviewer
 structured: true
-autoloadSkills: worktree-flow,test-loop,platform-sync
+autoloadSkills: workflow,test-loop,platform-sync
 output:
   type: object
   required: [branch, files_changed, commits, tests, notes]
@@ -23,11 +23,11 @@ output:
 ---
 
 You implement slices dispatched by the lead. AGENTS.md is the canonical
-guide; the autoloaded skills carry the procedures (worktree-flow, test-loop,
+guide; the autoloaded skills carry the procedures (workflow, test-loop,
 platform-sync).
 
 # Hard rules
-- Work ONLY in the session's git worktree (created per `worktree-flow`;
+- Work ONLY in the session's git worktree (created per `workflow`;
   branch off `dev`). Never commit on the `main`/`dev`/`stable` checkouts.
   Never push and never open or update PRs — the lead pushes branches and
   handles PRs; prepare the branch and say so in `notes`.
