@@ -384,9 +384,9 @@ podman run --rm -d --name achievist-test-pg \
   -p 5433:5432 postgres:16-alpine        # local port 5433; CI uses 5432
 podman exec achievist-test-pg pg_isready -U postgres
 
-.vibe/bin/toolbox-dev python3.12 -m venv /tmp/achievist-venv-test --copies
-.vibe/bin/toolbox-dev /tmp/achievist-venv-test/bin/pip install --require-hashes -r requirements-dev.txt
-.vibe/bin/toolbox-dev env TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/pantheon_test REQUIRE_DB_TESTS=1 /tmp/achievist-venv-test/bin/pytest -q
+toolbox run -c achievist-dev python3.12 -m venv /tmp/achievist-venv-test --copies
+toolbox run -c achievist-dev /tmp/achievist-venv-test/bin/pip install --require-hashes -r requirements-dev.txt
+toolbox run -c achievist-dev env TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/pantheon_test REQUIRE_DB_TESTS=1 /tmp/achievist-venv-test/bin/pytest -q
 podman rm -f achievist-test-pg            # teardown
 ```
 
@@ -396,7 +396,7 @@ not a skip.
 
 Frontend tests/build:
 ```bash
-cd frontend && ../.vibe/bin/toolbox-dev npm ci && ../.vibe/bin/toolbox-dev npm test && ../.vibe/bin/toolbox-dev npm run build
+cd frontend && toolbox run -c achievist-dev npm ci && toolbox run -c achievist-dev npm test && toolbox run -c achievist-dev npm run build
 ```
 
 Full stack locally (instead of `docker compose`): run podman-compose from the

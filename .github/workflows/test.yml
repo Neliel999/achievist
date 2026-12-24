@@ -4,6 +4,10 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+  # Manual dispatch for the Vibe rebase-stable check: a scratch PR from the
+  # rebased dev would conflict with dev, and pull_request CI does not run on
+  # conflicting PRs — so rebase-stable runs Tests via `gh workflow run`.
+  workflow_dispatch:
 
 jobs:
   backend:

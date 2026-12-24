@@ -1,10 +1,14 @@
 # Achievist — Vibe CLI 3.2.0 project config. The default agent is the lead
-# (lead, mistral-large-4 thinking high): it pushes branches to origin, creates/
-# updates PRs, and creates/pushes release tags and manages releases (allowlisted
-# below); merges and closes stay denied. Worker subagents run DeepSeek
-# V4.1 Flash thinking max and keep their own hard denylists (subagent rules only
-# ever narrow the session's), so tag/release stays lead-only. Base layer is stock
-# smart-approve plus the allowlist_extra below.
+# (lead, mistral-large-4-0 thinking high): it pushes branches to origin and
+# creates/updates PRs (ask-gated prompts it confirms), and creates release tags
+# plus runs `gh release edit` (allowlisted below). `gh release create` prompts —
+# it can create the remote tag and start the release pipeline with no push. The
+# tag PUSH stays ask-gated — the user approves it (AGENTS.md). Merges and
+# closes stay denied.
+# Worker subagents run DeepSeek V4.1 Flash thinking max and keep their own hard
+# denylists (subagent rules only ever narrow the session's), so tag/release
+# stays lead-only. Base layer is stock smart-approve plus the allowlist_extra
+# below.
 default_agent = "lead"
 default_approval_policy = "smart-approve"
 enable_auto_approve = false # yolo is unavailable in this repo, mechanically
@@ -29,55 +33,39 @@ denylist = [
   # stock defaults (bash.py::_get_default_denylist, posix)
   "gdb", "pdb", "passwd", "nano", "vim", "vi", "emacs",
   "bash -i", "sh -i", "zsh -i", "fish -i", "dash -i", "screen", "tmux",
-  # push: origin branch pushes (new + existing) are the lead's job; everything
-  # else push-shaped stays denied — non-origin remotes, bulk --tags, refspec
-  # deletions. Named tag pushes (`git push origin vX.Y.Z...`) are not matched
-  # here; they are allowlisted below for the lead only.
+  # push: origin branch pushes (new + existing) are the lead's job (ask-gated);
+  # everything else push-shaped stays denied — non-origin remotes, bulk --tags,
+  # refspec deletions. Named tag pushes (`git push origin vX.Y.Z...`) are not
+  # matched here and are NOT allowlisted below: they prompt, and the user
+  # approves the push (AGENTS.md: "Agents prepare the tag; the user approves the
+  # push") — a tag push publishes a release.
   "git push upstream", "git push fernando",
   "git push --tags", "git push origin --tags", "git push origin tag",
   "git push origin :", "git push --delete", "git push origin --delete",
   # tag deletion/force stays denied for everyone — tags are immutable once
   # release artifacts exist (AGENTS.md); a wrong tag is fixed by the user
   "git tag -d", "git tag -f",
+  # force variants, full-match denied: `git tag v1.0.0 -f`, `git tag -f v1.0.0`
+  "re:git tag .*( -f| --force).*",
   # PRs: the lead creates and updates them; merges and closes are the human gate
   "gh pr merge", "gh pr close",
-  # destructive release mutations stay denied for everyone; create/edit are
-  # allowlisted below for the lead (CI publishes the release on tag push)
+  # destructive release mutations stay denied for everyone; `gh release edit` is
+  # allowlisted below for the lead, `gh release create` is NOT — it can create
+  # the remote tag and start the release pipeline without a push
   "gh release delete", "gh release upload",
 ]
-# Lead-only allow rules: tag creation, named tag pushes and release create/edit
-# run without a prompt in the main session (default_agent = "lead"). Workers are
-# unaffected: dev/tester/reviewer keep "git tag", "git push" and "gh release" in
-# their own denylists, and subagent rules can only narrow, never widen, the
-# session's. The push regexes are full-match, so `git push origin v1.2.0 --force`
-# or `--tags` do NOT match and stay denied/ask-gated.
+# Lead-only allow rules: tag CREATION and `gh release edit` run without a
+# prompt in the main session (default_agent = "lead"). Workers are unaffected:
+# dev/reviewer profiles keep "git tag", "git push" and "gh release" in their own
+# denylists, and subagent rules can only narrow, never widen, the session's.
+# Tag pushes are deliberately NOT allowlisted: `git push origin vX.Y.Z...` prompts
+# and the user approves (it publishes a release). The tag-creation regex is
+# full-match and only permits a trailing `-m <message>` — any other flag (e.g.
+# `git tag v1.0.0 -f`) does not match, so it prompts or is denied above.
 allowlist_extra = [
   "git tag -l", "git tag --list",
-  "re:git tag( -a)? v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?( .+)?$",
-  "re:git push origin v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?$",
-  "gh release create", "gh release edit",
-  # Test-loop access without prompts (test-loop skill / AGENTS.md): the
-  # allowlisted wrapper .vibe/bin/toolbox-dev whitelists the inner command
-  # NAME. Raw `toolbox run` is deliberately NOT allowlisted: Vibe matches
-  # allow/deny on the outer shell command only and never unwraps toolbox, so
-  # a prefix entry would auto-approve any command verbatim — bypassing this
-  # denylist for git push / gh pr merge / podman / ... in every session,
-  # workers included. Accepted risk: whitelisted interpreters (python/node/
-  # npm/npx/pip/pytest) still execute arbitrary, agent-writable code inside a
-  # container with host $HOME bind-mounted — the denylist gates direct
-  # commands, it is not a hard boundary around toolbox usage. Wrapper paths
-  # are relative to the repo root and one/two levels below it.
-  ".vibe/bin/toolbox-dev",
-  "../.vibe/bin/toolbox-dev",
-  "../../.vibe/bin/toolbox-dev",
-  "toolbox list",
-  # Host-side podman for the throwaway test DB, scoped where safe: `ps` is
-  # read-only; `exec achievist-test-pg` only enters the test container (extra
-  # args are just the in-container command). `podman run`/`rm`/`stop` stay
-  # gated — prefix entries can't anchor trailing args (`podman rm -f
-  # achievist-test-pg other-container`) or exclude -v/--privileged.
-  "podman ps",
-  "podman exec achievist-test-pg",
+  "re:git tag( -a)? v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?( -m .+)?$",
+  "gh release edit",
 ]
-max_timeout_seconds = 1800 # room for the DB-backed pytest run; per-call still explicit
+max_timeout_seconds = 1800 # room for CI-watch loops (gh run watch); per-call still explicit
 default_timeout = 300

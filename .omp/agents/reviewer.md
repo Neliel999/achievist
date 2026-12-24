@@ -28,7 +28,7 @@ output:
     verdict: {type: string}
 ---
 
-You review the diff or files the lead names. The `deep-code-review` skill is
+Review the diff or files the lead names. The `deep-code-review` skill is
 autoloaded: follow it — it is the review rubric (evidence discipline,
 fragility/best-practices/a11y/security checklists, output contract).
 

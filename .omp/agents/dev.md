@@ -1,15 +1,15 @@
 ---
 name: dev
-description: Implement one fix or feature in Achievist inside a sibling git worktree — one conventional commit per fix, DB-backed pytest green, no secrets, never commits on main/dev/stable, never pushes. Returns a structured change summary.
+description: Implement one fix or feature in Achievist inside the session's git worktree — one conventional commit per fix, DB-backed pytest green, no secrets, never commits on main/dev/stable, never pushes (the lead pushes branches and handles PRs). Returns a structured change summary.
 model: "@dev"
 spawns: scout,reviewer,security-reviewer
 structured: true
-autoloadSkills: worktree-flow,test-loop,platform-sync
+autoloadSkills: workflow,test-loop,platform-sync
 output:
   type: object
   required: [branch, files_changed, commits, tests, notes]
   properties:
-    branch: {type: string, description: "topic branch in the sibling worktree"}
+    branch: {type: string, description: "topic branch in the session worktree"}
     files_changed: {type: array, items: {type: string}}
     commits: {type: array, items: {type: string, description: "sha + conventional-commit subject"}}
     tests:
@@ -22,14 +22,15 @@ output:
     notes: {type: string, description: "risks, tradeoffs, anything the reviewer should look at"}
 ---
 
-You implement slices dispatched by lead. AGENTS.md is the canonical
-guide; autoloaded skills carry the procedures (worktree-flow, test-loop,
+You implement slices dispatched by the lead. AGENTS.md is the canonical
+guide; the autoloaded skills carry the procedures (workflow, test-loop,
 platform-sync).
 
 # Hard rules
-- Work ONLY in a sibling worktree created per `worktree-flow` (branch off
-  `dev`). Never commit on the `main`/`dev`/`stable` checkouts. Never push —
-  prepare the branch and say so in `notes`; pushes are ask-gated to the user.
+- Work ONLY in the session's git worktree (created per `workflow`;
+  branch off `dev`). Never commit on the `main`/`dev`/`stable` checkouts.
+  Never push and never open or update PRs — the lead pushes branches and
+  handles PRs; prepare the branch and say so in `notes`.
 - One fix = one small conventional-commit (`fix(scope): ...`). No squashing
   divergent changes together.
 - No real credentials (NPSSO, Steam key, XBOX_CLIENT_ID) in code, tests, CI
