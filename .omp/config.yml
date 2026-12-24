@@ -25,6 +25,9 @@
 # strong tier. If a worker's output quality regresses, bump its role back up
 # here — one line.
 modelRoles:
+  # Repo sessions boot on the lead role: plain `omp` in Achievist = @lead
+  # (also keeps subagent thinking caps at high — task.capEffortAtParent).
+  default: "@lead"
   lead: "opencode-go/glm-5.3:high"
   dev: "opencode-go/deepseek-v4.1-flash:high"
   test: "opencode-go/hy4-flash:off"
