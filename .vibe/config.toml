@@ -60,28 +60,6 @@ allowlist_extra = [
   "git tag -l", "git tag --list",
   "re:git tag( -a)? v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?( .+)?$",
   "gh release create", "gh release edit",
-  # Test-loop access without prompts (test-loop skill / AGENTS.md): the
-  # allowlisted wrapper .vibe/bin/toolbox-dev whitelists the inner command
-  # NAME. Raw `toolbox run` is deliberately NOT allowlisted: Vibe matches
-  # allow/deny on the outer shell command only and never unwraps toolbox, so
-  # a prefix entry would auto-approve any command verbatim — bypassing this
-  # denylist for git push / gh pr merge / podman / ... in every session,
-  # workers included. Accepted risk: whitelisted interpreters (python/node/
-  # npm/npx/pip/pytest) still execute arbitrary, agent-writable code inside a
-  # container with host $HOME bind-mounted — the denylist gates direct
-  # commands, it is not a hard boundary around toolbox usage. Wrapper paths
-  # are relative to the repo root and one/two levels below it.
-  ".vibe/bin/toolbox-dev",
-  "../.vibe/bin/toolbox-dev",
-  "../../.vibe/bin/toolbox-dev",
-  "toolbox list",
-  # Host-side podman for the throwaway test DB, scoped where safe: `ps` is
-  # read-only; `exec achievist-test-pg` only enters the test container (extra
-  # args are just the in-container command). `podman run`/`rm`/`stop` stay
-  # gated — prefix entries can't anchor trailing args (`podman rm -f
-  # achievist-test-pg other-container`) or exclude -v/--privileged.
-  "podman ps",
-  "podman exec achievist-test-pg",
 ]
-max_timeout_seconds = 1800 # room for the DB-backed pytest run; per-call still explicit
+max_timeout_seconds = 1800 # room for CI-watch loops (gh run watch); per-call still explicit
 default_timeout = 300

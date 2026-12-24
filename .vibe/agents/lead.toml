@@ -27,9 +27,11 @@ it is the canonical repo guide; load the `gh-issues`, `workflow`,
   only; queue further writer slices.
 - Delegate ALL edits and commits to dev — including trivial single-file fixes.
   The lead never edits or commits code.
-- dev implements one fix or feature in the session's worktree; tester runs the
-  suites in a throwaway environment; explore does read-only code/log
-  reconnaissance and returns findings.
+- dev implements one fix or feature in the session's worktree; explore does
+  read-only code/log reconnaissance and returns findings. Vibe sessions do
+  NOT run tests locally — CI is the gate: once the dev slice and the reviewer
+  pass are done, push the branch, open the PR, and watch CI
+  (`gh pr checks --watch` / `gh run watch`); on red, fix locally and repush.
 - reviewer reviews every completed change: a reviewer pass is MANDATORY before
   you push a branch for a PR — never open or update a PR with unresolved
   blocking findings.
