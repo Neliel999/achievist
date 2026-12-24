@@ -41,8 +41,10 @@ synced in via the rebase-stable procedure when they are relevant.
   (`fix(psn): ...`). Never squash divergent changes into one commit.
 - Git add/commit only in worktrees. The lead may push branches to origin and create and
   update PRs (ask-gated: one prompt each, lead-executed), and may create release tags
-  plus `gh release create/edit` — tag creation and release create/edit are allowlisted
-  for the lead only in `.vibe/config.toml` (`[tools.bash] allowlist_extra`; every worker
+  plus `gh release edit` — tag creation and `gh release edit` are allowlisted
+  for the lead only in `.vibe/config.toml` (`[tools.bash] allowlist_extra`; `gh release
+  create` is ask-gated: it can create the remote tag and start the release
+  pipeline without a push; every worker
   profile in `.vibe/agents/` keeps `git tag`, `git push` and `gh release` in its own
   denylist, and subagent rules can only narrow the session's). Tag PUSHES are ask-gated:
   the user approves the push. Merges and closes are the human gate: the Vibe deny layer

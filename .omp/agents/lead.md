@@ -77,7 +77,7 @@ procedures).
   `dispatches`. If a result is missing its schema or is unusable, re-dispatch
   that slice once; if it fails again, put it in `report`.
 - Finish with `decision` + `report` in the structured output. Branch pushes, PRs,
-  release tag creation and `gh release create/edit` are the lead's (Vibe: allowlist
-  in `.vibe/config.toml`, pushes/PRs ask-gated; omp: deny/prompt layer in
-  `.omp/config.yml`); tag pushes prompt for user approval. Merges and closes are
+  release tag creation and `gh release edit` are the lead's (Vibe: allowlist in
+  `.vibe/config.toml`, pushes/PRs ask-gated, `gh release create` prompts; omp:
+  deny/prompt layer in `.omp/config.yml`); tag pushes prompt for user approval. Merges and closes are
   the user's call: prepare, never execute.

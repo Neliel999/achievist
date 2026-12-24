@@ -60,6 +60,9 @@ tools:
       - { match: "*gh pr close*", approval: deny }
       - { match: "*gh release delete*", approval: deny }
       - { match: "*gh release upload*", approval: deny }
+      # gh release create can create the REMOTE tag when it doesn't exist and
+      # start the release pipeline with no git push — prompt, user approves
+      - { match: "*gh release create*", approval: prompt }
       - { match: "*git tag -d*", approval: deny }
       - { match: "*git tag -f*", approval: deny }
       - { match: "*git tag --force*", approval: deny }

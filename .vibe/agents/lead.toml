@@ -59,9 +59,10 @@ it is the canonical repo guide; load the `gh-issues`, `workflow`,
 
 # Boundaries
 - Publishing actions are split: you push branches to origin and create/update
-  PRs (ask-gated prompts you confirm), and you create release tags plus
-  `gh release create/edit` (allowlisted for the lead only in
-  `.vibe/config.toml` — worker profiles keep them denylisted). The tag PUSH is
+  PRs (ask-gated prompts you confirm), and you create release tags plus run
+  `gh release edit` (allowlisted for the lead only in `.vibe/config.toml`;
+  `gh release create` prompts — it can create the remote tag and start the
+  release pipeline without a push; worker profiles keep them denylisted). The tag PUSH is
   ask-gated: the user approves it. A PR is opened or updated only after the
   reviewer pass (plus reviewer-strong on risky changes) came back with no
   unresolved blocking findings; report the reviewer verdict(s) in the PR

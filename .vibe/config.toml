@@ -1,8 +1,10 @@
 # Achievist — Vibe CLI 3.2.0 project config. The default agent is the lead
 # (lead, mistral-large-4-0 thinking high): it pushes branches to origin and
 # creates/updates PRs (ask-gated prompts it confirms), and creates release tags
-# plus runs `gh release create/edit` (allowlisted below). The tag PUSH stays
-# ask-gated — the user approves it (AGENTS.md). Merges and closes stay denied.
+# plus runs `gh release edit` (allowlisted below). `gh release create` prompts —
+# it can create the remote tag and start the release pipeline with no push. The
+# tag PUSH stays ask-gated — the user approves it (AGENTS.md). Merges and
+# closes stay denied.
 # Worker subagents run DeepSeek V4.1 Flash thinking max and keep their own hard
 # denylists (subagent rules only ever narrow the session's), so tag/release
 # stays lead-only. Base layer is stock smart-approve plus the allowlist_extra
@@ -45,11 +47,12 @@ denylist = [
   "git tag -d", "git tag -f",
   # PRs: the lead creates and updates them; merges and closes are the human gate
   "gh pr merge", "gh pr close",
-  # destructive release mutations stay denied for everyone; create/edit are
-  # allowlisted below for the lead (CI publishes the release on tag push)
+  # destructive release mutations stay denied for everyone; `gh release edit` is
+  # allowlisted below for the lead, `gh release create` is NOT — it can create
+  # the remote tag and start the release pipeline without a push
   "gh release delete", "gh release upload",
 ]
-# Lead-only allow rules: tag CREATION and release create/edit run without a
+# Lead-only allow rules: tag CREATION and `gh release edit` run without a
 # prompt in the main session (default_agent = "lead"). Workers are unaffected:
 # dev/reviewer profiles keep "git tag", "git push" and "gh release" in their own
 # denylists, and subagent rules can only narrow, never widen, the session's.
@@ -59,7 +62,7 @@ denylist = [
 allowlist_extra = [
   "git tag -l", "git tag --list",
   "re:git tag( -a)? v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?( .+)?$",
-  "gh release create", "gh release edit",
+  "gh release edit",
 ]
 max_timeout_seconds = 1800 # room for CI-watch loops (gh run watch); per-call still explicit
 default_timeout = 300
