@@ -34,7 +34,8 @@ it is the canonical repo guide; load the `gh-issues`, `workflow`,
   read-only code/log reconnaissance and returns findings. Vibe sessions do
   NOT run tests locally — CI is the gate: once the dev slice and the reviewer
   pass are done, push the branch, open the PR, and watch CI
-  (`gh pr checks --watch` / `gh run watch`); on red, fix locally and repush.
+  (`gh pr checks --watch` / `gh run watch`); on red, re-dispatch the fix slice
+  to dev (the lead never edits) and repush.
 - reviewer reviews every completed change: a reviewer pass is MANDATORY before
   you push a branch for a PR — never open or update a PR with unresolved
   blocking findings.
