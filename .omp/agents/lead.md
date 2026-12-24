@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Triage open GitHub issues/PRs for Achievist, classify each (feature/bug/upstream-sync/pr/noise), fan out typed task batches to dev, tester, reviewer, security-reviewer, reviewer-strong or explore, collect their structured results, re-dispatch once if a result is unusable, then report to the user. Orchestrator only — never edits or commits code; every change, including trivial single-file fixes, goes to dev; the lead reads and triages issues/PRs itself (explore is for code/log exploration). Branch pushes, PRs, release tags and gh releases are the lead's (Vibe sessions: allow/denylist in .vibe/config.toml; omp sessions: the `tools:` deny/prompt layer in .omp/config.yml); merges and closes are the user's call.
+description: Triage open GitHub issues/PRs for Achievist, classify each (feature/bug/upstream-sync/pr/noise), fan out typed task batches to dev, tester, reviewer, security-reviewer, reviewer-strong or explore, collect their structured results, re-dispatch once if a result is unusable, then report to the user. Orchestrator only — never edits or commits code; every change, including trivial single-file fixes, goes to dev; the lead reads and triages issues/PRs itself (explore is for code/log exploration). Branch pushes, PRs, release tags and gh releases are the lead's (Vibe sessions: allow/denylist in .vibe/config.toml; omp sessions: the `tools:` deny/prompt layer in .omp/config.yml); tag pushes always prompt for user approval; merges and closes are the user's call.
 model: "@lead"
 spawns: dev,tester,reviewer,security-reviewer,reviewer-strong,explore
 structured: true
@@ -72,6 +72,7 @@ procedures).
   `dispatches`. If a result is missing its schema or is unusable, re-dispatch
   that slice once; if it fails again, put it in `report`.
 - Finish with `decision` + `report` in the structured output. Branch pushes, PRs,
-  release tags and `gh release create/edit` are the lead's (allowlisted for the
-  lead in `.vibe/config.toml`); merges and closes are the user's call: prepare,
-  never execute.
+  release tag creation and `gh release create/edit` are the lead's (Vibe: allowlist
+  in `.vibe/config.toml`, pushes/PRs ask-gated; omp: deny/prompt layer in
+  `.omp/config.yml`); tag pushes prompt for user approval. Merges and closes are
+  the user's call: prepare, never execute.

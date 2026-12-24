@@ -10,7 +10,7 @@ From AGENTS.md. Trigger: an `upstream-sync`-labeled item (see gh-issues) or
 cd ~/Projects/Achievist/achievist
 git fetch upstream main
 # main is a fast-forward-only mirror — never commit on it
-git checkout main && git merge --ff-only upstream/main && git push origin main   # branch push: not ask-gated, push when done
+git checkout main && git merge --ff-only upstream/main && git push origin main   # branch push: ask-gated, lead-executed
 # rebase the integration branch
 git checkout dev && git rebase main
 # drop patches upstream superseded (git rebase does this automatically when
@@ -23,9 +23,8 @@ git checkout dev && git rebase main
 - Current carried patch: ac51b66 (PSN sync fix, supersedes upstream PR #298).
 - Branch protection makes dev PR-only, but this procedure is the sanctioned
   exception: after the rebase, push dev with `git push --force-with-lease
-  origin dev` (branch pushes are not ask-gated, but always report the patch
-  set first — see above). Use the runtime credential-helper push from the
-  `gh-pat-push-achievist` skill, and pin
+  origin dev` (branch pushes are ask-gated, but always report the patch
+  set first — see above). Pin
   `--force-with-lease=refs/heads/dev:<old-sha>` because pushing via the HTTPS
   URL does not update refs/remotes/origin/dev.
 - stable is NOT rebased or pushed directly anymore: after dev is rebased and
@@ -33,4 +32,5 @@ git checkout dev && git rebase main
   stable accepts (stable-pr-guard). Merge it on GitHub; then cut the next tag
   on the branch the tag rules require (prerelease `vX.Y.Z-beta.N` on dev,
   release `vX.Y.Z` on stable).
-- Tag pushes remain ask-gated; branch pushes and PR creation do not.
+- Tag pushes are ask-gated (the user approves — they publish releases); branch
+  pushes and PR creation are ask-gated too (lead-executed).

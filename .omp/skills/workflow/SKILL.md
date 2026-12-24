@@ -1,6 +1,6 @@
 ---
 name: workflow
-description: In-worktree workflow for Achievist agent sessions (Vibe and omp). Run from a user-created git worktree (manual `git worktree add`, Zed create-worktree, or `vibe --worktree`), given a GitHub issue number or a task description. One conventional commit per fix, PRs base dev, branch pushes/PRs ungated (user judges PRs), tag pushes lead-executed (allowlisted for the lead only).
+description: In-worktree workflow for Achievist agent sessions (Vibe and omp). Run from a user-created git worktree (manual `git worktree add`, Zed create-worktree, or `vibe --worktree`), given a GitHub issue number or a task description. One conventional commit per fix, PRs base dev, branch pushes/PRs ask-gated and lead-executed (user judges PRs), tag creation lead-executed (allowlisted for the lead only), tag push ask-gated (user approves).
 ---
 
 From AGENTS.md (canonical). AGENTS.md is deliberately agnostic about where
@@ -36,17 +36,18 @@ starts the session from the worktree root.
   this repo: dev — do not rely on a stale local `origin/HEAD`).
 - One fix = one small conventional-commit (`fix(psn): ...`, `feat(...):`,
   `ci(...):`, `docs(...):`). Never squash divergent changes into one commit.
-- Branch pushes and PR creation are NOT ask-gated (the lead executes them):
-  the PR targets dev (base dev — the repo default branch); the user reviews and
-  merges on GitHub. The PR body must follow `.github/pull_request_template.md` —
-  in particular a filled `## Reviewer verdict` section with
-  `Reviewer pass completed: [x]` once the reviewer pass has no unresolved
-  blocking findings; the `review-verdict-guard` CI check (test.yml) fails the
-  PR without it. dev is PR-only — branch protection on origin/dev blocks
-  direct pushes. After the PR merges, delete the branch locally and on origin
-  and remove the worktree. TAG pushes are lead-executed (allowlisted for the
-  lead only in `.vibe/config.toml`; they trigger releases). Workers never tag
-  or push.
+- Branch pushes and PR creation are ask-gated (one prompt each; the lead
+  executes them): the PR targets dev (base dev — the repo default branch); the
+  user reviews and merges on GitHub. The PR body must follow
+  `.github/pull_request_template.md` — in particular a filled
+  `## Reviewer verdict` section with `Reviewer pass completed: [x]` once the
+  reviewer pass has no unresolved blocking findings; the `review-verdict-guard`
+  CI check (test.yml) fails the PR without it. dev is PR-only — branch
+  protection on origin/dev blocks direct pushes. After the PR merges, delete
+  the branch locally and on origin and remove the worktree. The lead CREATES
+  release tags (allowlisted for the lead only in `.vibe/config.toml`); the tag
+  PUSH is ask-gated — the user approves it (it triggers the release pipeline).
+  Workers never tag or push.
 - stable accepts ONLY the promotion PR from dev (head=dev), enforced by the
   `stable-pr-guard` check in test.yml plus branch protection. Never open any
   other PR against stable.

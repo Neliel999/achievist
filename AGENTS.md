@@ -39,19 +39,21 @@ synced in via the rebase-stable procedure when they are relevant.
   main clone.
 - Patch discipline: one fix = one small commit, conventional-commit style
   (`fix(psn): ...`). Never squash divergent changes into one commit.
-- Git add/commit only in worktrees. The lead may push branches to origin, create and
-  update PRs, and create/push release tags plus `gh release create/edit` — those are
-  allowlisted for the lead only in `.vibe/config.toml` (`[tools.bash] allowlist_extra`;
-  every worker profile in `.vibe/agents/` keeps `git tag`, `git push` and
-  `gh release` in its own denylist, and subagent rules can only narrow the session's).
-  Merges and closes are the human gate: the Vibe deny layer (`.vibe/config.toml` at the
-  repo root) makes `gh pr merge`, `gh pr close`, tag deletion/force (`git tag -d/-f`),
-  destructive release mutations (`gh release delete/upload`), pushes to
-  `upstream`/`fernando`, `--tags` and refspec-deletion pushes NEVER for anyone —
-  prepare the merge note and say so; the user runs those. Worker subagents are
-  additionally denied pushes and PR creation/updates.
-  (Vibe burn-in 2026-12, amended: branches, PRs, tags and releases lead-executed,
-  merges and closes user-gated.)
+- Git add/commit only in worktrees. The lead may push branches to origin and create and
+  update PRs (ask-gated: one prompt each, lead-executed), and may create release tags
+  plus `gh release create/edit` — tag creation and release create/edit are allowlisted
+  for the lead only in `.vibe/config.toml` (`[tools.bash] allowlist_extra`; every worker
+  profile in `.vibe/agents/` keeps `git tag`, `git push` and `gh release` in its own
+  denylist, and subagent rules can only narrow the session's). Tag PUSHES are ask-gated:
+  the user approves the push. Merges and closes are the human gate: the Vibe deny layer
+  (`.vibe/config.toml` at the repo root) makes `gh pr merge`, `gh pr close`, tag
+  deletion/force (`git tag -d/-f`), destructive release mutations
+  (`gh release delete/upload`), pushes to `upstream`/`fernando`, `--tags` and
+  refspec-deletion pushes NEVER for anyone — prepare the merge note and say so; the
+  user runs those. Worker subagents are additionally denied pushes and PR
+  creation/updates.
+  (Vibe burn-in 2026-12, amended: branch pushes/PRs lead-executed but ask-gated; tags
+  lead-created, tag push user-approved; merges and closes user-gated.)
 - dev is PR-ONLY: every change lands via a pull request (base dev) with green
   required checks (backend, frontend, e2e, lockfiles) — never merge into dev
   locally. Enforced by branch protection on origin/dev.
