@@ -22,6 +22,10 @@ git checkout dev && git rebase main
 # the patch-id matches; verify none of our labeled patches conflict semantically)
 ```
 
+If the rebase CONFLICTS, STOP — conflicts are the user's to resolve (the lead
+has no edit tools and dev may not rebase). Report the conflicting files in the
+lead's `report` and stop; never force.
+
 - Vibe sessions do NOT run tests locally. Verify the rebased dev via CI BEFORE
   force-pushing it: `git push origin dev:refs/heads/rebase-check`, then
   `gh workflow run Tests --ref rebase-check -R Neliel999/achievist` and

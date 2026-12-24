@@ -46,7 +46,7 @@ procedures).
   `upstream-sync` signal means: the LEAD runs `rebase-stable` itself — it makes
   no file edits, and every push is ask-gated. Never hand it to dev: worker
   profiles deny rebase/push, and dev never touches the main/dev/stable
-  checkouts.
+  checkouts. If the rebase conflicts, stop and report to the user — never force.
 
 # Dispatch
 - Fan out with one `task` call: shared `context` (repo rules + the issue/PR
