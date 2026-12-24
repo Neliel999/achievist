@@ -124,6 +124,7 @@ Copy `.env.example` to `.env` for these — none are required to start the app:
 | `DATA_DIR` | Container state dir: platform token files, the generated admin password file and the imgproxy cache live under here (default `/data`, the compose volume mount) |
 | `XBOX_CLIENT_ID` | Required for Xbox sign-in (see above) |
 | `SYNC_INTERVAL_HOURS`, `REQUEST_DELAY_SECONDS` | Sync scheduling / per-request throttling |
+| `HTTP_TIMEOUT_SECONDS` | Default timeout for all outbound platform API clients (default `30`) |
 | `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` | Portrait cover art fallback (Twitch dev app) |
 | `SGDB_API_KEY` | SteamGridDB landscape cover art (preferred over IGDB) |
 | `GOOGLE_SEARCH_API_KEY` / `GOOGLE_SEARCH_ENGINE_ID` | Optional Google Custom Search for exact TrueAchievements/TrueSteamAchievements achievement URLs (their site blocks server-side scraping); free tier 100 queries/day |

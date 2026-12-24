@@ -36,7 +36,7 @@ class GuildWars2Platform(Platform):
         linked_id = await upsert_linked_account(conn, account["user_id"], "guildwars2", account["external_id"])
         earned_cache = await get_earned_counts(conn, linked_id)
 
-        async with make_client(timeout=30) as client:
+        async with make_client() as client:
             # Fetch total achievement count
             resp = await client.get(f"{_BASE}/achievements", headers=headers)
             if resp.status_code != 200:

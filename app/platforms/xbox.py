@@ -113,7 +113,7 @@ class XboxPlatform(Platform):
         linked_id = await upsert_linked_account(conn, account["user_id"], "xbox", xuid)
         earned_cache = await get_earned_counts(conn, linked_id)
 
-        async with make_client(timeout=30) as client:
+        async with make_client() as client:
             # Fetch all titles the player has played with achievement decoration
             resp = await client.get(
                 f"{TITLEHUB}/users/xuid({xuid})/titles/titleHistory/decoration/Achievement,Image",

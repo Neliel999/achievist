@@ -17,7 +17,7 @@ import unicodedata
 import httpx
 
 from app import config
-from app.http import make_client
+from app.http import BROWSER_UA, make_client
 from app.platforms import PLATFORMS
 
 log = logging.getLogger(__name__)
@@ -29,8 +29,7 @@ log = logging.getLogger(__name__)
 GUIDE_SEARCH_MAX_PER_REFRESH = 8
 
 _HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "User-Agent": BROWSER_UA,
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
     "Accept-Encoding": "gzip, deflate, br",
@@ -175,6 +174,9 @@ async def search_achievement_url(platform: str, game_name: str, achievement_name
         "num": 3,
     }
     try:
+        # Justified exception to the HTTP_TIMEOUT_SECONDS default: this runs
+        # inline in POST /api/games/{id}/refresh-guide-links while a DB pool
+        # connection is held, up to GUIDE_SEARCH_MAX_PER_REFRESH times per call.
         async with make_client(timeout=15) as client:
             resp = await client.get("https://www.googleapis.com/customsearch/v1", params=params)
     except httpx.HTTPError as e:

@@ -67,7 +67,7 @@ class WargamingPlatform(Platform):
         linked_id = await upsert_linked_account(conn, account["user_id"], "wargaming", nickname)
         earned_cache = await get_earned_counts(conn, linked_id)
 
-        async with make_client(timeout=30) as client:
+        async with make_client() as client:
             for game_key, game_cfg in _GAMES.items():
                 hosts = game_cfg["hosts"]
                 base = hosts.get(region, hosts["eu"])
