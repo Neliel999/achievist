@@ -5,29 +5,31 @@
 # default routing and are per-developer — override them in the omp GLOBAL
 # layer (`~/.omp/agent/config.yml`, see `omp config path`) and never commit
 # personal routing. Re-tiering the team default stays a one-line edit here.
-# Role -> tier mapping (routing table, 2026-12-23):
-#   lead       = planner          -> opencode-go/glm-5.3#high
-#   dev        = default coder    -> opencode-go/deepseek-v4.1-flash#high
-#   test       = cheap subagents  -> opencode-go/hy4-flash#none (tester, explore, scout, sonic)
-#   review     = reviewer         -> opencode-go/glm-5.3#high (reviewer, security-reviewer)
-#   escalation = hard escalation  -> opencode-go/kimi-k3.1-pro#max (reviewer-strong, risky PRs)
+# Role -> tier mapping (routing table, 2026-12-23). Thinking-suffix syntax is
+# `model:<level>` (omp docs/models.md); valid levels include
+# off|minimal|low|medium|high|xhigh|max — there is no `none` (use `off`).
+#   lead       = planner          -> opencode-go/glm-5.3:high
+#   dev        = default coder    -> opencode-go/deepseek-v4.1-flash:high
+#   test       = cheap subagents  -> opencode-go/hy4-flash:off (tester, explore, scout, sonic)
+#   review     = reviewer         -> opencode-go/glm-5.3:high (reviewer, security-reviewer)
+#   escalation = hard escalation  -> opencode-go/kimi-k3.1-pro:max (reviewer-strong, risky PRs)
 # Tiers with no omp role today (no agent does multimodal/PDF work; wire one up
 # here when a task needs it):
 #   cheap multimodal/audio: "opencode-go/mimo-v2.6-flash"
-#   image/video:            "opencode-go/glm-5.3-flash#high"
-#   PDF sensitive (sparingly): "opencode-go/glm-5.4#high"
-#   PDF non-sensitive:      "opencode-go/gemini-4-argon#high" or "opencode-go/muse-ember-1.1#high"
+#   image/video:            "opencode-go/glm-5.3-flash:high"
+#   PDF sensitive (sparingly): "opencode-go/glm-5.4:high"
+#   PDF non-sensitive:      "opencode-go/gemini-4-argon:high" or "opencode-go/muse-ember-1.1:high"
 # Policy kept from the 2026-12-16 amendment: review runs once per change, so
 # its cost delta is negligible — a cheap reviewer was the root cause of the
 # glaring issues external strong-model reviews kept finding; keep @review on a
 # strong tier. If a worker's output quality regresses, bump its role back up
 # here — one line.
 modelRoles:
-  lead: "opencode-go/glm-5.3#high"
-  dev: "opencode-go/deepseek-v4.1-flash#high"
-  test: "opencode-go/hy4-flash#none"
-  review: "opencode-go/glm-5.3#high"
-  escalation: "opencode-go/kimi-k3.1-pro#max"
+  lead: "opencode-go/glm-5.3:high"
+  dev: "opencode-go/deepseek-v4.1-flash:high"
+  test: "opencode-go/hy4-flash:off"
+  review: "opencode-go/glm-5.3:high"
+  escalation: "opencode-go/kimi-k3.1-pro:max"
 # Bundled agents (task/scout/sonic) stay on the flash roles; the review pair is
 # re-tiered to @review and reviewer-strong to @escalation; all have project
 # agents in .omp/agents/ so they can autoload the deep-code-review rubric.
