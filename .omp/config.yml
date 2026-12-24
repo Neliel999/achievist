@@ -40,3 +40,38 @@ task:
     sonic: "@test"
     reviewer: "@review"
     security-reviewer: "@review"
+
+# Project deny layer — the "omp policy" the lead agent refers to. Subagents run
+# approvalMode yolo, but explicit deny/prompt rules are still enforced in yolo
+# (omp docs/approval-mode.md), and deny takes precedence over prompt/allow.
+# bash.patterns do NOT cover commands run through the `eval` tool (eval can
+# spawn a shell), so eval gets its own policy below. Glob syntax: literal text
+# plus `*` wildcard; whitespace collapses to single spaces before matching.
+tools:
+  approval:
+    eval: prompt # eval-spawned commands bypass bash.patterns — gate them here
+  bash:
+    patterns:
+      # Hard-denied for everyone, lead included (mirrors the .vibe/config.toml
+      # denylist): merges/closes are the human gate; tags are immutable once
+      # release artifacts exist; pushes to upstream/fernando, bulk --tags and
+      # refspec-deletion pushes are never for agents.
+      - { match: "*gh pr merge*", approval: deny }
+      - { match: "*gh pr close*", approval: deny }
+      - { match: "*gh release delete*", approval: deny }
+      - { match: "*gh release upload*", approval: deny }
+      - { match: "*git tag -d*", approval: deny }
+      - { match: "*git tag -f*", approval: deny }
+      - { match: "*git tag --force*", approval: deny }
+      - { match: "*git push upstream*", approval: deny }
+      - { match: "*git push fernando*", approval: deny }
+      - { match: "*git push --tags*", approval: deny }
+      - { match: "*git push origin --tags*", approval: deny }
+      - { match: "*git push origin tag*", approval: deny }
+      - { match: "*git push*--delete*", approval: deny }
+      - { match: "*git push origin :*", approval: deny }
+      # Every other push (branch pushes, named tag pushes) is gated: the lead
+      # executes, a prompt asks — tag pushes publish releases, so the user
+      # approves them (AGENTS.md: "Agents prepare the tag; the user approves
+      # the push").
+      - { match: "*git push*", approval: prompt }
