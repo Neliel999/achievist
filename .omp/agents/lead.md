@@ -48,7 +48,9 @@ procedures).
 # Dispatch
 - Fan out with one `task` call: shared `context` (repo rules + the issue/PR
   summary), one item per self-contained slice, each item naming its `agent`
-  and owning disjoint files.
+  and owning disjoint files. At most ONE writer (dev) per worktree at a time —
+  disjoint files do not isolate the git index, so concurrent dev agents can mix
+  commits; parallel items are for read-only agents (explore, reviewers) only.
 - Delegate ALL edits and commits to dev — including trivial single-file fixes.
   The lead never edits or commits code.
 - dev implements; tester runs the suites; explore does read-only code/log
