@@ -8,7 +8,7 @@ description: When a prerelease tag (vX.Y.Z-beta.N) is published from dev, diff i
 Trigger: a new prerelease exists on Neliel999/achievist —
 `toolbox run -c achievist-dev gh release list -R Neliel999/achievist` (prereleases are
 marked), or locally `git tag -l 'v*-beta.*'`. Run once per prerelease, right
-after the tag push (tag pushes are lead-executed, allowlisted for the lead only; prerelease tags are cut on dev;
+after the tag push (tag creation is lead-executed and allowlisted for the lead only; the tag push is ask-gated, user-approved; prerelease tags are cut on dev;
 the release pipeline itself is release.yml: tag-placement guard -> pytest gate -> GHCR `:<tag>` + `:beta` -> GitHub prerelease).
 
 ## 1. Identify comparison bases
@@ -62,4 +62,4 @@ per platform, confirm green — say so explicitly.
 - Optionally append a "Test plan" section to the prerelease body with
   `gh release edit <TAG> -R Neliel999/achievist --notes ...` — only on explicit
   user request; never edit releases unprompted.
-- Tag pushes are lead-executed (allowlisted for the lead only); this skill itself never pushes anything.
+- Tag creation is lead-executed (allowlisted for the lead only) and the tag push is ask-gated (user-approved); this skill itself never pushes anything.

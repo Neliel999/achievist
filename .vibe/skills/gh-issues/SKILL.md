@@ -7,6 +7,8 @@ description: Read GitHub issues/PRs for Achievist (issues enabled) and upstream 
 - Host: static gh 2.97.0 at `~/.local/bin/gh` (on PATH), auth in
   `~/.config/gh/hosts.yml` (user Neliel999, `repo` scope). Plain `gh ...` works
   in bash.
+- In omp sessions, `issue://<owner>/<repo>[/<n>]` URIs also resolve (in any
+  session started after the gh install).
 - Toolbox `achievist-dev` also carries gh 2.97.0 and python3.12: `toolbox run -c achievist-dev ...`
   (needed for the test venv; a `~/.local/bin/gh` wrapper around `toolbox run`
   HANGS from an agent's process tree — do not use that pattern).
