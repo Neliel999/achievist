@@ -45,6 +45,8 @@ denylist = [
   # tag deletion/force stays denied for everyone — tags are immutable once
   # release artifacts exist (AGENTS.md); a wrong tag is fixed by the user
   "git tag -d", "git tag -f",
+  # force variants, full-match denied: `git tag v1.0.0 -f`, `git tag -f v1.0.0`
+  "re:git tag .*( -f| --force).*",
   # PRs: the lead creates and updates them; merges and closes are the human gate
   "gh pr merge", "gh pr close",
   # destructive release mutations stay denied for everyone; `gh release edit` is
@@ -58,10 +60,11 @@ denylist = [
 # denylists, and subagent rules can only narrow, never widen, the session's.
 # Tag pushes are deliberately NOT allowlisted: `git push origin vX.Y.Z...` prompts
 # and the user approves (it publishes a release). The tag-creation regex is
-# full-match, so `git tag -f`/`--force` mutations do not match and stay denied.
+# full-match and only permits a trailing `-m <message>` — any other flag (e.g.
+# `git tag v1.0.0 -f`) does not match, so it prompts or is denied above.
 allowlist_extra = [
   "git tag -l", "git tag --list",
-  "re:git tag( -a)? v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?( .+)?$",
+  "re:git tag( -a)? v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?( -m .+)?$",
   "gh release edit",
 ]
 max_timeout_seconds = 1800 # room for CI-watch loops (gh run watch); per-call still explicit
