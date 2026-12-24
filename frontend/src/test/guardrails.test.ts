@@ -12,8 +12,8 @@ import * as ts from "typescript";
  * devDependency), so comments and JSX text are never mistaken for code.
  *
  * Rules:
- *  1. No `fetch` call outside src/api.ts — the API layer owns the global so
- *     every request goes through its error handling.
+ *  1. No `fetch` call outside src/api/client.ts — the transport module owns
+ *     the global, so every request goes through its ApiError/401 handling.
  *  2. No role="button" on a non-button JSX element: a button role flattens the
  *     subtree into one opaque accessible name and can nest invalidly.
  *  3. No hex or `rgba(` literals in string literals of any .tsx under src/ —
@@ -39,7 +39,9 @@ const sources = import.meta.glob("../**/*.{ts,tsx}", {
 }) as Record<string, string>;
 
 const SELF = "../test/guardrails.test.ts";
-const API_LAYER = "../api.ts";
+/** The one module allowed to call fetch: the API transport layer. */
+const API_LAYER = "../api/client.ts";
+const isApiLayer = (file: string) => file === API_LAYER;
 /** chartTheme (phase 4, draft 29) is the one place raw color literals may live. */
 const COLOR_LITERAL_ALLOWLIST = [/chartTheme\.[jt]sx?$/];
 
@@ -131,14 +133,15 @@ describe("guard rails: scan inputs", () => {
     const files = Object.keys(sources);
     expect(files.length).toBeGreaterThan(50);
     expect(files).toContain(API_LAYER);
+    expect(files).toContain("../api.ts");
   });
 });
 
-describe("guard rail: fetch is confined to src/api.ts", () => {
-  it("finds no fetch call outside the API layer", () => {
+describe("guard rail: fetch is confined to src/api/client.ts", () => {
+  it("finds no fetch call outside the API transport module", () => {
     const offenders: string[] = [];
     for (const [file, raw] of Object.entries(sources)) {
-      if (file === SELF || file === API_LAYER) continue;
+      if (file === SELF || isApiLayer(file)) continue;
       for (const hit of fetchCallSites(parse(file, raw))) {
         offenders.push(`${file}:${hit.line} ${hit.callee}(…)`);
       }

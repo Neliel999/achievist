@@ -16,8 +16,8 @@ const { GroupingSuggestionsModal } = await import("./GroupingSuggestionsModal.ts
 
 const suggestion: GroupingSuggestion = {
   games: [
-    { platform_game_id: 2, platform: "gog", psn_console: null, name: "Hades Deluxe Edition", completion_pct: 80 },
-    { platform_game_id: 1, platform: "steam", psn_console: null, name: "Hades", completion_pct: 50 },
+    { platform_game_id: 2, platform: "gog", psn_console: null, name: "Hades Deluxe Edition", completion_pct: 80, aliases: [], canonical_game_id: null, igdb_id: null, igdb_name: null },
+    { platform_game_id: 1, platform: "steam", psn_console: null, name: "Hades", completion_pct: 50, aliases: [], canonical_game_id: null, igdb_id: null, igdb_name: null },
   ],
 };
 

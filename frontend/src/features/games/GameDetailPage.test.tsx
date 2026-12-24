@@ -45,14 +45,13 @@ const { GameDetailPage } = await import("./GameDetailPage");
 
 const game = (over: Partial<GameDetail> = {}): GameDetail => ({
   platform_game_id: 7,
+  linked_account_id: 1,
   platform: "steam",
   platform_app_id: "app-7",
   name: "Some Game",
   icon_url: null,
   store_id: null,
   psn_console: null,
-  canonical_game_id: null,
-  canonical_name: null,
   sgdb_cover_url: null,
   guide_url: null,
   igdb_cover_url: null,
@@ -61,7 +60,6 @@ const game = (over: Partial<GameDetail> = {}): GameDetail => ({
   total_achievements: 42,
   completion_pct: 40.4, // rounds to 40
   last_played_at: "2026-02-01T12:00:00Z",
-  hltb_remaining: null,
   hltb_main: 12,
   hltb_extra: 20,
   hltb_complete: 30,

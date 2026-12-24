@@ -53,6 +53,12 @@ jobs:
         working-directory: frontend
       - run: npm test
         working-directory: frontend
+      # The generated API types (frontend/src/api/schema.d.ts) must be
+      # committed and match the backend contract at the repo root — the same
+      # staleness pattern as openapi.json itself (tests/test_openapi_schema.py).
+      - run: npm run api:generate
+        working-directory: frontend
+      - run: git diff --exit-code -- frontend/src/api/schema.d.ts
       - run: npm run build
         working-directory: frontend
 

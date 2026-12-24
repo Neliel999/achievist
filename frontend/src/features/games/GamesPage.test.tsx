@@ -31,7 +31,6 @@ const gog: Game = {
   store_id: null,
   psn_console: null,
   sgdb_cover_url: null,
-  guide_url: null,
   igdb_cover_url: null,
   playtime_minutes: 5,
   earned_achievements: 8,
@@ -58,8 +57,8 @@ const deckItem: GameDeck = {
 const lone: Game = { ...gog, platform_game_id: 3, platform: "steam", name: "Long Game", canonical_game_id: null, canonical_name: null };
 const suggestion: GroupingSuggestion = {
   games: [
-    { platform_game_id: 4, platform: "psn", psn_console: "PS5", name: "Hades", completion_pct: 10 },
-    { platform_game_id: 5, platform: "xbox", psn_console: null, name: "Hades Deluxe", completion_pct: 0 },
+    { platform_game_id: 4, platform: "psn", psn_console: "PS5", name: "Hades", completion_pct: 10, aliases: [], canonical_game_id: null, igdb_id: null, igdb_name: null },
+    { platform_game_id: 5, platform: "xbox", psn_console: null, name: "Hades Deluxe", completion_pct: 0, aliases: [], canonical_game_id: null, igdb_id: null, igdb_name: null },
   ],
 };
 
