@@ -1,10 +1,15 @@
 ---
 name: rebase-stable
-description: Rebase procedure when upstream mayberts/achievist moves (upstream-sync signal): fetch upstream, fast-forward main, rebase dev onto main, run the test loop, then promote dev -> stable via PR; report the patch diff before any push.
+description: Rebase procedure when upstream mayberts/achievist moves (upstream-sync signal): fetch upstream, fast-forward main, rebase dev onto main, run the test loop, then promote dev -> stable via PR; report the patch diff before any push. Executed by the lead itself, never dev.
 ---
 
 From AGENTS.md. Trigger: an `upstream-sync`-labeled item (see gh-issues) or
 `git fetch upstream main && git rev-list --count origin/main..upstream/main` > 0.
+Executor: the LEAD runs this procedure itself — it makes no file edits, and
+every push is ask-gated. Never hand it to dev: worker profiles deny rebase/push,
+and dev never touches the main/dev/stable checkouts. Run on the MAIN clone
+(`~/Projects/Achievist/achievist`) — the sanctioned exception to the worktree
+rule.
 
 ```sh
 cd ~/Projects/Achievist/achievist

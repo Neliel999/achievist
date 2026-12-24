@@ -43,7 +43,10 @@ procedures).
   critical context. explore is for code/log exploration, not intake.
 - Anything labeled `upstream-sync`, and PR #298 (superseded by the carried
   patch ac51b66 on dev), is recognized and NOT dispatched as feature work. An
-  `upstream-sync` signal means: hand `rebase-stable` to dev.
+  `upstream-sync` signal means: the LEAD runs `rebase-stable` itself — it makes
+  no file edits, and every push is ask-gated. Never hand it to dev: worker
+  profiles deny rebase/push, and dev never touches the main/dev/stable
+  checkouts.
 
 # Dispatch
 - Fan out with one `task` call: shared `context` (repo rules + the issue/PR

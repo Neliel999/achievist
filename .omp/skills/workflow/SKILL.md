@@ -24,9 +24,11 @@ starts the session from the worktree root.
     `$VIBE_HOME/worktrees/.claims/`, so retention cleanup cannot reap it
     while in use; inactive ones are snapshotted to `refs/vibe/reaped/<name>-<sha>`
     before removal. Sibling/Zed worktrees live under `~/Projects/Achievist/`.
-  - omp: create a SIBLING worktree in the group folder:
+  - omp: the user creates a SIBLING worktree in the group folder before
+    starting the session:
     `cd ~/Projects/Achievist/achievist && git worktree add ../<topic> -b <topic> dev`
-    (`~/Projects/achievist` is only a symlink to the main clone).
+    (`~/Projects/achievist` is only a symlink to the main clone). This skill
+    never creates worktrees.
 - Input: a GitHub issue number (`gh issue view <N> -R Neliel999/achievist`, or
   an upstream mayberts/achievist issue) or a plain task description. Work ONLY
   on that slice in this worktree.

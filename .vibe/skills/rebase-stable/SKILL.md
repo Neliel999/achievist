@@ -1,10 +1,15 @@
 ---
 name: rebase-stable
-description: Rebase procedure when upstream mayberts/achievist moves (upstream-sync signal): fetch upstream, fast-forward main, rebase dev onto main, run the test loop, then promote dev -> stable via PR; report the patch diff before any push.
+description: Rebase procedure when upstream mayberts/achievist moves (upstream-sync signal): fetch upstream, fast-forward main, rebase dev onto main, verify via CI on a scratch PR (no local tests in Vibe), then promote dev -> stable via PR; report the patch diff before any push. Executed by the lead itself, never dev.
 ---
 
 From AGENTS.md. Trigger: an `upstream-sync`-labeled item (see gh-issues) or
 `git fetch upstream main && git rev-list --count origin/main..upstream/main` > 0.
+Executor: the LEAD runs this procedure itself — it makes no file edits, and
+every push is ask-gated. Never hand it to dev: worker profiles deny rebase/push,
+and dev never touches the main/dev/stable checkouts. Run on the MAIN clone
+(`~/Projects/Achievist/achievist`) — the sanctioned exception to the worktree
+rule.
 
 ```sh
 cd ~/Projects/Achievist/achievist
@@ -17,7 +22,10 @@ git checkout dev && git rebase main
 # the patch-id matches; verify none of our labeled patches conflict semantically)
 ```
 
-- Then run the full DB-backed suite via the `test-loop` skill (REQUIRE_DB_TESTS=1).
+- Vibe sessions do NOT run tests locally. Verify the rebased dev via CI BEFORE
+  force-pushing it: `git push origin dev:refs/heads/rebase-check`, open a PR
+  rebase-check -> dev, wait for the required checks to go green, then proceed
+  with the force-push below.
 - Report the resulting patch set BEFORE any push:
   `git log origin/main..dev --oneline` and `git diff origin/main...dev --stat`.
 - Current carried patch: ac51b66 (PSN sync fix, supersedes upstream PR #298).
