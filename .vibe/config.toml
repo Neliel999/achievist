@@ -1,5 +1,5 @@
 # Achievist — Vibe CLI 3.2.0 project config. The default agent is the lead
-# (lead, mistral-large-4 thinking high): it pushes branches to origin and
+# (lead, mistral-large-4-0 thinking high): it pushes branches to origin and
 # creates/updates PRs (ask-gated prompts it confirms), and creates release tags
 # plus runs `gh release create/edit` (allowlisted below). The tag PUSH stays
 # ask-gated — the user approves it (AGENTS.md). Merges and closes stay denied.

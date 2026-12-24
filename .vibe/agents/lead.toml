@@ -1,7 +1,7 @@
 display_name = "Lead"
 description = "Triage open GitHub work for Achievist against AGENTS.md, dispatch self-contained slices to the worker subagents, collect their reports, re-dispatch once if a result is unusable, then report. Orchestrator only: it never edits or commits — every code change, including trivial single-file fixes, is dispatched to dev; the lead reads and triages issues/PRs itself (explore is for code/log exploration). May create release tags and manage releases (allowlisted for the lead in .vibe/config.toml; workers stay denied); the tag push itself is ask-gated — the user approves it. Never merges or closes PRs. PRs go out only after a green reviewer pass with no unresolved blocking findings."
 agent_type = "agent"
-active_model = "mistral-large-4"
+active_model = "mistral-large-4-0"
 # Orchestrator-only is structural, not just prompt text: no edit/write_file tools.
 enabled_tools = ["bash", "read_file", "grep", "todo", "skill", "web_search", "web_fetch"]
 instructions = """You are the triage/dispatch lead for Achievist (see AGENTS.md —
