@@ -23,12 +23,14 @@ BROWSER_UA = (
 )
 
 
-def make_client(**kw) -> httpx.AsyncClient:
+def make_client(*, timeout: float | None = None, **kw) -> httpx.AsyncClient:
     """Build an AsyncClient for one outbound call (use it as a context manager).
 
-    The timeout defaults to config.HTTP_TIMEOUT_SECONDS, read at call time so
-    tests can monkeypatch it; pass an explicit ``timeout=`` only where a
-    different value is justified, with a comment saying why.
+    ``timeout`` is an explicit parameter: it defaults to
+    config.HTTP_TIMEOUT_SECONDS, read at call time so tests can monkeypatch
+    it; pass an explicit value only where a different one is justified, with
+    a comment saying why.
     """
-    kw.setdefault("timeout", config.HTTP_TIMEOUT_SECONDS)
-    return httpx.AsyncClient(**kw)  # call-time lookup: legacy suites monkeypatch this
+    if timeout is None:
+        timeout = config.HTTP_TIMEOUT_SECONDS
+    return httpx.AsyncClient(timeout=timeout, **kw)  # call-time lookup: legacy suites monkeypatch this

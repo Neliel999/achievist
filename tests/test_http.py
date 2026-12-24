@@ -1,12 +1,18 @@
 """Unit tests for the app.http.make_client defaults (issue #98): the
 config-driven default timeout, and the single browser User-Agent."""
 
+import inspect
 import pathlib
 
 import httpx
 
 from app import config
 from app.http import make_client
+
+
+def test_timeout_is_an_explicit_make_client_parameter():
+    """Review point: timeout is a named parameter, not hidden in **kw."""
+    assert "timeout" in inspect.signature(make_client).parameters
 
 
 async def test_default_timeout_comes_from_config(monkeypatch):
