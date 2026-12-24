@@ -52,29 +52,33 @@ tools:
     eval: prompt # eval-spawned commands bypass bash.patterns — gate them here
   bash:
     patterns:
+      # Patterns match substrings via `*` wildcards, so these also catch
+      # reordered forms (`git -C . push upstream ...`, `gh -R o/r pr merge`)
+      # — accident prevention, not a hard boundary; the real boundary is a token
+      # that cannot merge or publish.
       # Hard-denied for everyone, lead included (mirrors the .vibe/config.toml
       # denylist): merges/closes are the human gate; tags are immutable once
       # release artifacts exist; pushes to upstream/fernando, bulk --tags and
       # refspec-deletion pushes are never for agents.
-      - { match: "*gh pr merge*", approval: deny }
-      - { match: "*gh pr close*", approval: deny }
-      - { match: "*gh release delete*", approval: deny }
-      - { match: "*gh release upload*", approval: deny }
-      # gh release create can create the REMOTE tag when it doesn't exist and
-      # start the release pipeline with no git push — prompt, user approves
-      - { match: "*gh release create*", approval: prompt }
+      - { match: "*pr merge*", approval: deny }
+      - { match: "*pr close*", approval: deny }
+      - { match: "*release delete*", approval: deny }
+      - { match: "*release upload*", approval: deny }
       - { match: "*git tag* -d*", approval: deny }
       - { match: "*git tag* -f*", approval: deny }
       - { match: "*git tag* --force*", approval: deny }
-      - { match: "*git push upstream*", approval: deny }
-      - { match: "*git push fernando*", approval: deny }
-      - { match: "*git push --tags*", approval: deny }
-      - { match: "*git push origin --tags*", approval: deny }
-      - { match: "*git push origin tag*", approval: deny }
-      - { match: "*git push*--delete*", approval: deny }
-      - { match: "*git push origin :*", approval: deny }
-      # Every other push (branch pushes, named tag pushes) is gated: the lead
-      # executes, a prompt asks — tag pushes publish releases, so the user
-      # approves them (AGENTS.md: "Agents prepare the tag; the user approves
-      # the push").
-      - { match: "*git push*", approval: prompt }
+      - { match: "*push upstream*", approval: deny }
+      - { match: "*push fernando*", approval: deny }
+      - { match: "*push*--tags*", approval: deny }
+      - { match: "*push*--delete*", approval: deny }
+      - { match: "*push origin :*", approval: deny }
+      # gh release create can create the REMOTE tag when it doesn't exist and
+      # start the release pipeline with no git push — prompt, user approves
+      - { match: "*gh release create*", approval: prompt }
+      # gh api can merge/publish via the REST API — prompt on every call
+      - { match: "*gh api*", approval: prompt }
+      # Every other push (branch pushes, named tag pushes, the sanctioned
+      # --force-with-lease rebase push) is gated: the lead executes, a prompt
+      # asks — tag pushes publish releases, so the user approves them
+      # (AGENTS.md: "Agents prepare the tag; the user approves the push").
+      - { match: "*push*", approval: prompt }
