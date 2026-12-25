@@ -1,16 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Crown, Medal, Trophy, Gamepad2, CheckCircle2, Swords, Activity, Search } from "lucide-react";
-import { api } from "../../api";
-import type {
-  FamilyActivityResponse, FamilyUnlockEvent, LeaderboardEntry, LeaderboardResponse, SharedGame, SharedGamesResponse,
-} from "../../types";
+import { ApiError } from "../../api";
+import type { FamilyUnlockEvent, LeaderboardEntry, SharedGame } from "../../types";
 import { fmtNum, fmtRelative } from "../../lib/format";
 import { platformLabel } from "../../lib/platforms";
 import { Surface } from "../../components/ui";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
-
-const FAMILY_ACTIVITY_POLL_MS = 45_000;
+import { useFamilyActivityFeed } from "../activity/hooks";
+import { useLeaderboard, useSharedGames } from "./hooks";
 
 type LeaderboardSort =
   | "achievist_points"
@@ -188,11 +186,6 @@ function SharedGameRow({ game, onCompare }: { game: SharedGame; onCompare: () =>
 
 export function LeaderboardPage() {
   const navigate = useNavigate();
-  const [data, setData] = useState<LeaderboardResponse | null>(null);
-  const [gamesData, setGamesData] = useState<SharedGamesResponse | null>(null);
-  const [activityEvents, setActivityEvents] = useState<FamilyUnlockEvent[]>([]);
-  const [activityLoaded, setActivityLoaded] = useState(false);
-
   const [lbPlatform, setLbPlatform] = useState("");
   const [lbWindow, setLbWindow] = useState<LeaderboardWindow>("all");
   const [lbSort, setLbSort] = useState<LeaderboardSort>("achievist_points");
@@ -201,40 +194,23 @@ export function LeaderboardPage() {
   const [sgSort, setSgSort] = useState<SharedGamesSort>("gap");
   const [sgSearch, setSgSearch] = useState("");
 
-  useEffect(() => {
-    setData(null);
-    api.leaderboard({ platform: lbPlatform || undefined, window: lbWindow === "all" ? undefined : lbWindow })
-      .then(setData)
-      .catch(() => setData(null));
-  }, [lbPlatform, lbWindow]);
-
-  useEffect(() => {
-    api.sharedGames().then(setGamesData).catch(() => setGamesData(null));
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    let cursor = "";
-    const poll = async () => {
-      try {
-        const res: FamilyActivityResponse = await api.familyActivity(cursor);
-        if (cancelled) return;
-        if (res.events.length > 0) {
-          cursor = res.events[res.events.length - 1].unlocked_at;
-          setActivityEvents((prev) => [...res.events].reverse().concat(prev).slice(0, 50));
-        }
-        setActivityLoaded(true);
-      } catch {
-        /* ignore */
-      }
-    };
-    poll();
-    const id = window.setInterval(poll, FAMILY_ACTIVITY_POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, []);
+  const lbParams = useMemo(
+    () => ({ platform: lbPlatform || undefined, window: lbWindow === "all" ? undefined : lbWindow }),
+    [lbPlatform, lbWindow],
+  );
+  const {
+    data,
+    error: leaderboardError,
+    isError: leaderboardFailed,
+  } = useLeaderboard(lbParams);
+  const {
+    data: gamesData,
+    error: sharedGamesError,
+    isError: sharedGamesFailed,
+  } = useSharedGames();
+  const { data: activityFeed, isPending: activityPending } = useFamilyActivityFeed();
+  const activityEvents = activityFeed ?? [];
+  const activityLoaded = !activityPending;
 
   const availablePlatforms = useMemo(
     () => Array.from(new Set((gamesData?.games ?? []).map((g) => g.platform))).sort(),
@@ -326,7 +302,13 @@ export function LeaderboardPage() {
             " only the unlocks earned inside it, so milestone awards sit that one out."}
       </p>
 
-      {!data ? (
+      {leaderboardFailed ? (
+        <Surface className="p-6 text-center text-sm text-red-300">
+          {leaderboardError instanceof ApiError
+            ? leaderboardError.message
+            : "Couldn't load the leaderboard."}
+        </Surface>
+      ) : !data ? (
         <div className="py-8 text-center text-muted">Loading…</div>
       ) : !data.you_share ? (
         <Surface variant="accent" className="mb-5 px-4 py-3 text-sm text-slate-200">
@@ -335,7 +317,7 @@ export function LeaderboardPage() {
         </Surface>
       ) : null}
 
-      {data && (
+      {data && !leaderboardFailed && (
         sortedEntries.length === 0 ? (
           <Surface className="p-6 text-center text-sm text-muted">
             No data yet — connect and sync a platform to get on the board.
@@ -381,7 +363,13 @@ export function LeaderboardPage() {
         Games two or more of you own, with who's furthest ahead on each.
       </p>
 
-      {!gamesData ? (
+      {sharedGamesFailed ? (
+        <Surface className="p-6 text-center text-sm text-red-300">
+          {sharedGamesError instanceof ApiError
+            ? sharedGamesError.message
+            : "Couldn't load shared games."}
+        </Surface>
+      ) : !gamesData ? (
         <div className="py-8 text-center text-muted">Loading…</div>
       ) : filteredSharedGames.length === 0 ? (
         <Surface className="p-6 text-center text-sm text-muted">
