@@ -34,3 +34,8 @@ export function useFamilyActivityFeed(intervalMs: number = DEFAULT_INTERVAL_MS) 
     refetchInterval: intervalMs,
   });
 }
+
+/** The activity dashboard: streaks, playtime, heatmap and recent unlock feed. */
+export function useActivity() {
+  return useQuery({ queryKey: ["activity"], queryFn: () => api.activity() });
+}

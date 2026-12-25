@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import { ChevronDown, Crown, Gamepad2, History, Medal, Target, Trophy, Zap } from "lucide-react";
-import { api } from "../../api";
+import { ApiError } from "../../api";
 import { platformLabel } from "../../lib/platforms";
 import { fmtDate, fmtRelative } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
@@ -10,7 +10,9 @@ import { milestoneTier } from "../../lib/milestoneTier";
 import { FADE_UP, usePageTransition } from "../../lib/motion";
 import { ProgressBar, ProgressRing, SectionHeading, Surface } from "../../components/ui";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
-import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../../types";
+import type { MilestoneTrack } from "../../types";
+import { useAccounts } from "../accounts/hooks";
+import { useChaseList, useMilestones, useQuickWins } from "./hooks";
 
 /**
  * The forward-looking half of the app: what to play next, what's nearly done,
@@ -18,17 +20,6 @@ import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../../ty
  * the Statistics page, which turned out to be the wrong home for them —
  * Statistics is where you go to look back, not to decide what to do next.
  */
-
-interface QuickWinItem {
-  platform_game_id: number;
-  name: string;
-  platform: string;
-  icon_url: string | null;
-  earned_achievements: number;
-  total_achievements: number;
-  completion_pct: number;
-  remaining: number;
-}
 
 // A milestone crossed within this many days still reads as "just happened",
 // and gets the celebratory treatment rather than being filed away as history.
@@ -218,51 +209,33 @@ function MilestoneTrackCard({
 
 export function HomePage() {
   const pageTrans = usePageTransition();
-  const [milestones, setMilestones] = useState<MilestonesResponse | null>(null);
-  const [quickWins, setQuickWins] = useState<QuickWinItem[]>([]);
-  const [chaseList, setChaseList] = useState<ChaseListItem[]>([]);
-  const [hasAnyAccount, setHasAnyAccount] = useState<boolean | null>(null);
-  const [loading, setLoading] = useState(true);
+  const accountsQuery = useAccounts();
+  const milestonesQuery = useMilestones();
+  const quickWinsQuery = useQuickWins();
+  const chaseQuery = useChaseList();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    const accounts = api
-      .accounts()
-      .then((a) => setHasAnyAccount(a.length > 0))
-      .catch(() => setHasAnyAccount(null));
+  if (
+    accountsQuery.isPending ||
+    milestonesQuery.isPending ||
+    quickWinsQuery.isPending ||
+    chaseQuery.isPending
+  ) {
+    return <div className="py-16 text-center text-muted">Loading…</div>;
+  }
 
-    const milestonesReq = api.milestones().then(setMilestones).catch(() => setMilestones(null));
+  if (accountsQuery.isError) {
+    return (
+      <Surface className="p-6 text-center">
+        <div className="text-sm font-semibold text-slate-200">Could not load accounts</div>
+        <p className="mt-1 break-words text-xs text-muted">
+          {accountsQuery.error instanceof ApiError ? accountsQuery.error.message : "Could not load accounts"}
+        </p>
+      </Surface>
+    );
+  }
 
-    const wins = api
-      .games({ sort: "completion", completion: "in_progress", page_size: 200 })
-      .then((r) => {
-        setQuickWins(
-          r.games
-            .flatMap((g) => (g.type === "deck" ? g.members : [g]))
-            .map((g) => ({
-              platform_game_id: g.platform_game_id,
-              name: g.name,
-              platform: g.platform,
-              icon_url: g.icon_url,
-              earned_achievements: g.earned_achievements,
-              total_achievements: g.total_achievements,
-              completion_pct: g.completion_pct,
-              remaining: g.total_achievements - g.earned_achievements,
-            }))
-            .sort((a, b) => a.remaining - b.remaining)
-            .slice(0, 8),
-        );
-      })
-      .catch(() => setQuickWins([]));
-
-    const chase = api.chaseList().then(setChaseList).catch(() => setChaseList([]));
-
-    Promise.allSettled([accounts, milestonesReq, wins, chase]).finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <div className="py-16 text-center text-muted">Loading…</div>;
-
-  if (hasAnyAccount === false) {
+  if (accountsQuery.data.length === 0) {
     return (
       <div className="py-16 text-center">
         <Gamepad2 size={32} className="mx-auto mb-3 text-faint" />
@@ -272,7 +245,13 @@ export function HomePage() {
     );
   }
 
+  const milestones = milestonesQuery.data;
+  const quickWins = quickWinsQuery.data ?? [];
+  const chaseList = chaseQuery.data ?? [];
   const nothingTracked =
+    milestonesQuery.isSuccess &&
+    quickWinsQuery.isSuccess &&
+    chaseQuery.isSuccess &&
     quickWins.length === 0 &&
     chaseList.length === 0 &&
     !milestones?.achievements.reached.length &&
@@ -289,7 +268,13 @@ export function HomePage() {
         </p>
       </motion.div>
 
-      {milestones && (
+      {milestonesQuery.isError ? (
+        <Surface className="p-4 text-sm text-red-300">
+          {milestonesQuery.error instanceof ApiError
+            ? milestonesQuery.error.message
+            : "Could not load milestones"}
+        </Surface>
+      ) : milestones ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <MilestoneTrackCard
             label="Achievement milestones"
@@ -304,7 +289,7 @@ export function HomePage() {
             track={milestones.mastered}
           />
         </div>
-      )}
+      ) : null}
 
       {nothingTracked && (
         <Surface className="p-4 text-sm text-muted">
@@ -313,7 +298,11 @@ export function HomePage() {
         </Surface>
       )}
 
-      {quickWins.length > 0 && (
+      {quickWinsQuery.isError ? (
+        <Surface className="p-4 text-sm text-red-300">
+          {quickWinsQuery.error instanceof ApiError ? quickWinsQuery.error.message : "Could not load quick wins"}
+        </Surface>
+      ) : quickWins.length > 0 && (
         <Surface className="p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Zap size={15} className="text-faint" /> Quick wins
@@ -348,7 +337,11 @@ export function HomePage() {
         </Surface>
       )}
 
-      {chaseList.length > 0 && (
+      {chaseQuery.isError ? (
+        <Surface className="p-4 text-sm text-red-300">
+          {chaseQuery.error instanceof ApiError ? chaseQuery.error.message : "Could not load chase list"}
+        </Surface>
+      ) : chaseList.length > 0 && (
         <Surface className="p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
