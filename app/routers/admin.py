@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import config, hltb as hltb_names
 from app.db import get_pool
-from app.db.queries.admin import (
+from app.db.repositories.admin import (
     clear_exophase_icons,
     clear_hltb,
     reset_failed_igdb_ids,

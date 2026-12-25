@@ -24,6 +24,8 @@ are split along the write/read line — aggregates live in ``repositories``
 - ``achievements``: achievement/unlock writes, guide links, icon maintenance
 - ``canonical``:    canonical games, cross-platform grouping and dismissals
 - ``art``:          cover/portrait/icon art overrides and enrichment worklists
+- ``admin``:        cross-aggregate admin maintenance writes (clear/reset/delete
+                    sweeps; the admin tools' reads live in ``queries/admin``)
 - ``repair``:       one-off repairs for legacy/bad rows
 
 ``queries/`` (per-screen reads):
@@ -33,7 +35,7 @@ are split along the write/read line — aggregates live in ``repositories``
 - ``summary``:      home-page summary tiles
 - ``statistics``:   statistics page, milestones, chase list, activity feed
 - ``leaderboard``:  Achievist Points, shared games, game comparison
-- ``admin``:        admin tooling reads and maintenance actions
+- ``admin``:        admin tooling, Xbox dedupe and diagnostics reads
 - ``export``:       self-service user data export
 
 Import from the owning submodule — nothing is re-exported here, so the layout

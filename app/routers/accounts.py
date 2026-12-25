@@ -16,11 +16,11 @@ from app.db.repositories.accounts import (
     list_accounts as db_list_accounts,
 )
 from app.db.queries.admin import (
-    delete_platform_games,
     list_duplicate_xbox_game_groups,
     list_duplicate_xbox_game_rows,
     list_xbox_accounts_by_game_count,
 )
+from app.db.repositories.admin import delete_platform_games
 from app.deps import get_sync_service, require_admin, require_user
 from app.platforms import PLATFORMS
 from app.sync import SyncService
