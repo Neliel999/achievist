@@ -82,6 +82,9 @@ bash:
     # --input, which imply POST). Bare `gh api ...` is an implicit GET
     # (read-only: workflow files, run listings, PR JSON) and runs ungated.
     # Matching is case-sensitive, so -f* and -F* stay distinct rules.
+    # Known false positives (prompt, not deny): explicit reads
+    # `gh api -X GET` / `--method GET`, and pipelines whose later token
+    # contains " -f" (e.g. `| sort -f`, `| grep -f file`).
     - { match: "*gh api* -X*", approval: prompt }
     - { match: "*gh api* --method*", approval: prompt }
     - { match: "*gh api* -f*", approval: prompt }

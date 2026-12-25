@@ -26,17 +26,19 @@ starts the session from the worktree root.
     before removal. Sibling/Zed worktrees live under `~/Projects/Achievist/`.
   - omp: the user creates a SIBLING worktree in the group folder before
     starting the session:
-    `cd ~/Projects/Achievist/achievist && git worktree add ../<topic> -b <topic> dev`
+    `cd ~/Projects/Achievist/achievist && git worktree add ../worktrees/achievist/<topic> -b <topic> dev`
     (`~/Projects/achievist` is only a symlink to the main clone). This skill
-    never creates worktrees. The global workflow-guard exempts the whole
-    group folder `~/Projects/Achievist/worktrees/` as a worktree base (same
-    Layer-A exemption as `~/.omp/wt`): agent sessions and dev subagents
-    running from inside it may run git mutations (worktree add, add, commit,
-    branch, checkout) directly in bash — no eval/commit-namespace hop, no
-    IRC unblock round-trip. The main checkout (`~/Projects/Achievist/achievist`)
-    is NOT exempt; never commit there. The repo deny gates (pr merge/close,
-    tag -f, push upstream/fernando, --tags, refspec deletes) and the push
-    prompt stay in force everywhere, worktrees included.
+    never creates worktrees. The global workflow-guard exempts
+    `~/Projects/Achievist/worktrees/` as a worktree base (same Layer-A
+    exemption as `~/.omp/wt`): agent sessions and dev subagents running from
+    inside it may run git mutations (add, commit, branch, checkout) directly
+    in bash — no eval/commit-namespace hop, no IRC unblock round-trip.
+    Worktrees placed elsewhere (legacy siblings directly under
+    `~/Projects/Achievist/<topic>`) and the main checkout
+    (`~/Projects/Achievist/achievist`) are NOT exempt; never commit on the
+    latter. The repo deny gates (pr merge/close, release delete/upload,
+    tag -d/-f/--force, push upstream/fernando/--tags/refspec deletes) and
+    the push prompt stay in force everywhere, worktrees included.
 - Input: a GitHub issue number (`gh issue view <N> -R Neliel999/achievist`, or
   an upstream mayberts/achievist issue) or a plain task description. Work ONLY
   on that slice in this worktree.
