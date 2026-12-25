@@ -208,8 +208,10 @@ export function LeaderboardPage() {
     error: sharedGamesError,
     isError: sharedGamesFailed,
   } = useSharedGames();
+  // false: the app shell owns the feed's poller — a second interval here
+  // would run an offset timer (refetchInterval is per-observer).
   const { data: activityFeed, isPending: activityPending, isError: activityFailed } =
-    useFamilyActivityFeed();
+    useFamilyActivityFeed(false);
   const activityEvents = activityFeed ?? [];
   const activityLoaded = !activityPending;
 
@@ -257,9 +259,13 @@ export function LeaderboardPage() {
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Activity size={15} className="text-faint" /> Family Activity
           </div>
-          {activityFailed ? (
+          {activityFailed && activityFeed === undefined ? (
             <div role="alert" className="py-6 text-center text-sm text-red-300">
               Couldn't load recent activity.
+            </div>
+          ) : activityFailed ? (
+            <div className="py-1 text-center text-xs text-red-300">
+              Couldn't refresh activity — showing the last loaded feed.
             </div>
           ) : activityEvents.length === 0 ? (
             <div className="py-6 text-center text-sm text-muted">

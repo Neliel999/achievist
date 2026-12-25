@@ -35,6 +35,8 @@ export function useSyncPolling() {
       return p;
     },
     refetchInterval: running ? SYNC_POLL_MS : false,
+    // the old setTimeout loop kept polling in hidden tabs; keep that behavior
+    refetchIntervalInBackground: true,
   });
 
   const { data: feed } = useFamilyActivityFeed();
