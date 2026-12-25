@@ -18,6 +18,7 @@ from app.schemas.admin import (
 from app.schemas.common import StatusOk, SyncTriggerResponse
 from app.services import ServiceError
 from app.services import admin as admin_service
+from app.services import art as art_service
 from app.services import enrichment as enrichment_service
 
 router = APIRouter()
@@ -92,7 +93,7 @@ async def sgdb_search(q: str, _user: dict = Depends(require_user)):
     can offer per-field art pickers.
     """
     try:
-        return await admin_service.sgdb_search(q)
+        return await art_service.sgdb_search(q)
     except ServiceError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail)
 
@@ -100,7 +101,7 @@ async def sgdb_search(q: str, _user: dict = Depends(require_user)):
 @router.post("/api/sgdb-set", response_model=StatusOk)
 async def sgdb_set(platform_game_id: int, url: str, _user: dict = Depends(require_user)):
     """Manually set the SGDB cover URL for a game."""
-    await admin_service.set_sgdb_cover(platform_game_id, url)
+    await art_service.set_sgdb_cover(platform_game_id, url)
     return {"status": "ok"}
 
 
@@ -113,7 +114,7 @@ async def art_set(platform_game_id: int, field: str, url: str, _user: dict = Dep
     Same pattern as /api/sgdb-set, generalized to all three art fields.
     """
     try:
-        await admin_service.set_game_art(platform_game_id, field, url)
+        await art_service.set_game_art(platform_game_id, field, url)
     except ServiceError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail)
     return {"status": "ok"}
