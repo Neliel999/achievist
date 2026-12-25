@@ -73,9 +73,12 @@ export function StatisticsPage() {
   const achievementsChart = useMemo(() => (stats ? chartData(stats.progression, year) : []), [stats, year]);
   const pointsChart = useMemo(() => (stats ? chartData(stats.points_progression, year) : []), [stats, year]);
 
-  if (isPending) return <div className="py-16 text-center text-muted">Loading statistics…</div>;
-
-  if (isError || !stats) {
+  // A failed background refetch keeps the previous stats on screen; the full
+  // error state is only for a first load that never produced data.
+  if (!stats) {
+    if (isPending || !isError) {
+      return <div className="py-16 text-center text-muted">Loading statistics…</div>;
+    }
     return (
       <Surface role="alert" className="p-6 text-center">
         <div className="text-sm font-semibold text-slate-200">Could not load statistics</div>

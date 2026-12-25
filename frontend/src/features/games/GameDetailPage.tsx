@@ -155,7 +155,9 @@ export function GameDetailPage() {
     return list;
   }, [achs, search, status, sort]);
 
-  if (detailQuery.isError) {
+  // A failed background refetch keeps the loaded game on screen; the full
+  // error state is only for a first load that never produced data.
+  if (detailQuery.isError && !game) {
     return (
       <div className="py-16 text-center">
         <div role="alert" className="text-muted">{detailError}</div>
@@ -351,12 +353,16 @@ export function GameDetailPage() {
               )}
             </div>
 
-            {achsQuery.isError ? (
+            {achsQuery.isError && !achsQuery.data ? (
               <div role="alert" className="py-10 text-center text-sm text-red-400">
                 {achievementsError}
               </div>
             ) : achsQuery.isPending ? (
               <div className="py-10 text-center text-muted">Loading achievements…</div>
+            ) : achsQuery.isError ? (
+              <div className="py-2 text-center text-xs text-red-400">
+                Couldn't refresh — showing cached achievements.
+              </div>
             ) : !achs || achs.length === 0 ? (
               <div className="py-10 text-center text-muted">No achievement details stored.</div>
             ) : visibleAchs && visibleAchs.length === 0 ? (

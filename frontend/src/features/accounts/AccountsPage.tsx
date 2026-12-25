@@ -51,14 +51,18 @@ export function AccountsPage() {
       <p className="mb-5 text-sm text-muted">Connect and manage the platforms you sync achievements from.</p>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {error ? (
+        {error && (accountsQuery.data === undefined || platformsQuery.data === undefined) ? (
           <Surface role="alert" className="p-4 text-sm text-red-400">
             {error instanceof ApiError ? error.message : "Failed to load accounts."}
           </Surface>
         ) : accountsQuery.isPending || platformsQuery.isPending ? (
           Array.from({ length: 6 }).map((_, i) => <AccountCardSkeleton key={i} />)
         ) : (
-          (platformsQuery.data ?? []).map((schema) => {
+          <>
+            {error && (
+              <div className="text-xs text-red-400">Couldn't refresh — showing cached data.</div>
+            )}
+            {(platformsQuery.data ?? []).map((schema) => {
           const acct = byPlatform.get(schema.key);
           return (
             <Surface  key={schema.key} className="p-4">
@@ -129,7 +133,9 @@ export function AccountsPage() {
               )}
             </Surface>
           );
-        }))}
+            })}
+          </>
+        )}
       </div>
 
       {connecting && (

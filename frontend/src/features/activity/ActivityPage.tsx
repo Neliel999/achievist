@@ -105,7 +105,7 @@ export function ActivityPage() {
 
   if (query.isPending) return <div className="py-16 text-center text-muted">Loading activity…</div>;
 
-  if (query.isError) {
+  if (query.isError && !query.data) {
     return (
       <Surface role="alert" className="p-6 text-center">
         <div className="text-sm font-semibold text-slate-200">Could not load activity</div>

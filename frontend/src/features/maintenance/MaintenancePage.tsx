@@ -105,14 +105,20 @@ function FamilySection() {
 
       <Surface className="p-4">
         <div className="mb-4 space-y-2">
-          {users.isError ? (
-            <div role="alert" className="text-sm text-red-400">
-              {users.error instanceof ApiError ? users.error.message : "Could not load family accounts."}
-            </div>
-          ) : users.data === undefined ? (
-            <div className="text-sm text-faint">Loading…</div>
+          {users.data === undefined ? (
+            users.isError ? (
+              <div role="alert" className="text-sm text-red-400">
+                {users.error instanceof ApiError ? users.error.message : "Could not load family accounts."}
+              </div>
+            ) : (
+              <div className="text-sm text-faint">Loading…</div>
+            )
           ) : (
-            users.data.map((u) => (
+            <>
+              {users.isError && (
+                <div className="text-xs text-red-400">Couldn't refresh — showing the cached list.</div>
+              )}
+              {users.data.map((u) => (
               <div key={u.id} className="flex items-center justify-between gap-3 rounded-lg bg-ink-900/50 px-3 py-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <Users size={14} className="flex-shrink-0 text-faint" />
@@ -130,7 +136,8 @@ function FamilySection() {
                   <Trash2 size={12} />
                 </button>
               </div>
-            ))
+              ))}
+            </>
           )}
         </div>
 

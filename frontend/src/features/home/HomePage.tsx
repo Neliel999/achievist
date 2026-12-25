@@ -224,7 +224,7 @@ export function HomePage() {
     return <div className="py-16 text-center text-muted">Loading…</div>;
   }
 
-  if (accountsQuery.isError) {
+  if (accountsQuery.isError && !accountsQuery.data) {
     return (
       <Surface role="alert" className="p-6 text-center">
         <div className="text-sm font-semibold text-slate-200">Could not load accounts</div>
@@ -268,7 +268,7 @@ export function HomePage() {
         </p>
       </motion.div>
 
-      {milestonesQuery.isError ? (
+      {milestonesQuery.isError && !milestones ? (
         <Surface role="alert" className="p-4 text-sm text-red-300">
           {milestonesQuery.error instanceof ApiError
             ? milestonesQuery.error.message
@@ -298,7 +298,7 @@ export function HomePage() {
         </Surface>
       )}
 
-      {quickWinsQuery.isError ? (
+      {quickWinsQuery.isError && !quickWinsQuery.data ? (
         <Surface role="alert" className="p-4 text-sm text-red-300">
           {quickWinsQuery.error instanceof ApiError ? quickWinsQuery.error.message : "Could not load quick wins"}
         </Surface>
@@ -337,7 +337,7 @@ export function HomePage() {
         </Surface>
       )}
 
-      {chaseQuery.isError ? (
+      {chaseQuery.isError && !chaseQuery.data ? (
         <Surface role="alert" className="p-4 text-sm text-red-300">
           {chaseQuery.error instanceof ApiError ? chaseQuery.error.message : "Could not load chase list"}
         </Surface>
