@@ -39,7 +39,6 @@ vi.mock("./api", () => ({
     }
   },
   api: apiMocks,
-  onProfileUpdated: vi.fn(() => () => {}),
   onUnauthorized: vi.fn(() => () => {}),
 }));
 

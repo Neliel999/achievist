@@ -26,8 +26,8 @@ export function ProfileEditModal({
   const saveMutation = useMutation({
     mutationFn: (p: Profile) => api.updateProfile(p),
     onSuccess: () => {
-      // api.updateProfile also emits onProfileUpdated for any direct listener;
-      // the shared ["profile"] query refreshes the header and background art.
+      // the shared ["profile"] query invalidation refreshes the header and
+      // background art.
       queryClient.invalidateQueries({ queryKey: ["profile"] });
       toast.success("Profile updated");
       onClose();
