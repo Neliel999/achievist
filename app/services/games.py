@@ -1,5 +1,5 @@
-"""Library services: the games page (deck building included) and the
-Exophase Xbox-360 catalog import.
+"""Library services: the games page (deck building included), grouping and
+guide-link refresh, and the Exophase Xbox-360 catalog import.
 
 Like the other services, these own the pool and the orchestration and
 return response-shaped dicts; the handlers in app/routers/games.py only
@@ -8,10 +8,11 @@ Exophase scraper through the app.platforms.exophase module, so tests can
 monkeypatch either where it is defined.
 """
 
-from app import grouping
+from app import grouping, guide_links
 from app.db import get_pool
 from app.db.queries import games as games_db
 from app.db.repositories import achievements as ach_db
+from app.db.repositories import canonical as canonical_repo
 from app.db.repositories import games as games_repo
 from app.platforms import exophase
 from app.services import ServiceError
@@ -139,3 +140,69 @@ async def import_exophase_catalog(platform_game_id: int, alt_title: str | None =
         "game_name": game["name"], "exo_slug": used_slug,
         "awards_found": len(awards), "achievements_created": created,
     }
+
+
+async def group_games(user_id: int, ids: list[int]) -> dict:
+    """Link platform entries into one canonical game (one deck in the library)."""
+    ids = sorted(set(ids))
+    if len(ids) < 2:
+        raise ServiceError(400, "select at least two games")
+    pool = await get_pool()
+    async with pool.connection() as conn:
+        if await games_repo.owned_platform_game_ids(conn, user_id, ids) != set(ids):
+            raise ServiceError(404, "game not found")
+        target = await canonical_repo.group_games(conn, user_id, ids)
+        await conn.commit()
+    return {"canonical_game_id": target}
+
+
+async def ungroup_games(user_id: int, ids: list[int]) -> dict:
+    """Detach platform entries from their canonical game."""
+    ids = sorted(set(ids))
+    pool = await get_pool()
+    async with pool.connection() as conn:
+        if await games_repo.owned_platform_game_ids(conn, user_id, ids) != set(ids):
+            raise ServiceError(404, "game not found")
+        await canonical_repo.ungroup_games(conn, ids)
+        await conn.commit()
+    return {"ungrouped": len(ids)}
+
+
+async def grouping_suggestions(user_id: int) -> dict:
+    """Clusters of the user's platform entries that look like the same game."""
+    pool = await get_pool()
+    async with pool.connection() as conn:
+        rows = await canonical_repo.get_grouping_suggestion_rows(conn, user_id)
+        dismissed = await canonical_repo.list_dismissed_group_pairs(conn, user_id)
+    by_id = {r["platform_game_id"]: r for r in rows}
+    clusters = grouping.build_suggestions(
+        [dict(r) for r in rows],
+        {(d["pg_a"], d["pg_b"]) for d in dismissed},
+    )
+    return {"suggestions": [{"games": [by_id[i] for i in cluster]} for cluster in clusters]}
+
+
+async def dismiss_grouping_suggestion(user_id: int, ids: list[int]) -> dict:
+    """Remember, for this user, that these entries are not the same game."""
+    ids = sorted(set(ids))
+    pool = await get_pool()
+    async with pool.connection() as conn:
+        if await games_repo.owned_platform_game_ids(conn, user_id, ids) != set(ids):
+            raise ServiceError(404, "game not found")
+        pairs = [(a, b) for i, a in enumerate(ids) for b in ids[i + 1:]]
+        if pairs:
+            await canonical_repo.dismiss_group_pairs(conn, user_id, pairs)
+        await conn.commit()
+    return {"dismissed": len(pairs)}
+
+
+async def refresh_guide_links(platform_game_id: int) -> dict:
+    """Force an immediate re-scrape of a game's guide links."""
+    pool = await get_pool()
+    async with pool.connection() as conn:
+        if not await games_repo.platform_game_exists(conn, platform_game_id):
+            raise ServiceError(404, "Game not found")
+        await ach_db.clear_guide_links(conn, platform_game_id)
+        await guide_links.refresh_guide_links(platform_game_id)
+        guide_url = await ach_db.get_platform_game_guide_url(conn, platform_game_id)
+    return {"guide_url": guide_url}

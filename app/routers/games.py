@@ -7,30 +7,15 @@ route would otherwise swallow them (asserted in tests/test_route_inventory.py).
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app import grouping, guide_links
+from app import guide_links
 from app.db import get_pool
 from app.db.queries.achievements import search_achievements
-from app.db.repositories.achievements import (
-    clear_guide_links,
-    get_platform_game_guide_url,
-)
-from app.db.repositories.canonical import (
-    dismiss_group_pairs,
-    get_grouping_suggestion_rows,
-    group_games,
-    list_dismissed_group_pairs,
-    ungroup_games,
-)
 from app.db.queries.games import (
     get_game_detail,
     get_game_points_total,
     get_game_rarity_summary,
     get_psn_consoles,
     list_game_achievements,
-)
-from app.db.repositories.games import (
-    owned_platform_game_ids,
-    platform_game_exists,
 )
 from app.deps import require_admin, require_user
 from app.schemas.games import (
@@ -110,59 +95,37 @@ async def achievements_search(
 @router.post("/api/games/group", response_model=GroupResponse)
 async def group_games_endpoint(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
     """Link platform entries into one canonical game (one deck in the library)."""
-    ids = sorted(set(ids))
-    if len(ids) < 2:
-        raise HTTPException(status_code=400, detail="select at least two games")
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        if await owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
-            raise HTTPException(status_code=404, detail="game not found")
-        target = await group_games(conn, _user["id"], ids)
-        await conn.commit()
-    return {"canonical_game_id": target}
+    try:
+        return await games_service.group_games(_user["id"], ids)
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
 
 
 @router.post("/api/games/ungroup", response_model=UngroupResponse)
 async def ungroup_games_endpoint(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
     """Detach platform entries from their canonical game."""
-    ids = sorted(set(ids))
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        if await owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
-            raise HTTPException(status_code=404, detail="game not found")
-        await ungroup_games(conn, ids)
-        await conn.commit()
-    return {"ungrouped": len(ids)}
+    try:
+        return await games_service.ungroup_games(_user["id"], ids)
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
 
 
 @router.get("/api/games/grouping-suggestions", response_model=GroupingSuggestionsResponse)
 async def grouping_suggestions(user: dict = Depends(require_user)):
     """Clusters of the user's platform entries that look like the same game."""
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        rows = await get_grouping_suggestion_rows(conn, user["id"])
-        dismissed = await list_dismissed_group_pairs(conn, user["id"])
-    by_id = {r["platform_game_id"]: r for r in rows}
-    clusters = grouping.build_suggestions(
-        [dict(r) for r in rows],
-        {(d["pg_a"], d["pg_b"]) for d in dismissed},
-    )
-    return {"suggestions": [{"games": [by_id[i] for i in cluster]} for cluster in clusters]}
+    try:
+        return await games_service.grouping_suggestions(user["id"])
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
 
 
 @router.post("/api/games/grouping-suggestions/dismiss", response_model=DismissGroupingResponse)
 async def dismiss_grouping_suggestion(ids: list[int] = Query(...), _user: dict = Depends(require_user)):
     """Remember, for this user, that these entries are not the same game."""
-    ids = sorted(set(ids))
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        if await owned_platform_game_ids(conn, _user["id"], ids) != set(ids):
-            raise HTTPException(status_code=404, detail="game not found")
-        pairs = [(a, b) for i, a in enumerate(ids) for b in ids[i + 1:]]
-        if pairs:
-            await dismiss_group_pairs(conn, _user["id"], pairs)
-        await conn.commit()
-    return {"dismissed": len(pairs)}
+    try:
+        return await games_service.dismiss_grouping_suggestion(_user["id"], ids)
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
 
 
 @router.get("/api/games/{platform_game_id}", response_model=GameDetail)
@@ -191,14 +154,10 @@ async def refresh_guide_links(platform_game_id: int, user: dict = Depends(requir
     synchronously (unlike the passive on-view scrape) since this is an
     explicit user action expecting a result.
     """
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        if not await platform_game_exists(conn, platform_game_id):
-            raise HTTPException(status_code=404, detail="Game not found")
-        await clear_guide_links(conn, platform_game_id)
-        await guide_links.refresh_guide_links(platform_game_id)
-        guide_url = await get_platform_game_guide_url(conn, platform_game_id)
-    return {"guide_url": guide_url}
+    try:
+        return await games_service.refresh_guide_links(platform_game_id)
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
 
 
 @router.get("/api/games/{platform_game_id}/achievements", response_model=list[GameAchievement])
