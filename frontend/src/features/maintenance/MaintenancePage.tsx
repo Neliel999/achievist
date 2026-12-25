@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   Copy,
   DatabaseBackup,
@@ -11,11 +11,24 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { api } from "../../api";
-import type { BackupInfo, Diagnostics, DiagnosticsLogLine, UserListItem } from "../../types";
+import { ApiError } from "../../api";
+import type { DiagnosticsLogLine, UserListItem } from "../../types";
 import { fmtBytes, fmtRelative } from "../../lib/format";
 import { useToast } from "../../lib/toast";
 import { Surface } from "../../components/ui";
+import {
+  useBackups,
+  useCopyDiagnostics,
+  useCreateBackup,
+  useCreateUser,
+  useCoverRefresh,
+  useDeleteBackup,
+  useDeleteUser,
+  useDiagnostics,
+  useDiagnosticsLogs,
+  useHltbRefresh,
+  useUsers,
+} from "./hooks";
 
 /** One buffered log line, as shown and as bundled by "Copy diagnostics". */
 function fmtLogLine(line: DiagnosticsLogLine): string {
@@ -49,51 +62,37 @@ export function MaintenancePage() {
 }
 
 function FamilySection() {
-  const [users, setUsers] = useState<UserListItem[] | null>(null);
-  const [creating, setCreating] = useState(false);
+  const users = useUsers();
+  const createUser = useCreateUser();
+  const deleteUser = useDeleteUser();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const toast = useToast();
 
-  async function refresh() {
-    setUsers(await api.users());
-  }
-
-  useEffect(() => {
-    refresh();
-  }, []);
-
-  async function addUser(e: React.FormEvent) {
+  function addUser(e: React.FormEvent) {
     e.preventDefault();
-    setCreating(true);
-    try {
-      await api.createUser({
-        username: username.trim(),
-        password,
-        display_name: displayName.trim() || undefined,
-      });
-      toast.success(`${username} can now log in`);
-      setUsername("");
-      setPassword("");
-      setDisplayName("");
-      await refresh();
-    } catch (err) {
-      toast.error(String(err instanceof Error ? err.message : err));
-    } finally {
-      setCreating(false);
-    }
+    const submitted = username.trim();
+    createUser.mutate(
+      { username: submitted, password, display_name: displayName.trim() || undefined },
+      {
+        onSuccess: () => {
+          toast.success(`${submitted} can now log in`);
+          setUsername("");
+          setPassword("");
+          setDisplayName("");
+        },
+        onError: (err) => toast.error(String(err instanceof Error ? err.message : err)),
+      },
+    );
   }
 
-  async function remove(u: UserListItem) {
+  function remove(u: UserListItem) {
     if (!confirm(`Delete ${u.username}'s account? Their games, achievements, and connected accounts go with it.`)) return;
-    try {
-      await api.deleteUser(u.id);
-      toast.success(`${u.username} deleted`);
-      refresh();
-    } catch (err) {
-      toast.error(String(err instanceof Error ? err.message : err));
-    }
+    deleteUser.mutate(u.id, {
+      onSuccess: () => toast.success(`${u.username} deleted`),
+      onError: (err) => toast.error(String(err instanceof Error ? err.message : err)),
+    });
   }
 
   return (
@@ -106,10 +105,14 @@ function FamilySection() {
 
       <Surface className="p-4">
         <div className="mb-4 space-y-2">
-          {users === null ? (
+          {users.isError ? (
+            <div className="text-sm text-red-400">
+              {users.error instanceof ApiError ? users.error.message : "Could not load family accounts."}
+            </div>
+          ) : users.data === undefined ? (
             <div className="text-sm text-faint">Loading…</div>
           ) : (
-            users.map((u) => (
+            users.data.map((u) => (
               <div key={u.id} className="flex items-center justify-between gap-3 rounded-lg bg-ink-900/50 px-3 py-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <Users size={14} className="flex-shrink-0 text-faint" />
@@ -153,11 +156,11 @@ function FamilySection() {
           />
           <button
             type="submit"
-            disabled={creating || !username.trim() || password.length < 8}
+            disabled={createUser.isPending || !username.trim() || password.length < 8}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-white transition hover:bg-accent/90 disabled:opacity-50 sm:col-span-3"
           >
             <UserPlus size={15} />
-            {creating ? "Creating…" : "Add family member"}
+            {createUser.isPending ? "Creating…" : "Add family member"}
           </button>
         </form>
       </Surface>
@@ -167,18 +170,17 @@ function FamilySection() {
 
 function HltbSection() {
   const [refreshing, setRefreshing] = useState(false);
+  const hltbRefresh = useHltbRefresh();
   const toast = useToast();
 
-  async function refreshHltb() {
+  function refreshHltb() {
     setRefreshing(true);
-    try {
-      await api.hltbRefresh();
-      toast.info("Time-to-beat refresh started — this can take a few minutes for a large library.");
-    } catch (e) {
-      toast.error(String(e instanceof Error ? e.message : e));
-    } finally {
-      setTimeout(() => setRefreshing(false), 1500);
-    }
+    hltbRefresh.mutate(undefined, {
+      onSuccess: () =>
+        toast.info("Time-to-beat refresh started — this can take a few minutes for a large library."),
+      onError: (e) => toast.error(String(e instanceof Error ? e.message : e)),
+      onSettled: () => setTimeout(() => setRefreshing(false), 1500),
+    });
   }
 
   return (
@@ -204,18 +206,16 @@ function HltbSection() {
 
 function CoversSection() {
   const [refreshing, setRefreshing] = useState(false);
+  const coverRefresh = useCoverRefresh();
   const toast = useToast();
 
-  async function refreshCovers() {
+  function refreshCovers() {
     setRefreshing(true);
-    try {
-      await api.sgdbRefresh(true);
-      toast.info("Cover refresh started — this can take a few minutes for a large library.");
-    } catch (e) {
-      toast.error(String(e instanceof Error ? e.message : e));
-    } finally {
-      setTimeout(() => setRefreshing(false), 1500);
-    }
+    coverRefresh.mutate(undefined, {
+      onSuccess: () => toast.info("Cover refresh started — this can take a few minutes for a large library."),
+      onError: (e) => toast.error(String(e instanceof Error ? e.message : e)),
+      onSettled: () => setTimeout(() => setRefreshing(false), 1500),
+    });
   }
 
   return (
@@ -241,45 +241,27 @@ function CoversSection() {
 }
 
 function BackupsSection() {
-  const [backups, setBackups] = useState<BackupInfo[] | null>(null);
-  const [keepCount, setKeepCount] = useState(14);
-  const [intervalHours, setIntervalHours] = useState(24);
-  const [creating, setCreating] = useState(false);
+  const backupsQuery = useBackups();
+  const createBackup = useCreateBackup();
+  const deleteBackup = useDeleteBackup();
   const toast = useToast();
+  const backups = backupsQuery.data;
+  const keepCount = backups?.keep_count ?? 14;
+  const intervalHours = backups?.interval_hours ?? 24;
 
-  async function refresh() {
-    const r = await api.backups();
-    setBackups(r.backups);
-    setKeepCount(r.keep_count);
-    setIntervalHours(r.interval_hours);
+  function createNow() {
+    createBackup.mutate(undefined, {
+      onSuccess: () => toast.success("Backup created"),
+      onError: (e) => toast.error(String(e instanceof Error ? e.message : e)),
+    });
   }
 
-  useEffect(() => {
-    refresh();
-  }, []);
-
-  async function createNow() {
-    setCreating(true);
-    try {
-      await api.createBackup();
-      toast.success("Backup created");
-      await refresh();
-    } catch (e) {
-      toast.error(String(e instanceof Error ? e.message : e));
-    } finally {
-      setCreating(false);
-    }
-  }
-
-  async function remove(filename: string) {
+  function remove(filename: string) {
     if (!confirm(`Delete backup ${filename}?`)) return;
-    try {
-      await api.deleteBackup(filename);
-      toast.success("Backup deleted");
-      refresh();
-    } catch (e) {
-      toast.error(String(e instanceof Error ? e.message : e));
-    }
+    deleteBackup.mutate(filename, {
+      onSuccess: () => toast.success("Backup deleted"),
+      onError: (e) => toast.error(String(e instanceof Error ? e.message : e)),
+    });
   }
 
   return (
@@ -294,20 +276,24 @@ function BackupsSection() {
       <Surface className="p-4">
         <button
           onClick={createNow}
-          disabled={creating}
+          disabled={createBackup.isPending}
           className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-white transition hover:bg-accent/90 disabled:opacity-50"
         >
-          <DatabaseBackup size={15} className={creating ? "animate-pulse" : ""} />
-          {creating ? "Creating…" : "Create backup now"}
+          <DatabaseBackup size={15} className={createBackup.isPending ? "animate-pulse" : ""} />
+          {createBackup.isPending ? "Creating…" : "Create backup now"}
         </button>
 
         <div className="mt-4 divide-y divide-line">
-          {backups === null ? (
+          {backupsQuery.isError ? (
+            <div className="py-2 text-sm text-red-400">
+              {backupsQuery.error instanceof ApiError ? backupsQuery.error.message : "Could not load backups."}
+            </div>
+          ) : backups === undefined ? (
             <div className="py-2 text-sm text-faint">Loading…</div>
-          ) : backups.length === 0 ? (
+          ) : backups.backups.length === 0 ? (
             <div className="py-2 text-sm text-faint">No backups yet.</div>
           ) : (
-            backups.map((b) => (
+            backups.backups.map((b) => (
               <div key={b.filename} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0">
                   <div className="truncate text-sm text-slate-200">{b.filename}</div>
@@ -347,70 +333,32 @@ function BackupsSection() {
  * value is the text, not the chrome.
  */
 function DiagnosticsSection() {
-  const [info, setInfo] = useState<Diagnostics | null>(null);
-  const [lines, setLines] = useState<DiagnosticsLogLine[] | null>(null);
   const [level, setLevel] = useState("WARNING");
-  const [loading, setLoading] = useState(false);
-  const [copying, setCopying] = useState(false);
+  const info = useDiagnostics();
+  const logs = useDiagnosticsLogs(level);
+  const copy = useCopyDiagnostics();
   const toast = useToast();
-  // Monotonic request id: flipping the level filter quickly must not let an
-  // older, slower response overwrite the newer selection's lines.
-  const requestId = useRef(0);
+  const loading = info.isFetching || logs.isFetching;
+  const lines = logs.data?.lines;
 
-  async function refresh(nextLevel: string = level) {
-    const id = ++requestId.current;
-    setLoading(true);
-    try {
-      const [details, logs] = await Promise.all([
-        api.diagnostics(),
-        api.diagnosticsLogs(200, nextLevel),
-      ]);
-      if (id !== requestId.current) return;
-      setInfo(details);
-      setLines(logs.lines);
-    } catch (e) {
-      toast.error(String(e instanceof Error ? e.message : e));
-    } finally {
-      if (id === requestId.current) setLoading(false);
-    }
+  function refresh() {
+    void info.refetch();
+    void logs.refetch();
   }
 
-  useEffect(() => {
-    refresh();
-  }, []);
-
-  async function copyDiagnostics() {
-    setCopying(true);
-    try {
-      // Same level as the panel shows, so the copied bundle matches what the
-      // admin is looking at.
-      const logs = await api.diagnosticsLogs(200, level);
-      const bundle = [
-        `Achievist diagnostics — ${new Date().toISOString()}`,
-        `app version: ${info?.version ?? "unknown"}`,
-        `server: python ${info?.python ?? "?"} on ${info?.platform ?? "?"}`,
-        // Path only, never the query string: a pasted report must not carry
-        // whatever happened to be in the URL.
-        `page: ${window.location.pathname}`,
-        `browser: ${navigator.userAgent}`,
-        `log buffer: ${logs.buffer_size}/${logs.buffer_capacity} lines kept, ${logs.lines.length} attached`,
-        "",
-        ...logs.lines.map(fmtLogLine),
-      ].join("\n");
-      // navigator.clipboard only exists in a secure context — a homelab
-      // install reached over plain http on the LAN has none.
-      const clipboard = navigator.clipboard;
-      if (!clipboard) {
-        toast.error("The clipboard needs https — select the lines above and copy them by hand.");
-        return;
-      }
-      await clipboard.writeText(bundle);
-      toast.success("Diagnostics copied — paste them into the report");
-    } catch (e) {
-      toast.error("Could not copy: " + String(e instanceof Error ? e.message : e));
-    } finally {
-      setCopying(false);
-    }
+  function copyDiagnostics() {
+    // Same level as the panel shows, so the copied bundle matches what the
+    // admin is looking at.
+    copy.mutate(
+      { level, info: info.data ?? null },
+      {
+        onSuccess: (warning) => {
+          if (warning) toast.error(warning);
+          else toast.success("Diagnostics copied — paste them into the report");
+        },
+        onError: (e) => toast.error(String(e instanceof Error ? e.message : e)),
+      },
+    );
   }
 
   return (
@@ -425,7 +373,7 @@ function DiagnosticsSection() {
       <Surface className="p-4">
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => refresh()}
+            onClick={refresh}
             disabled={loading}
             className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-white transition hover:bg-accent/90 disabled:opacity-50"
           >
@@ -435,10 +383,7 @@ function DiagnosticsSection() {
 
           <select
             value={level}
-            onChange={(e) => {
-              setLevel(e.target.value);
-              refresh(e.target.value);
-            }}
+            onChange={(e) => setLevel(e.target.value)}
             aria-label="Minimum log level"
             className="rounded-lg border border-line bg-ink-900 px-2.5 py-2 text-sm text-slate-200 outline-none focus:border-accent-soft"
           >
@@ -451,28 +396,38 @@ function DiagnosticsSection() {
 
           <button
             onClick={copyDiagnostics}
-            disabled={copying}
+            disabled={copy.isPending}
             className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-ink-800 px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-ink-700 disabled:opacity-50"
           >
             <Copy size={15} />
-            {copying ? "Copying…" : "Copy diagnostics"}
+            {copy.isPending ? "Copying…" : "Copy diagnostics"}
           </button>
 
-          {info && (
+          {info.data && (
             <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-faint">
               <ScrollText size={13} />
-              v{info.version} · python {info.python} · {info.log_buffer_size}/
-              {info.log_buffer_capacity} lines
+              v{info.data.version} · python {info.data.python} · {info.data.log_buffer_size}/
+              {info.data.log_buffer_capacity} lines
             </span>
           )}
         </div>
 
+        {info.isError && (
+          <div className="mt-3 text-sm text-red-400">
+            {info.error instanceof ApiError ? info.error.message : "Could not load diagnostics."}
+          </div>
+        )}
+
         <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-900/70 p-3 text-[11px] leading-relaxed text-slate-300">
-          {lines === null
-            ? "Loading…"
-            : lines.length === 0
-              ? `Nothing logged at ${level} or above yet.`
-              : lines.map(fmtLogLine).join("\n")}
+          {logs.isError
+            ? logs.error instanceof ApiError
+              ? logs.error.message
+              : "Could not load diagnostics logs."
+            : lines === undefined
+              ? "Loading…"
+              : lines.length === 0
+                ? `Nothing logged at ${level} or above yet.`
+                : lines.map(fmtLogLine).join("\n")}
         </pre>
       </Surface>
     </div>
