@@ -1,6 +1,6 @@
 """
 Tests for app/platforms/trueachievements.py (the TSA/TA achievement-link
-scraper) and the guide-link caching plumbing in app/db.py.
+scraper) and the guide-link caching plumbing in app/db/repositories/achievements.py.
 """
 
 import httpx
