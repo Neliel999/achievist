@@ -81,10 +81,15 @@ async def sgdb_search(q: str) -> dict:
         return {"games": results}
 
 
-async def set_sgdb_cover(platform_game_id: int, url: str) -> None:
-    """Manually set the SGDB cover URL for a game (empty resets it)."""
+def _require_http_url(url: str) -> None:
+    """Reject anything but an empty reset or an http(s) URL (art-set rule)."""
     if url and not url.lower().startswith(("http://", "https://")):
         raise ServiceError(400, "url must be empty (reset) or an http(s) URL")
+
+
+async def set_sgdb_cover(platform_game_id: int, url: str) -> None:
+    """Manually set the SGDB cover URL for a game (empty resets it)."""
+    _require_http_url(url)
     pool = await get_pool()
     async with pool.connection() as conn:
         await art_db.set_sgdb_cover(conn, platform_game_id, url)
@@ -94,8 +99,7 @@ async def set_game_art(platform_game_id: int, field: str, url: str) -> None:
     """Set or reset one per-game art override (`cover`, `portrait` or `icon`)."""
     if field not in art_db.ART_FIELDS:
         raise ServiceError(400, "field must be 'cover', 'portrait' or 'icon'")
-    if url and not url.lower().startswith(("http://", "https://")):
-        raise ServiceError(400, "url must be empty (reset) or an http(s) URL")
+    _require_http_url(url)
     pool = await get_pool()
     async with pool.connection() as conn:
         game_id = await art_db.set_game_art(conn, platform_game_id, field, url)
