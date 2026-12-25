@@ -150,15 +150,11 @@ async def test_sgdb_search_numeric_id_body_validates(db_conn, client, monkeypatc
 @requires_db
 async def test_refresh_triggers_answer_202_started(db_conn, client, monkeypatch):
     await _login(db_conn, client, "admin_refresh_contract", is_admin=True)
-    import app.routers.admin as admin_router
 
     kicked = []
-    record = lambda name, job: kicked.append(name)
-    # exophase-refresh still kicks from the router's own from-import; the
-    # refresh trio now kicks from app/services/admin.py through the app.jobs
-    # module — patch both seams so no real enrichment job spawns.
-    monkeypatch.setattr(admin_router, "kick_job", record)
-    monkeypatch.setattr(jobs_mod, "kick_job", record)
+    # Every refresh trigger now kicks from app/services/admin.py through the
+    # app.jobs module — patch the definition site so no real job spawns.
+    monkeypatch.setattr(jobs_mod, "kick_job", lambda name, job: kicked.append(name))
 
     for path in ("/api/exophase-refresh", "/api/hltb-refresh", "/api/igdb-refresh", "/api/sgdb-refresh"):
         resp = await client.post(path)

@@ -135,4 +135,3 @@ async def psn_service_ticket(npsso: str) -> dict:
     except RuntimeError as e:
         raise ServiceError(400, str(e))
     return {"status": "ok", "message": "PlayStation session saved. You can now add accounts by Online ID."}
-

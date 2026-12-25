@@ -1,20 +1,15 @@
 """Admin enrichment tools: HLTB, IGDB/SteamGridDB lookups and Exophase icons.
 
-Every route here is admin-only. The heavy lifting lives in app/jobs.py (the
-enrichment passes), app/services/enrichment.py (the manual icon import) and
-app/platforms/ (the scrapers); this module only exposes the triggers and
-parses their payloads.
+The enrichment-trigger and icon-import routes are admin-only; the manual
+art-override routes (sgdb-search/sgdb-set/art-set) are user-level. The heavy
+lifting lives in app/jobs.py (the enrichment passes), app/services/ (the
+admin, art and icon-import services) and app/platforms/ (the scrapers); this
+module only exposes the triggers and parses their payloads.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.db import get_pool
-from app.db.repositories.admin import clear_exophase_icons
 from app.deps import require_admin, require_user
-from app.jobs import (
-    enrich_exophase_360_icons,
-    kick_job,
-)
 from app.schemas.admin import (
     ExophaseImportIconsResponse,
     HltbTestResult,
@@ -40,10 +35,7 @@ async def hltb_test(name: str = Query(...), admin: dict = Depends(require_admin)
 @router.post("/api/exophase-refresh", status_code=202, response_model=SyncTriggerResponse)
 async def exophase_refresh(admin: dict = Depends(require_admin)):
     """Clear all Exophase-sourced icons and re-enrich from scratch."""
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        await clear_exophase_icons(conn)
-    kick_job("exophase_360_icons", enrich_exophase_360_icons)
+    await admin_service.refresh_exophase()
     return {"status": "started"}
 
 

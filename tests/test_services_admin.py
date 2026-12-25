@@ -270,6 +270,23 @@ async def test_set_game_art_updates_override(monkeypatch):
 
 # ── refresh triggers ─────────────────────────────────────────────────────────
 
+async def test_refresh_exophase_clears_and_kicks_job(monkeypatch):
+    _patch_pool(monkeypatch)
+    cleared = []
+    kicked = []
+
+    async def fake_clear(conn):
+        cleared.append(conn)
+
+    monkeypatch.setattr(admin_db, "clear_exophase_icons", fake_clear)
+    monkeypatch.setattr(jobs_mod, "kick_job", lambda name, job: kicked.append((name, job)))
+
+    await admin_service.refresh_exophase()
+
+    assert len(cleared) == 1
+    assert kicked == [("exophase_360_icons", jobs_mod.enrich_exophase_360_icons)]
+
+
 async def test_refresh_hltb_clears_and_kicks_job(monkeypatch):
     _patch_pool(monkeypatch)
     cleared = []

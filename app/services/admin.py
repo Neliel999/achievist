@@ -45,6 +45,14 @@ async def hltb_test(name: str) -> dict:
     }
 
 
+async def refresh_exophase() -> None:
+    """Clear all Exophase-sourced icons and re-enrich from scratch."""
+    pool = await get_pool()
+    async with pool.connection() as conn:
+        await admin_db.clear_exophase_icons(conn)
+    jobs_mod.kick_job("exophase_360_icons", jobs_mod.enrich_exophase_360_icons)
+
+
 async def refresh_hltb() -> None:
     """Reset all HLTB data and re-enrich from scratch."""
     pool = await get_pool()
