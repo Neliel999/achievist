@@ -28,6 +28,17 @@ from app.services import games as games_service
 from app.services import statistics as stats_service
 
 
+class _FakeSyncService:
+    """Stand-in for app.sync.SyncService carrying pre-recorded unlock events."""
+
+    def __init__(self, events: list[dict]):
+        self._events = events
+
+    def events_for(self, user_ids) -> list[dict]:
+        ids = set(user_ids)
+        return [e for e in self._events if e["user_id"] in ids]
+
+
 class _FakeConn:
     """Stand-in connection: the patched query functions never touch it."""
 
@@ -249,13 +260,13 @@ async def test_get_family_activity_filters_to_visible_and_since(stats_pool, monk
         {"id": 1, "username": "me", "display_name": "Me", "avatar_url": None},
         {"id": 2, "username": "kid", "display_name": "Kiddo", "avatar_url": "a.png"},
     ]))
-    monkeypatch.setattr(stats_service, "_unlock_events", [
+    sync = _FakeSyncService([
         {"user_id": 1, "unlocked_at": "2026-01-02T00:00:00Z", "achievement_name": "mine"},
         {"user_id": 2, "unlocked_at": "2026-01-01T00:00:00Z", "achievement_name": "theirs"},
         {"user_id": 3, "unlocked_at": "2026-01-03T00:00:00Z", "achievement_name": "hidden"},
     ])
 
-    result = await stats_service.get_family_activity(_USER, since="2026-01-01T12:00:00Z")
+    result = await stats_service.get_family_activity(_USER, sync, since="2026-01-01T12:00:00Z")
 
     assert result["you_share"] is True
     assert len(result["events"]) == 1
