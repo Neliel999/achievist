@@ -706,3 +706,73 @@ async def test_refresh_guide_links_404_and_order(games_pool, monkeypatch):
     result = await games_service.refresh_guide_links(9)
     assert result == {"guide_url": "https://example.test/guide"}
     assert events == [("exists", 9), ("clear", 9), ("refresh", 9), ("url", 9)]
+
+
+# ── game detail / achievements ───────────────────────────────────────────────
+
+async def test_game_detail_unknown_is_404(monkeypatch):
+    _patch_pool(monkeypatch, games_service)
+
+    async def fake_detail(conn, user_id, platform_game_id):
+        return None
+
+    monkeypatch.setattr(games_db, "get_game_detail", fake_detail)
+
+    with pytest.raises(ServiceError) as err:
+        await games_service.game_detail(1, 9)
+    assert (err.value.status_code, err.value.detail) == (404, "Game not found")
+
+
+async def test_game_detail_merges_rarity_and_points(monkeypatch):
+    _patch_pool(monkeypatch, games_service)
+
+    async def fake_detail(conn, user_id, platform_game_id):
+        return {"id": 9, "name": "Halo 3", "linked_account_id": 4}
+
+    rarity = [{"rarity": "Rare", "count": 3}]
+    calls = []
+
+    async def fake_rarity(conn, platform_game_id, linked_account_id):
+        calls.append(("rarity", platform_game_id, linked_account_id))
+        return rarity
+
+    async def fake_points(conn, platform_game_id, linked_account_id):
+        calls.append(("points", platform_game_id, linked_account_id))
+        return 250
+
+    monkeypatch.setattr(games_db, "get_game_detail", fake_detail)
+    monkeypatch.setattr(games_db, "get_game_rarity_summary", fake_rarity)
+    monkeypatch.setattr(games_db, "get_game_points_total", fake_points)
+
+    result = await games_service.game_detail(1, 9)
+
+    assert result == {
+        "id": 9,
+        "name": "Halo 3",
+        "linked_account_id": 4,
+        "rarity_summary": [{"rarity": "Rare", "count": 3}],
+        "total_points": 250,
+    }
+    # rarity/points are queried with the detail row's linked_account_id
+    assert calls == [("rarity", 9, 4), ("points", 9, 4)]
+
+
+async def test_game_achievements_schedules_refresh_then_lists(monkeypatch):
+    _patch_pool(monkeypatch, games_service)
+    events = []
+
+    async def fake_schedule(conn, platform_game_id):
+        events.append(("schedule", platform_game_id))
+
+    async def fake_list(conn, user_id, platform_game_id):
+        events.append(("list", user_id, platform_game_id))
+        return [{"name": "Achievement One", "points": 10}]
+
+    monkeypatch.setattr(guide_links, "maybe_schedule_guide_refresh", fake_schedule)
+    monkeypatch.setattr(games_db, "list_game_achievements", fake_list)
+
+    result = await games_service.game_achievements(1, 9)
+
+    assert result == [{"name": "Achievement One", "points": 10}]
+    # the passive guide refresh is scheduled before the list query runs
+    assert events == [("schedule", 9), ("list", 1, 9)]

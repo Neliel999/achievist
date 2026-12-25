@@ -7,16 +7,9 @@ route would otherwise swallow them (asserted in tests/test_route_inventory.py).
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app import guide_links
 from app.db import get_pool
 from app.db.queries.achievements import search_achievements
-from app.db.queries.games import (
-    get_game_detail,
-    get_game_points_total,
-    get_game_rarity_summary,
-    get_psn_consoles,
-    list_game_achievements,
-)
+from app.db.queries.games import get_psn_consoles
 from app.deps import require_admin, require_user
 from app.schemas.games import (
     AchievementSearchResponse,
@@ -130,19 +123,10 @@ async def dismiss_grouping_suggestion(ids: list[int] = Query(...), _user: dict =
 
 @router.get("/api/games/{platform_game_id}", response_model=GameDetail)
 async def game_detail(platform_game_id: int, user: dict = Depends(require_user)):
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        row = await get_game_detail(conn, user["id"], platform_game_id)
-        if not row:
-            raise HTTPException(status_code=404, detail="Game not found")
-        rarity_summary = await get_game_rarity_summary(conn, platform_game_id, row["linked_account_id"])
-        points_total = await get_game_points_total(conn, platform_game_id, row["linked_account_id"])
-    if not row:
-        raise HTTPException(status_code=404, detail="Game not found")
-    result = dict(row)
-    result["rarity_summary"] = [dict(r) for r in rarity_summary]
-    result["total_points"] = points_total
-    return result
+    try:
+        return await games_service.game_detail(user["id"], platform_game_id)
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
 
 
 @router.post("/api/games/{platform_game_id}/refresh-guide-links", response_model=RefreshGuideLinksResponse)
@@ -162,11 +146,7 @@ async def refresh_guide_links(platform_game_id: int, user: dict = Depends(requir
 
 @router.get("/api/games/{platform_game_id}/achievements", response_model=list[GameAchievement])
 async def game_achievements(platform_game_id: int, user: dict = Depends(require_user)):
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        await guide_links.maybe_schedule_guide_refresh(conn, platform_game_id)
-        rows = await list_game_achievements(conn, user["id"], platform_game_id)
-    return [dict(r) for r in rows]
+    return await games_service.game_achievements(user["id"], platform_game_id)
 
 
 @router.post("/api/games/{platform_game_id}/import-exophase-catalog", response_model=ImportExophaseCatalogResponse)

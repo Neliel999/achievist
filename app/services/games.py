@@ -206,3 +206,31 @@ async def refresh_guide_links(platform_game_id: int) -> dict:
         await guide_links.refresh_guide_links(platform_game_id)
         guide_url = await ach_db.get_platform_game_guide_url(conn, platform_game_id)
     return {"guide_url": guide_url}
+
+
+async def game_detail(user_id: int, platform_game_id: int) -> dict:
+    """One game's detail page: ownership-scoped row plus rarity and points."""
+    pool = await get_pool()
+    async with pool.connection() as conn:
+        row = await games_db.get_game_detail(conn, user_id, platform_game_id)
+        if not row:
+            raise ServiceError(404, "Game not found")
+        rarity_summary = await games_db.get_game_rarity_summary(
+            conn, platform_game_id, row["linked_account_id"]
+        )
+        points_total = await games_db.get_game_points_total(
+            conn, platform_game_id, row["linked_account_id"]
+        )
+    result = dict(row)
+    result["rarity_summary"] = [dict(r) for r in rarity_summary]
+    result["total_points"] = points_total
+    return result
+
+
+async def game_achievements(user_id: int, platform_game_id: int) -> list[dict]:
+    """One game's achievements; the passive guide refresh is scheduled first."""
+    pool = await get_pool()
+    async with pool.connection() as conn:
+        await guide_links.maybe_schedule_guide_refresh(conn, platform_game_id)
+        rows = await games_db.list_game_achievements(conn, user_id, platform_game_id)
+    return [dict(r) for r in rows]

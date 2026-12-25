@@ -10,11 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app import config
 from app.db import get_pool
-from app.db.repositories.accounts import (
-    delete_account,
-    get_account,
-    list_accounts as db_list_accounts,
-)
+from app.db.repositories.accounts import list_accounts as db_list_accounts
 from app.deps import get_sync_service, require_admin, require_user
 from app.platforms import PLATFORMS
 from app.sync import SyncService
@@ -96,12 +92,10 @@ async def connect_account(payload: dict, user: dict = Depends(require_user)):
 
 @router.delete("/api/accounts/{account_id}", status_code=204)
 async def disconnect_account(account_id: int, user: dict = Depends(require_user)):
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        acct = await get_account(conn, account_id, user["id"])
-        if not acct:
-            raise HTTPException(status_code=404, detail="Account not found")
-        await delete_account(conn, account_id, user["id"])
+    try:
+        await accounts_service.disconnect_account(account_id, user["id"])
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
     return None
 
 

@@ -116,7 +116,7 @@ async def xbox_dedup_games() -> dict:
     return {"status": "ok", "merged": merged}
 
 
-async def psn_service_ticket(npsso: str) -> dict:
+async def psn_service_ticket(npsso: str | None) -> dict:
     """
     Store the backend PlayStation credential from an npsso token.
     Body: {"npsso": "<64-char token from ca.account.sony.com/api/v1/ssocookie>"}
@@ -135,3 +135,13 @@ async def psn_service_ticket(npsso: str) -> dict:
     except RuntimeError as e:
         raise ServiceError(400, str(e))
     return {"status": "ok", "message": "PlayStation session saved. You can now add accounts by Online ID."}
+
+
+async def disconnect_account(account_id: int, user_id: int) -> None:
+    """Remove one of the user's linked accounts (404 when it is not theirs)."""
+    pool = await get_pool()
+    async with pool.connection() as conn:
+        acct = await accounts_db.get_account(conn, account_id, user_id)
+        if not acct:
+            raise ServiceError(404, "Account not found")
+        await accounts_db.delete_account(conn, account_id, user_id)

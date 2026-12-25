@@ -409,3 +409,45 @@ async def test_psn_service_ticket_exchanges_stripped_npsso(monkeypatch):
         "status": "ok",
         "message": "PlayStation session saved. You can now add accounts by Online ID.",
     }
+
+
+# ── disconnect_account ───────────────────────────────────────────────────────
+
+async def test_disconnect_account_unknown_is_404(monkeypatch):
+    async def _get_pool():
+        return _FakePool()
+
+    monkeypatch.setattr(accounts_service, "get_pool", _get_pool)
+    monkeypatch.setattr(accounts_db, "get_account", returning(None))
+    deleted = []
+
+    async def fake_delete(*args):
+        deleted.append(args)
+
+    monkeypatch.setattr(accounts_db, "delete_account", fake_delete)
+
+    with pytest.raises(ServiceError) as err:
+        await accounts_service.disconnect_account(7, 1)
+
+    assert (err.value.status_code, err.value.detail) == (404, "Account not found")
+    assert deleted == []
+
+
+async def test_disconnect_account_deletes_scoped_to_user(monkeypatch):
+    async def _get_pool():
+        return _FakePool()
+
+    monkeypatch.setattr(accounts_service, "get_pool", _get_pool)
+    monkeypatch.setattr(accounts_db, "get_account", returning({"id": 7, "platform": "steam"}))
+    deleted = []
+
+    async def fake_delete(conn, account_id, user_id):
+        deleted.append((account_id, user_id))
+
+    monkeypatch.setattr(accounts_db, "delete_account", fake_delete)
+
+    await accounts_service.disconnect_account(7, 3)
+
+    # the delete stays scoped to the requesting user — an IDOR here would pass
+    # another user's account_id through with the wrong user_id
+    assert deleted == [(7, 3)]
