@@ -197,3 +197,54 @@ async def test_set_game_art_updates_override(monkeypatch):
     await art_service.set_game_art(5, "portrait", "https://cdn/p.png")
 
     assert calls == [(5, "portrait", "https://cdn/p.png")]
+
+
+# ── sgdb-search query encoding / sgdb-set scheme validation ──────────────────
+
+async def test_sgdb_search_encodes_the_query_into_one_segment(monkeypatch):
+    """A name with '/', '?' or '#' must not alter the upstream URL path — and
+    '../' must not steer the request to other SGDB endpoints under our key."""
+    monkeypatch.setattr(config, "SGDB_API_KEY", "test-key")
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # str(url) keeps the percent-encoded form; url.path would decode %2F
+        seen.append(str(request.url))
+        if "/search/autocomplete/" in request.url.path:
+            return httpx.Response(200, json={"data": [{"id": 7, "name": "Halo 3/ODST"}]})
+        return httpx.Response(200, json={"data": [{"url": "https://cdn/x.png"}]})
+
+    _patch_sgdb_client(monkeypatch, handler)
+
+    result = await art_service.sgdb_search("../halo 3/ODST?x=1#frag")
+
+    assert [g["name"] for g in result["games"]] == ["Halo 3/ODST"]
+    # the whole query arrived percent-encoded as one autocomplete segment —
+    # no traversal into other endpoints, no query/fragment injection
+    assert seen[0].endswith("/search/autocomplete/..%2Fhalo%203%2FODST%3Fx%3D1%23frag")
+    # and the follow-up art fetch went to game 7's endpoint, not a steered path
+    assert any("/heroes/game/7" in u for u in seen[1:])
+
+
+async def test_set_sgdb_cover_rejects_non_http_url(monkeypatch):
+    _forbid_pool(monkeypatch)
+
+    for bad in ("ftp://cdn/x.png", "javascript:alert(1)", "not-a-url"):
+        with pytest.raises(ServiceError) as err:
+            await art_service.set_sgdb_cover(42, bad)
+        assert err.value.status_code == 400
+        assert err.value.detail == "url must be empty (reset) or an http(s) URL"
+
+
+async def test_set_sgdb_cover_allows_empty_reset(monkeypatch):
+    _patch_pool(monkeypatch)
+    calls = []
+
+    async def fake_set(conn, platform_game_id, cover_url):
+        calls.append((platform_game_id, cover_url))
+
+    monkeypatch.setattr(art_db, "set_sgdb_cover", fake_set)
+
+    await art_service.set_sgdb_cover(42, "")  # reset stays allowed
+
+    assert calls == [(42, "")]

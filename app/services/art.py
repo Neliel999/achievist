@@ -8,6 +8,8 @@ through app.http, so tests monkeypatch either where they are defined
 (tests/test_services_art.py).
 """
 
+from urllib.parse import quote
+
 from app import config
 from app import http as http_mod
 from app.db import get_pool
@@ -63,7 +65,12 @@ async def sgdb_search(q: str) -> dict:
             art = await _sgdb_art_for(client, headers, base, game_id)
             return {"games": [{"id": game_id, "name": f"Game ID {game_id}", **art}]}
 
-        resp = await client.get(f"{base}/search/autocomplete/{q}", headers=headers)
+        # Encode the query into a single path segment: a name containing
+        # / ? or # would otherwise alter the upstream URL, and ../ could
+        # steer the request (under our API key) to other SGDB endpoints.
+        resp = await client.get(
+            f"{base}/search/autocomplete/{quote(q, safe='')}", headers=headers
+        )
         if resp.status_code != 200:
             return {"games": []}
         games = resp.json().get("data") or []
@@ -75,7 +82,9 @@ async def sgdb_search(q: str) -> dict:
 
 
 async def set_sgdb_cover(platform_game_id: int, url: str) -> None:
-    """Manually set the SGDB cover URL for a game."""
+    """Manually set the SGDB cover URL for a game (empty resets it)."""
+    if url and not url.lower().startswith(("http://", "https://")):
+        raise ServiceError(400, "url must be empty (reset) or an http(s) URL")
     pool = await get_pool()
     async with pool.connection() as conn:
         await art_db.set_sgdb_cover(conn, platform_game_id, url)
