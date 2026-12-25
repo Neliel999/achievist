@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, onUnauthorized } from "../api";
 import type { SessionUser } from "../types";
+import { useAppStore } from "../store/appStore";
 import { LoginScreen } from "../features/auth/LoginScreen.tsx";
 
 interface AuthContextValue {
@@ -26,6 +28,17 @@ export function useAuth(): AuthContextValue {
 export function AuthGate({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null | undefined>(undefined); // undefined = still checking
   const [needsSetup, setNeedsSetup] = useState(false);
+  const queryClient = useQueryClient();
+
+  // Ending a session drops ALL cached server state: the query cache (summary,
+  // accounts, profile, games, the family-activity feed) and the transient
+  // sync progress were fetched under the previous user and must not leak to
+  // whoever logs in next on the same tab.
+  const endSession = useCallback(() => {
+    setUser(null);
+    queryClient.clear();
+    useAppStore.getState().setProgress(null);
+  }, [queryClient]);
 
   const check = useCallback(() => {
     api.authStatus()
@@ -41,12 +54,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     check();
-    onUnauthorized(() => setUser(null));
-  }, [check]);
+    onUnauthorized(endSession);
+  }, [check, endSession]);
 
   async function logout() {
     await api.logout().catch(() => {});
-    setUser(null);
+    endSession();
   }
 
   if (user === undefined) {
