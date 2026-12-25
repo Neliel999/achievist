@@ -25,6 +25,7 @@ import pytest
 from app.platforms import PLATFORMS
 from app.routers import accounts as accounts_router
 from app.routers.accounts import _redact_account
+from app.services import accounts as accounts_service
 
 # The mask _redact_account writes, and the placeholder POST /api/accounts drops
 # so that re-saving a redacted row keeps the stored secret. Cross-checked below.
@@ -218,7 +219,7 @@ def test_mask_is_the_placeholder_the_connect_route_drops():
     unchanged account keeps its stored secret; if the mask changed on only one
     side, saving from the UI would overwrite live credentials with the mask.
     """
-    source = inspect.getsource(accounts_router.connect_account)
+    source = inspect.getsource(accounts_service.connect_account)
 
     assert MASK in source, (
         f"connect_account must drop the mask {MASK!r} that _redact_account writes, "
