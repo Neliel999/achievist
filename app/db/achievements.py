@@ -185,6 +185,58 @@ async def set_achievement_icon(conn, achievement_id: int, icon_url: str) -> None
         "UPDATE achievements SET icon_url = %s WHERE id = %s",
         (icon_url, achievement_id),
     )
+
+
+async def list_xbox_achievements_missing_icons(conn) -> list[dict]:
+    """Xbox achievements with no icon yet (earned and locked alike), joined to
+    their game's name for the Exophase title matching."""
+    return await fetch(
+        conn,
+        """
+        SELECT a.id, a.name, pg.name AS game_name
+        FROM achievements a
+        JOIN platform_games pg ON pg.id = a.platform_game_id
+        WHERE pg.platform = 'xbox' AND a.icon_url IS NULL
+        """,
+    )
+
+
+async def dedupe_stored_achievements(conn, platform_game_id: int) -> None:
+    """
+    Collapse achievement rows for a platform_game that represent the same
+    achievement under slightly different text — leftover from before the
+    scraper-side dedupe existed, so already-synced games would otherwise keep
+    their stale duplicates forever (the incremental-sync cache skips
+    re-scraping once counts already match, so fixed-forward dedupe logic
+    never runs for them). Grouped by normalized name (case/punctuation
+    stripped), matching the scraper's key — an exact-text match missed
+    duplicates that differ in capitalization/punctuation (e.g. "DIY" vs
+    "Diy", "Escape From..." vs "Escape from..."). Keeps whichever duplicate
+    has an unlocked record (if any), else whichever has a description, else
+    the lowest id; deletes the rest (user_achievements cascade-deletes with
+    them).
+    """
+    await conn.execute(
+        """
+        WITH ranked AS (
+            SELECT a.id,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY a.platform_game_id, regexp_replace(lower(a.name), '[^a-z0-9]+', '', 'g')
+                       ORDER BY
+                           EXISTS (
+                               SELECT 1 FROM user_achievements ua
+                               WHERE ua.achievement_id = a.id AND ua.unlocked
+                           ) DESC,
+                           (a.description IS NOT NULL) DESC,
+                           a.id ASC
+                   ) AS rn
+            FROM achievements a
+            WHERE a.platform_game_id = %s
+        )
+        DELETE FROM achievements WHERE id IN (SELECT id FROM ranked WHERE rn > 1)
+        """,
+        (platform_game_id,),
+    )
 async def list_game_achievement_ids(conn, platform_game_id: int) -> list[dict]:
     """id + name of one game's achievements (by id, not by game name)."""
     return await fetch(

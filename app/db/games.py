@@ -77,6 +77,15 @@ async def get_platform_game_by_key(conn, platform: str, platform_app_id: str) ->
         "FROM platform_games WHERE platform = %s AND platform_app_id = %s",
         platform, platform_app_id,
     )
+
+
+async def get_platform_game_platform_name(conn, platform_game_id: int) -> dict | None:
+    """platform + name of one platform game, by id."""
+    return await fetchrow(
+        conn,
+        "SELECT platform, name FROM platform_games WHERE id = %s",
+        platform_game_id,
+    )
 async def owned_platform_game_ids(conn, user_id: int, ids: list[int]) -> set[int]:
     """The subset of `ids` that is in `user_id`'s library."""
     rows = await fetch(
@@ -119,6 +128,20 @@ async def set_igdb_id(conn, platform_game_id: int, igdb_id: int) -> None:
     )
 
 
+async def list_games_needing_igdb_lookup(conn, include_failed: bool = False) -> list[dict]:
+    """Games with achievements whose IGDB cover lookup hasn't run yet —
+    or, with include_failed, also the ones already marked failed (-1)."""
+    if include_failed:
+        return await fetch(
+            conn,
+            "SELECT id, name, platform FROM platform_games WHERE (igdb_id IS NULL OR igdb_id = -1) AND total_achievements > 0",
+        )
+    return await fetch(
+        conn,
+        "SELECT id, name, platform FROM platform_games WHERE igdb_id IS NULL AND total_achievements > 0",
+    )
+
+
 async def set_igdb_aliases(conn, igdb_id: int, names: list[str]) -> None:
     """Replace the cached IGDB alternative names of one game and stamp it fetched."""
     await conn.execute("DELETE FROM igdb_game_aliases WHERE igdb_id = %s", (igdb_id,))
@@ -134,6 +157,18 @@ async def set_igdb_aliases(conn, igdb_id: int, names: list[str]) -> None:
     )
 
 
+async def list_igdb_games_needing_aliases(conn) -> list[dict]:
+    """IGDB games referenced by a matched platform game whose alternative
+    names haven't been cached yet (feeds grouping suggestions)."""
+    return await fetch(
+        conn,
+        """
+        SELECT id FROM igdb_games
+        WHERE aliases_fetched_at IS NULL
+          AND id IN (SELECT igdb_id FROM platform_games WHERE igdb_id > 0)
+        """,
+    )
+
 
 async def set_gog_client_id(conn, platform_game_id: int, client_id: str) -> None:
     """Cache the per-game GOG client id so gogdb.org is only queried on first sight."""
@@ -147,6 +182,14 @@ async def update_hltb(conn, platform_game_id: int, main: float | None, extra: fl
     await conn.execute(
         "UPDATE platform_games SET hltb_main=%s, hltb_extra=%s, hltb_complete=%s WHERE id=%s",
         (main, extra, complete, platform_game_id),
+    )
+
+
+async def list_games_missing_hltb(conn) -> list[dict]:
+    """Games with achievements whose HowLongToBeat lookup hasn't run yet."""
+    return await fetch(
+        conn,
+        "SELECT id, name FROM platform_games WHERE hltb_main IS NULL AND total_achievements > 0",
     )
 async def get_psn_games_missing_trophy_details(conn) -> set[str]:
     """

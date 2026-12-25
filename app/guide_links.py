@@ -5,7 +5,7 @@ importing the application module (which imports the routers in turn).
 """
 
 from app import jobs
-from app.db import fetchrow, get_pool
+from app.db import get_pool
 from app.db.achievements import (
     guide_links_need_refresh,
     has_unmatched_achievements,
@@ -15,6 +15,7 @@ from app.db.achievements import (
     set_achievement_guide_urls,
     set_platform_game_guide_url,
 )
+from app.db.games import get_platform_game_platform_name
 from app.platforms import trueachievements
 
 
@@ -53,7 +54,7 @@ async def refresh_guide_links(platform_game_id: int) -> None:
     """
     pool = await get_pool()
     async with pool.connection() as conn:
-        game = await fetchrow(conn, "SELECT platform, name FROM platform_games WHERE id = %s", platform_game_id)
+        game = await get_platform_game_platform_name(conn, platform_game_id)
         if not game:
             return
 
