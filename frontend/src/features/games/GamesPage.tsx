@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { LayoutGroup, motion } from "motion/react";
 import { Search, List, LayoutGrid, Gamepad2, ListChecks, Lightbulb } from "lucide-react";
-import { api } from "../../api";
+import { ApiError } from "../../api";
+import type { GamesQuery } from "../../api";
 import { useDebounce } from "../../hooks/useDebounce";
 import { usePageTransition } from "../../lib/motion";
 import { useToast } from "../../lib/toast";
+import { useAccounts } from "../accounts/hooks";
 import { GroupingSuggestionsModal } from "./GroupingSuggestionsModal";
-import type { Game, GroupingSuggestion, LibraryItem, Summary } from "../../types";
+import { useGroupGames, useGames, useGroupingSuggestions, usePsnConsoles, useUngroupGames } from "./hooks";
+import type { Game, LibraryItem, Summary } from "../../types";
 import { GameCard } from "./GameCard";
 import { GameRow } from "./GameRow";
 import { GameDeckCard } from "./GameDeckCard";
@@ -41,15 +44,23 @@ const COMPLETIONS = [
 
 const PAGE_SIZE = 24;
 
+function itemKey(item: LibraryItem): string {
+  return item.type === "deck" ? `deck-${item.canonical_game_id}` : `game-${item.platform_game_id}`;
+}
+function memberIds(item: LibraryItem): number[] {
+  return item.type === "deck" ? item.members.map((m) => m.platform_game_id) : [item.platform_game_id];
+}
+
 export function GamesPage({ summary }: { summary: Summary | null }) {
-  const [games, setGames] = useState<LibraryItem[]>([]);
-  const [total, setTotal] = useState(0);
-  // Monotonic load sequence: a response older than the latest load is dropped.
-  const loadSeq = useRef(0);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
-  const [hasAnyAccount, setHasAnyAccount] = useState<boolean | null>(null);
+  const [paging, setPaging] = useState<{ paramsKey: string; page: number }>({
+    paramsKey: "",
+    page: 1,
+  });
+  const [loaded, setLoaded] = useState<{
+    paramsKey: string;
+    pages: LibraryItem[][];
+    total: number;
+  }>({ paramsKey: "", pages: [], total: 0 });
 
   const [view, setView] = useState<ViewMode>(
     () => (localStorage.getItem("pantheon.view") as ViewMode) || "grid",
@@ -73,6 +84,66 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   // The deck whose per-platform cards are fanned out, from ?deck=<canonical id>.
   const deckParam = searchParams.get("deck");
   const expandedDeck = deckParam ? Number(deckParam) : null;
+
+  const filterParams: GamesQuery = {
+    sort,
+    platform: platform || undefined,
+    console: platform === "psn" ? consoleFilter || undefined : undefined,
+    completion: completion || undefined,
+    search: searchDebounced || undefined,
+  };
+  const paramsKey = JSON.stringify(filterParams);
+  const page = paging.paramsKey === paramsKey ? paging.page : 1;
+  const gamesQuery = useGames({ ...filterParams, page, page_size: PAGE_SIZE });
+  const accountsQuery = useAccounts();
+  const psnConsolesQuery = usePsnConsoles(platform === "psn");
+  const suggestionsQuery = useGroupingSuggestions();
+  const groupGames = useGroupGames();
+  const ungroupGames = useUngroupGames();
+  const suggestions = suggestionsQuery.data?.suggestions ?? [];
+
+  useEffect(() => {
+    const data = gamesQuery.data;
+    if (!data) return;
+    setLoaded((prev) => {
+      if (data.page === 1) {
+        return { paramsKey, pages: [data.games], total: data.total };
+      }
+      const pages = prev.paramsKey === paramsKey ? prev.pages.slice(0, data.page - 1) : [];
+      pages[data.page - 1] = data.games;
+      return { paramsKey, pages, total: data.total };
+    });
+  }, [gamesQuery.data, paramsKey]);
+
+  const { games, total } = useMemo(() => {
+    const pages = loaded.paramsKey === paramsKey || gamesQuery.isPending ? [...loaded.pages] : [];
+    let total = loaded.paramsKey === paramsKey || gamesQuery.isPending ? loaded.total : 0;
+    if (gamesQuery.data) {
+      if (gamesQuery.data.page === 1) pages.length = 0;
+      pages[gamesQuery.data.page - 1] = gamesQuery.data.games;
+      total = gamesQuery.data.total;
+    }
+    const seen = new Set<string>();
+    const merged: LibraryItem[] = [];
+    for (const pageItems of pages) {
+      if (!pageItems) continue;
+      for (const item of pageItems) {
+        const key = itemKey(item);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+    return { games: merged, total };
+  }, [loaded, paramsKey, gamesQuery.isPending, gamesQuery.data]);
+  const loading = gamesQuery.isFetching;
+  const initialLoading = gamesQuery.isPending && games.length === 0;
+  const hasMore = games.length < total;
+  const gamesError = gamesQuery.error
+    ? gamesQuery.error instanceof ApiError
+      ? gamesQuery.error.message
+      : "Couldn't load games."
+    : null;
   // A click anywhere outside the expanded deck's wrapper (marked with
   // data-deck-expanded) collapses the deck (clears ?deck=), not just a click
   // on the front card. Data attribute instead of a ref so it works on the
@@ -100,15 +171,7 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const toast = useToast();
   // Entries the backend suspects are the same game; offered, never applied.
-  const [suggestions, setSuggestions] = useState<GroupingSuggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const loadSuggestions = useCallback(
-    () => api.groupingSuggestions().then((r) => setSuggestions(r.suggestions)).catch(() => setSuggestions([])),
-    [],
-  );
-  useEffect(() => {
-    loadSuggestions();
-  }, [loadSuggestions]);
 
   function updateParam(key: string, value: string) {
     setSearchParams(
@@ -122,10 +185,6 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
     );
   }
 
-  const itemKey = (item: LibraryItem): string =>
-    item.type === "deck" ? `deck-${item.canonical_game_id}` : `game-${item.platform_game_id}`;
-  const memberIds = (item: LibraryItem): number[] =>
-    item.type === "deck" ? item.members.map((m) => m.platform_game_id) : [item.platform_game_id];
   const isSelected = (item: LibraryItem) => memberIds(item).every((id) => selected.has(id));
 
   function toggleSelected(item: LibraryItem) {
@@ -147,15 +206,14 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
     const ids = [...selected];
     try {
       if (action === "group") {
-        await api.groupGames(ids);
+        await groupGames.mutateAsync(ids);
         toast.success(`Grouped ${ids.length} games`);
       } else {
-        await api.ungroupGames(ids);
+        await ungroupGames.mutateAsync(ids);
         toast.success(`Ungrouped ${ids.length} ${ids.length === 1 ? "game" : "games"}`);
       }
       exitSelecting();
-      load(1, true);
-      loadSuggestions();
+      setPaging({ paramsKey, page: 1 });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
@@ -163,91 +221,36 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
 
   // Build the platform filter from connected accounts (so a newly added account
   // appears immediately), unioned with any platforms that already have games.
-  const [accountPlatforms, setAccountPlatforms] = useState<string[]>([]);
-  useEffect(() => {
-    api.accounts()
-      .then((a) => {
-        setAccountPlatforms(a.map((x) => x.platform));
-        setHasAnyAccount(a.length > 0);
-      })
-      .catch(() => setHasAnyAccount(false));
-  }, []);
+  const accountPlatforms = accountsQuery.data?.map((x) => x.platform) ?? [];
+  const hasAnyAccount = accountsQuery.data
+    ? accountsQuery.data.length > 0
+    : accountsQuery.isError
+      ? false
+      : null;
 
   const platforms = Array.from(
     new Set([...(summary?.by_platform.map((p) => p.platform) ?? []), ...accountPlatforms]),
   );
 
   // Console filter options for PSN (PS5/PS4/PS Vita/PS3), from the user's games.
-  const [psnConsoles, setPsnConsoles] = useState<string[]>([]);
-  useEffect(() => {
-    if (platform !== "psn") return;
-    api.psnConsoles()
-      .then((r) => setPsnConsoles(r.consoles))
-      .catch(() => setPsnConsoles([]));
-  }, [platform]);
-
-  const load = useCallback(
-    async (pageToLoad: number, replace: boolean) => {
-      setLoading(true);
-      // Ignore responses that land after the filters changed again — the
-      // newer load's results win, not whichever request resolves last.
-      const seq = ++loadSeq.current;
-      try {
-        const res = await api.games({
-          sort,
-          platform: platform || undefined,
-          console: platform === "psn" ? consoleFilter || undefined : undefined,
-          completion: completion || undefined,
-          search: searchDebounced || undefined,
-          page: pageToLoad,
-          page_size: PAGE_SIZE,
-        });
-        if (seq !== loadSeq.current) return;
-        setTotal(res.total);
-        setPage(res.page);
-        setGames((prev) => {
-          const base = replace ? [] : prev;
-          const seen = new Set(base.map(itemKey));
-          const merged = [...base];
-          for (const item of res.games) {
-            const key = itemKey(item);
-            if (seen.has(key)) continue;
-            seen.add(key);
-            merged.push(item);
-          }
-          return merged;
-        });
-      } finally {
-        if (seq === loadSeq.current) {
-          setLoading(false);
-          setInitialLoading(false);
-        }
-      }
-    },
-    [sort, platform, consoleFilter, completion, searchDebounced],
-  );
-
-  // reload from page 1 whenever filters change
-  useEffect(() => {
-    load(1, true);
-  }, [load]);
-
-  const hasMore = games.length < total;
+  const psnConsoles = psnConsolesQuery.data?.consoles ?? [];
 
   // Infinite scroll: auto-load the next page when the sentinel scrolls into view.
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !hasMore) return;
+    if (!el || !hasMore || gamesQuery.isError) return;
     const obs = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !loading) load(page + 1, false);
+        if (entries[0].isIntersecting && !loading) {
+          setPaging({ paramsKey, page: page + 1 });
+        }
       },
       { rootMargin: "600px" },
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [hasMore, loading, page, load]);
+  }, [hasMore, loading, page, paramsKey, gamesQuery.isError]);
 
   // Remember scroll position + how many games were loaded, so that coming
   // back via the browser's Back button (from a game detail page) can reload
@@ -283,14 +286,14 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
     // pages" and abandon the restore before real data has arrived.
     if (initialLoading) return;
     const pending = pendingRestore.current;
-    if (!pending || loading) return;
+    if (!pending || loading || gamesQuery.isError) return;
     if (games.length >= pending.itemCount || !hasMore) {
       requestAnimationFrame(() => window.scrollTo(0, pending.scrollY));
       pendingRestore.current = null;
       return;
     }
-    load(page + 1, false);
-  }, [initialLoading, games.length, loading, hasMore, page, load]);
+    setPaging({ paramsKey, page: page + 1 });
+  }, [initialLoading, games.length, loading, hasMore, page, paramsKey, gamesQuery.isError]);
 
   // Cards navigate via real links now; this only preserves scroll position
   // for the back button (see pendingRestore above).
@@ -419,15 +422,19 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
         )}
       </div>
 
+      {gamesQuery.isError && (
+        <div
+          role="alert"
+          className="mb-3 rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-sm text-red-400"
+        >
+          {gamesError}
+        </div>
+      )}
+
       {showSuggestions && (
         <GroupingSuggestionsModal
-          suggestions={suggestions}
           onClose={() => setShowSuggestions(false)}
-          onGrouped={() => {
-            load(1, true);
-            loadSuggestions();
-          }}
-          onDismissed={loadSuggestions}
+          onGrouped={() => setPaging({ paramsKey, page: 1 })}
         />
       )}
 
@@ -544,7 +551,7 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
         </LayoutGroup>
       )}
 
-      {!initialLoading && games.length === 0 && !loading && (
+      {!initialLoading && games.length === 0 && !loading && !gamesQuery.isError && (
         <div className="py-16 text-center">
           <Gamepad2 size={32} className="mx-auto mb-3 text-faint" />
           {hasAnyAccount === false ? (
