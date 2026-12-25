@@ -16,11 +16,13 @@ from pathlib import Path
 
 import pytest
 
+from app import guide_links
 from app import milestones as milestones_def
 from app.db.queries import admin as admin_db
 from app.db.queries import games as games_db
 from app.db.queries import statistics as stat_db
 from app.db.repositories import achievements as ach_db
+from app.db.repositories import canonical as canonical_repo
 from app.db.repositories import games as games_repo
 from app.db.repositories import users as users_db
 from app.platforms import exophase
@@ -516,3 +518,261 @@ def returning(value):
         return value
 
     return _coro
+
+
+# ── games grouping and guide-link services ───────────────────────────────────
+
+class _RecordingConn:
+    def __init__(self):
+        self.events = []
+        self.commits = 0
+
+    async def commit(self):
+        self.commits += 1
+        self.events.append("commit")
+
+
+def _patch_pool_conn(monkeypatch, module, conn):
+    class _Pool:
+        def connection(self):
+            class _CM:
+                async def __aenter__(self):
+                    return conn
+
+                async def __aexit__(self, *exc):
+                    return False
+
+            return _CM()
+
+    async def _get_pool():
+        return _Pool()
+
+    monkeypatch.setattr(module, "get_pool", _get_pool)
+
+
+async def test_group_games_validates_and_commits(monkeypatch):
+    conn = _RecordingConn()
+    _patch_pool_conn(monkeypatch, games_service, conn)
+
+    with pytest.raises(ServiceError) as err:
+        await games_service.group_games(1, [5, 5])
+    assert err.value.status_code == 400
+    assert err.value.detail == "select at least two games"
+    assert conn.commits == 0
+
+    monkeypatch.setattr(games_repo, "owned_platform_game_ids", returning({3}))
+    with pytest.raises(ServiceError) as err:
+        await games_service.group_games(1, [5, 3])
+    assert err.value.status_code == 404
+    assert err.value.detail == "game not found"
+    assert conn.commits == 0
+
+    async def owned(conn_arg, user_id, ids):
+        assert (user_id, ids) == (1, [3, 5])
+        return {3, 5}
+
+    async def fake_group(conn_arg, user_id, ids):
+        assert conn_arg is conn
+        assert (user_id, ids) == (1, [3, 5])
+        conn.events.append("group")
+        return 42
+
+    monkeypatch.setattr(games_repo, "owned_platform_game_ids", owned)
+    monkeypatch.setattr(canonical_repo, "group_games", fake_group)
+    result = await games_service.group_games(1, [5, 3, 5])
+    assert result == {"canonical_game_id": 42}
+    assert conn.events == ["group", "commit"]
+
+
+async def test_ungroup_games_checks_ownership_and_commits(monkeypatch):
+    conn = _RecordingConn()
+    _patch_pool_conn(monkeypatch, games_service, conn)
+    monkeypatch.setattr(games_repo, "owned_platform_game_ids", returning(set()))
+    with pytest.raises(ServiceError) as err:
+        await games_service.ungroup_games(1, [3, 5])
+    assert err.value.status_code == 404
+    assert conn.commits == 0
+
+    async def owned(conn_arg, user_id, ids):
+        assert (user_id, ids) == (1, [3, 5])
+        return {3, 5}
+
+    async def fake_ungroup(conn_arg, ids):
+        assert conn_arg is conn
+        assert ids == [3, 5]
+        conn.events.append("ungroup")
+
+    monkeypatch.setattr(games_repo, "owned_platform_game_ids", owned)
+    monkeypatch.setattr(canonical_repo, "ungroup_games", fake_ungroup)
+    result = await games_service.ungroup_games(1, [5, 3, 3])
+    assert result == {"ungrouped": 2}
+    assert conn.events == ["ungroup", "commit"]
+
+
+async def test_dismiss_grouping_suggestion_pairs_and_commit(monkeypatch):
+    conn = _RecordingConn()
+    _patch_pool_conn(monkeypatch, games_service, conn)
+    monkeypatch.setattr(games_repo, "owned_platform_game_ids", returning(set()))
+    with pytest.raises(ServiceError) as err:
+        await games_service.dismiss_grouping_suggestion(1, [3, 5])
+    assert err.value.status_code == 404
+    assert conn.commits == 0
+
+    async def owned_all(conn_arg, user_id, ids):
+        assert (user_id, ids) == (1, [1, 2, 3])
+        return {1, 2, 3}
+
+    async def fake_dismiss(conn_arg, user_id, pairs):
+        assert conn_arg is conn
+        assert (user_id, pairs) == (1, [(1, 2), (1, 3), (2, 3)])
+        conn.events.append("dismiss")
+
+    monkeypatch.setattr(games_repo, "owned_platform_game_ids", owned_all)
+    monkeypatch.setattr(canonical_repo, "dismiss_group_pairs", fake_dismiss)
+    result = await games_service.dismiss_grouping_suggestion(1, [3, 1, 2, 1])
+    assert result == {"dismissed": 3}
+    assert conn.events == ["dismiss", "commit"]
+
+    async def owned_one(conn_arg, user_id, ids):
+        assert (user_id, ids) == (1, [1])
+        return {1}
+
+    async def unexpected_dismiss(*args):
+        raise AssertionError("no pairs should be inserted")
+
+    monkeypatch.setattr(games_repo, "owned_platform_game_ids", owned_one)
+    monkeypatch.setattr(canonical_repo, "dismiss_group_pairs", unexpected_dismiss)
+    result = await games_service.dismiss_grouping_suggestion(1, [1])
+    assert result == {"dismissed": 0}
+    assert conn.events == ["dismiss", "commit", "commit"]
+
+
+async def test_grouping_suggestions_shapes_clusters_and_applies_dismissals(games_pool, monkeypatch):
+    rows = [
+        {"platform_game_id": 1, "canonical_game_id": None, "name": "Halo Wars", "igdb_id": None,
+         "igdb_name": None, "aliases": []},
+        {"platform_game_id": 2, "canonical_game_id": None, "name": "Halo Wars", "igdb_id": None,
+         "igdb_name": None, "aliases": []},
+        {"platform_game_id": 3, "canonical_game_id": None, "name": "Celeste", "igdb_id": None,
+         "igdb_name": None, "aliases": []},
+    ]
+    monkeypatch.setattr(canonical_repo, "get_grouping_suggestion_rows", returning(rows))
+    monkeypatch.setattr(canonical_repo, "list_dismissed_group_pairs", returning([]))
+
+    result = await games_service.grouping_suggestions(1)
+
+    assert result == {"suggestions": [{"games": [rows[0], rows[1]]}]}
+
+    monkeypatch.setattr(canonical_repo, "list_dismissed_group_pairs",
+                        returning([{"pg_a": 1, "pg_b": 2}]))
+    assert await games_service.grouping_suggestions(1) == {"suggestions": []}
+
+
+async def test_refresh_guide_links_404_and_order(games_pool, monkeypatch):
+    events = []
+
+    async def exists_404(conn, platform_game_id):
+        events.append(("exists", platform_game_id))
+        return False
+
+    async def exists_ok(conn, platform_game_id):
+        events.append(("exists", platform_game_id))
+        return True
+
+    async def fake_clear(conn, platform_game_id):
+        events.append(("clear", platform_game_id))
+
+    async def fake_refresh(platform_game_id):
+        events.append(("refresh", platform_game_id))
+
+    async def fake_url(conn, platform_game_id):
+        events.append(("url", platform_game_id))
+        return "https://example.test/guide"
+
+    monkeypatch.setattr(games_repo, "platform_game_exists", exists_404)
+    monkeypatch.setattr(ach_db, "clear_guide_links", fake_clear)
+    monkeypatch.setattr(guide_links, "refresh_guide_links", fake_refresh)
+    monkeypatch.setattr(ach_db, "get_platform_game_guide_url", fake_url)
+
+    with pytest.raises(ServiceError) as err:
+        await games_service.refresh_guide_links(9)
+    assert err.value.status_code == 404
+    assert err.value.detail == "Game not found"
+    assert events == [("exists", 9)]
+
+    events.clear()
+    monkeypatch.setattr(games_repo, "platform_game_exists", exists_ok)
+
+    result = await games_service.refresh_guide_links(9)
+    assert result == {"guide_url": "https://example.test/guide"}
+    assert events == [("exists", 9), ("clear", 9), ("refresh", 9), ("url", 9)]
+
+
+# ── game detail / achievements ───────────────────────────────────────────────
+
+async def test_game_detail_unknown_is_404(monkeypatch):
+    _patch_pool(monkeypatch, games_service)
+
+    async def fake_detail(conn, user_id, platform_game_id):
+        return None
+
+    monkeypatch.setattr(games_db, "get_game_detail", fake_detail)
+
+    with pytest.raises(ServiceError) as err:
+        await games_service.game_detail(1, 9)
+    assert (err.value.status_code, err.value.detail) == (404, "Game not found")
+
+
+async def test_game_detail_merges_rarity_and_points(monkeypatch):
+    _patch_pool(monkeypatch, games_service)
+
+    async def fake_detail(conn, user_id, platform_game_id):
+        return {"id": 9, "name": "Halo 3", "linked_account_id": 4}
+
+    rarity = [{"rarity": "Rare", "count": 3}]
+    calls = []
+
+    async def fake_rarity(conn, platform_game_id, linked_account_id):
+        calls.append(("rarity", platform_game_id, linked_account_id))
+        return rarity
+
+    async def fake_points(conn, platform_game_id, linked_account_id):
+        calls.append(("points", platform_game_id, linked_account_id))
+        return 250
+
+    monkeypatch.setattr(games_db, "get_game_detail", fake_detail)
+    monkeypatch.setattr(games_db, "get_game_rarity_summary", fake_rarity)
+    monkeypatch.setattr(games_db, "get_game_points_total", fake_points)
+
+    result = await games_service.game_detail(1, 9)
+
+    assert result == {
+        "id": 9,
+        "name": "Halo 3",
+        "linked_account_id": 4,
+        "rarity_summary": [{"rarity": "Rare", "count": 3}],
+        "total_points": 250,
+    }
+    # rarity/points are queried with the detail row's linked_account_id
+    assert calls == [("rarity", 9, 4), ("points", 9, 4)]
+
+
+async def test_game_achievements_schedules_refresh_then_lists(monkeypatch):
+    _patch_pool(monkeypatch, games_service)
+    events = []
+
+    async def fake_schedule(conn, platform_game_id):
+        events.append(("schedule", platform_game_id))
+
+    async def fake_list(conn, user_id, platform_game_id):
+        events.append(("list", user_id, platform_game_id))
+        return [{"name": "Achievement One", "points": 10}]
+
+    monkeypatch.setattr(guide_links, "maybe_schedule_guide_refresh", fake_schedule)
+    monkeypatch.setattr(games_db, "list_game_achievements", fake_list)
+
+    result = await games_service.game_achievements(1, 9)
+
+    assert result == [{"name": "Achievement One", "points": 10}]
+    # the passive guide refresh is scheduled before the list query runs
+    assert events == [("schedule", 9), ("list", 1, 9)]

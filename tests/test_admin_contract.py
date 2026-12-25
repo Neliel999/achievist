@@ -15,6 +15,8 @@ import httpx
 import pytest
 
 from app import auth, config, hltb as hltb_names
+from app import http as http_mod
+from app import jobs as jobs_mod
 from app.db.repositories.achievements import upsert_achievement
 from app.db.repositories.games import upsert_platform_game
 from app.db.repositories.users import create_user
@@ -108,9 +110,8 @@ def _sgdb_handler(request: httpx.Request) -> httpx.Response:
 async def test_sgdb_search_text_query_body_validates(db_conn, client, monkeypatch):
     await _login(db_conn, client, "sgdb_user_text", is_admin=False)
     monkeypatch.setattr(config, "SGDB_API_KEY", "test-key")
-    import app.routers.admin as admin_router
 
-    monkeypatch.setattr(admin_router, "make_client", lambda **kw: _sgdb_mock_client(_sgdb_handler))
+    monkeypatch.setattr(http_mod, "make_client", lambda **kw: _sgdb_mock_client(_sgdb_handler))
 
     resp = await client.get("/api/sgdb-search", params={"q": "halo"})
     assert resp.status_code == 200
@@ -133,9 +134,8 @@ async def test_sgdb_search_text_query_body_validates(db_conn, client, monkeypatc
 async def test_sgdb_search_numeric_id_body_validates(db_conn, client, monkeypatch):
     await _login(db_conn, client, "sgdb_user_id", is_admin=False)
     monkeypatch.setattr(config, "SGDB_API_KEY", "test-key")
-    import app.routers.admin as admin_router
 
-    monkeypatch.setattr(admin_router, "make_client", lambda **kw: _sgdb_mock_client(_sgdb_handler))
+    monkeypatch.setattr(http_mod, "make_client", lambda **kw: _sgdb_mock_client(_sgdb_handler))
 
     resp = await client.get("/api/sgdb-search", params={"q": "7"})
     assert resp.status_code == 200
@@ -150,10 +150,11 @@ async def test_sgdb_search_numeric_id_body_validates(db_conn, client, monkeypatc
 @requires_db
 async def test_refresh_triggers_answer_202_started(db_conn, client, monkeypatch):
     await _login(db_conn, client, "admin_refresh_contract", is_admin=True)
-    import app.routers.admin as admin_router
 
     kicked = []
-    monkeypatch.setattr(admin_router, "kick_job", lambda name, job: kicked.append(name))
+    # Every refresh trigger now kicks from app/services/admin.py through the
+    # app.jobs module — patch the definition site so no real job spawns.
+    monkeypatch.setattr(jobs_mod, "kick_job", lambda name, job: kicked.append(name))
 
     for path in ("/api/exophase-refresh", "/api/hltb-refresh", "/api/igdb-refresh", "/api/sgdb-refresh"):
         resp = await client.post(path)

@@ -8,19 +8,9 @@ tests/test_route_inventory.py).
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app import config, jobs
+from app import config
 from app.db import get_pool
-from app.db.repositories.accounts import (
-    delete_account,
-    get_account,
-    list_accounts as db_list_accounts,
-)
-from app.db.queries.admin import (
-    list_duplicate_xbox_game_groups,
-    list_duplicate_xbox_game_rows,
-    list_xbox_accounts_by_game_count,
-)
-from app.db.repositories.admin import delete_platform_games
+from app.db.repositories.accounts import list_accounts as db_list_accounts
 from app.deps import get_sync_service, require_admin, require_user
 from app.platforms import PLATFORMS
 from app.sync import SyncService
@@ -102,12 +92,10 @@ async def connect_account(payload: dict, user: dict = Depends(require_user)):
 
 @router.delete("/api/accounts/{account_id}", status_code=204)
 async def disconnect_account(account_id: int, user: dict = Depends(require_user)):
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        acct = await get_account(conn, account_id, user["id"])
-        if not acct:
-            raise HTTPException(status_code=404, detail="Account not found")
-        await delete_account(conn, account_id, user["id"])
+    try:
+        await accounts_service.disconnect_account(account_id, user["id"])
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
     return None
 
 
@@ -117,15 +105,10 @@ async def sync_account(
     user: dict = Depends(require_user),
     sync_service: SyncService = Depends(get_sync_service),
 ):
-    if sync_service.is_running():
-        raise HTTPException(status_code=409, detail="Sync already in progress")
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        acct = await get_account(conn, account_id, user["id"])
-    if not acct:
-        raise HTTPException(status_code=404, detail="Account not found")
-    jobs.spawn(sync_service.run(account_id=account_id), name="sync:account")
-    return {"status": "started"}
+    try:
+        return await accounts_service.sync_account(sync_service, account_id, user["id"])
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
 
 
 @router.post(
@@ -140,17 +123,10 @@ async def xbox_dedup(user: dict = Depends(require_user)):
     with the most stored games and delete the others (removes duplicate
     library entries).
     """
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        rows = await list_xbox_accounts_by_game_count(conn, user["id"])
-        if len(rows) <= 1:
-            return {"status": "ok", "removed": 0, "kept": rows[0]["external_id"] if rows else None}
-        keep = rows[0]
-        removed = []
-        for r in rows[1:]:
-            await delete_account(conn, r["id"], user["id"])
-            removed.append(r["external_id"])
-    return {"status": "ok", "kept": keep["external_id"], "kept_games": keep["games"], "removed": removed}
+    try:
+        return await accounts_service.xbox_dedup(user["id"])
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
 
 
 @router.post("/api/xbox-dedup-games", response_model=XboxDedupGamesResponse)
@@ -162,19 +138,10 @@ async def xbox_dedup_games(admin: dict = Depends(require_admin)):
     same (lowercased) name, keep the one with the most achievements earned and
     delete the rest.
     """
-    pool = await get_pool()
-    merged = []
-    async with pool.connection() as conn:
-        groups = await list_duplicate_xbox_game_groups(conn)
-        for g in groups:
-            ids = g["ids"]
-            rows = await list_duplicate_xbox_game_rows(conn, ids)
-            keep_id = rows[0]["id"]
-            remove_ids = [r["id"] for r in rows[1:]]
-            if remove_ids:
-                await delete_platform_games(conn, remove_ids)
-            merged.append({"name": g["names"][0], "kept": keep_id, "removed": remove_ids})
-    return {"status": "ok", "merged": merged}
+    try:
+        return await accounts_service.xbox_dedup_games()
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
 
 
 @router.get("/api/psn-service-status", response_model=ServiceStatus)
@@ -195,15 +162,10 @@ async def psn_service_ticket(payload: dict, admin: dict = Depends(require_admin)
     family member could otherwise re-point the household's PlayStation
     sign-in at their account.
     """
-    from app.platforms.psn_auth import exchange_npsso
-    npsso = (payload.get("npsso") or "").strip()
-    if not npsso:
-        raise HTTPException(status_code=400, detail="npsso is required")
     try:
-        await exchange_npsso(npsso)
-    except RuntimeError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    return {"status": "ok", "message": "PlayStation session saved. You can now add accounts by Online ID."}
+        return await accounts_service.psn_service_ticket(payload.get("npsso"))
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
 
 
 @router.get("/api/xbox-service-status", response_model=ServiceStatus)
