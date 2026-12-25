@@ -7,9 +7,9 @@ one service and map ServiceError onto HTTP.
 """
 
 from app import config
+from app import http as http_mod
 from app.db import get_pool
 from app.db import admin as admin_db
-from app.http import make_client
 from app.platforms import exophase, xbox, xbox_auth
 from app.services import ServiceError
 
@@ -97,7 +97,7 @@ async def xbox_360_debug(game_id: int, xuid: str | None = None) -> dict:
         else (owners or [{"xuid": tokens.xuid, "display_name": None, "username": "(signed-in account; no owner found)"}])
     )
 
-    async with make_client() as client:
+    async with http_mod.make_client() as client:
         title_v1_resp = await client.get(
             f"{xbox.ACH}/titles/{title_id}/achievements",
             params={"maxItems": 5},
@@ -138,7 +138,7 @@ async def exophase_debug() -> dict:
         )
 
     pool = await get_pool()
-    async with make_client() as client:
+    async with http_mod.make_client() as client:
         try:
             exo_games = await exophase.fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
         except Exception as e:

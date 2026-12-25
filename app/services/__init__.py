@@ -8,16 +8,17 @@ is unit-testable without HTTP (tests/test_services.py).
 
 Services never write SQL: every statement lives in app.db (see the rule in
 app/db/__init__.py), and services call its named functions. Domain errors
-are raised as ServiceError; the router maps status_code/detail onto an
-HTTPException.
+are raised as ServiceError; the router maps status_code/detail (and any
+optional headers) onto an HTTPException.
 """
 
 
 class ServiceError(Exception):
     """A domain error a service raises; routers map it to an HTTP response."""
 
-    def __init__(self, status_code: int, detail: str):
+    def __init__(self, status_code: int, detail: str, headers: dict | None = None):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.headers = headers
 

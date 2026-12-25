@@ -13,14 +13,6 @@ from app.db import users as users_db
 from app.services import ServiceError
 
 
-class _RateLimited(ServiceError):
-    """429 carrying the Retry-After header the router must send."""
-
-    def __init__(self, wait: int):
-        super().__init__(429, "Too many failed attempts. Try again shortly.")
-        self.headers = {"Retry-After": str(wait)}
-
-
 async def start_session(conn, user_id: int) -> str:
     """Create a session row for `user_id` and return its token."""
     token = auth.new_session_token()
@@ -41,7 +33,11 @@ async def login(username: str, password: str, client_ip: str) -> dict:
     # keep the server busy hashing.
     wait = max(ratelimit.limiter.retry_after(ukey), ratelimit.limiter.retry_after(ikey))
     if wait:
-        raise _RateLimited(wait)
+        raise ServiceError(
+            429,
+            "Too many failed attempts. Try again shortly.",
+            headers={"Retry-After": str(wait)},
+        )
 
     pool = await get_pool()
     async with pool.connection() as conn:

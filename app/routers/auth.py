@@ -58,7 +58,7 @@ async def auth_login(payload: dict, request: Request, response: Response):
         )
     except ServiceError as e:
         raise HTTPException(
-            status_code=e.status_code, detail=e.detail, headers=getattr(e, "headers", None),
+            status_code=e.status_code, detail=e.detail, headers=e.headers,
         )
     _set_session_cookie(request, response, result["token"])
     return result["user"]

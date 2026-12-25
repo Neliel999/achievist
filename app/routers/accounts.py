@@ -97,7 +97,7 @@ async def connect_account(payload: dict, user: dict = Depends(require_user)):
     try:
         return await accounts_service.connect_account(payload, user)
     except ServiceError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.detail)
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
 
 
 @router.delete("/api/accounts/{account_id}", status_code=204)

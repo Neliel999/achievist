@@ -11,6 +11,7 @@ contract tests (tests/test_xbox_360_debug.py, tests/test_debug_contract.py).
 import pytest
 
 from app import config
+from app import http as http_mod
 from app.db import admin as admin_db
 from app.platforms import exophase, xbox_auth
 from app.platforms.xbox_auth import XboxTokens
@@ -79,7 +80,7 @@ def _patch_pool(monkeypatch):
 
 def _patch_client(monkeypatch, handler) -> _FakeClient:
     client = _FakeClient(handler)
-    monkeypatch.setattr(debug_service, "make_client", lambda **_kw: _ClientCM(client))
+    monkeypatch.setattr(http_mod, "make_client", lambda **_kw: _ClientCM(client))
     return client
 
 

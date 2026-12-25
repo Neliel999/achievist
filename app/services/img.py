@@ -12,37 +12,36 @@ from app import imgproxy
 from app.services import ServiceError
 
 
-class ImageProxyError(ServiceError):
-    """ServiceError carrying the HTTP headers the error response must send."""
-
-    def __init__(self, status_code: int, detail: str, headers: dict[str, str] | None = None):
-        super().__init__(status_code, detail)
-        # Errors must never be cached by the browser or an intermediary: only
-        # successful proxied bodies carry the immutable cache header.
-        self.headers = {"Cache-Control": "no-store", **(headers or {})}
+def _error(status_code: int, detail: str, headers: dict[str, str] | None = None) -> ServiceError:
+    """ServiceError carrying the headers every error response must send."""
+    # Errors must never be cached by the browser or an intermediary: only
+    # successful proxied bodies carry the immutable cache header.
+    return ServiceError(
+        status_code, detail, headers={"Cache-Control": "no-store", **(headers or {})}
+    )
 
 
 async def fetch_proxied_image(url: str, client_ip: str) -> tuple[bytes, dict[str, str]]:
     """Validate, fetch and shape a proxied image response.
 
-    Returns (body, response_headers). Raises ImageProxyError for the request
+    Returns (body, response_headers). Raises ServiceError for the request
     budget, disallowed hosts, admission throttling and upstream failures.
     """
     retry_after = imgproxy.allow_request(client_ip)
     if retry_after:
-        raise ImageProxyError(429, "rate limited", {"Retry-After": str(retry_after)})
+        raise _error(429, "rate limited", {"Retry-After": str(retry_after)})
     if not imgproxy.host_allowed(url):
-        raise ImageProxyError(400, "host not allowed")
+        raise _error(400, "host not allowed")
     try:
         result = await imgproxy.fetch_image(url)
     except imgproxy.Throttled:
         # Admission control, not an upstream failure — say so, and tell the
         # client when to retry.
-        raise ImageProxyError(
+        raise _error(
             503, "too many in-flight image fetches", {"Retry-After": "5"}
         )
     if result is None:
-        raise ImageProxyError(502, "upstream fetch failed")
+        raise _error(502, "upstream fetch failed")
     body, content_type = result
     return body, {
         "Content-Type": content_type,
