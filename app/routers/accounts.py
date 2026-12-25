@@ -12,11 +12,8 @@ from app import config, jobs
 from app.db import get_pool
 from app.db.accounts import (
     delete_account,
-    delete_other_accounts_for_platform,
     get_account,
-    get_account_by_key,
     list_accounts as db_list_accounts,
-    upsert_account,
 )
 from app.db.admin import (
     delete_platform_games,
@@ -37,6 +34,8 @@ from app.schemas.accounts import (
     XboxDedupResponse,
 )
 from app.schemas.common import SyncTriggerResponse
+from app.services import ServiceError
+from app.services import accounts as accounts_service
 
 router = APIRouter()
 
@@ -95,43 +94,10 @@ async def connect_account(payload: dict, user: dict = Depends(require_user)):
     Body: {"platform": "steam", "external_id": "...", "credentials": {...}}
     For fixed-identity platforms (gw2, xbox, ubisoft) external_id is optional.
     """
-    platform = (payload.get("platform") or "").strip()
-    platform_cls = PLATFORMS.get(platform)
-    if not platform_cls:
-        raise HTTPException(status_code=400, detail=f"Unknown platform '{platform}'")
-
-    raw_creds = payload.get("credentials") or {}
-    # Drop blanks and masked placeholders so an unchanged secret keeps its value.
-    creds = {
-        k: v for k, v in raw_creds.items()
-        if isinstance(v, str) and v.strip() and v.strip() != "••••••"
-    }
-    # external_id comes from a dedicated field, the credentials, or a fixed default
-    external_id = (
-        payload.get("external_id")
-        or creds.pop("external_id", None)
-        or platform_cls.EXTERNAL_ID
-        or creds.get("username")  # RA: default target user to the account username
-    )
-    if not external_id:
-        raise HTTPException(status_code=400, detail="external_id is required for this platform")
-
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        # Merge with any existing credentials so editing one field doesn't wipe the rest.
-        existing = await get_account_by_key(conn, user["id"], platform, str(external_id))
-        merged = {**(existing["credentials"] if existing else {}), **creds}
-
-        # Validate required fields against the merged result (skip external_id).
-        for field in platform_cls.CONNECT_FIELDS:
-            if field["name"] == "external_id":
-                continue
-            if field.get("required") and not merged.get(field["name"]):
-                raise HTTPException(status_code=400, detail=f"Missing required field: {field['label']}")
-
-        await delete_other_accounts_for_platform(conn, user["id"], platform, str(external_id))
-        account_id = await upsert_account(conn, user["id"], platform, str(external_id), merged)
-    return {"id": account_id, "status": "connected"}
+    try:
+        return await accounts_service.connect_account(payload, user)
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
 
 
 @router.delete("/api/accounts/{account_id}", status_code=204)

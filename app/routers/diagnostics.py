@@ -12,10 +12,10 @@ import sys
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app import config, logbuf
-from app.db import get_pool
-from app.db.accounts import list_all_accounts
 from app.deps import require_admin
 from app.schemas.diagnostics import Diagnostics, DiagnosticsLogs
+from app.services import ServiceError
+from app.services import diagnostics as diagnostics_service
 
 router = APIRouter()
 
@@ -49,23 +49,7 @@ async def diagnostics_logs(
     name still never leaves the server.
     """
     response.headers["Cache-Control"] = "no-store"
-    pool = await get_pool()
-    async with pool.connection() as conn:
-        accounts = await list_all_accounts(conn)
-    extra_secrets = [
-        value
-        for row in accounts
-        for value in (row.get("credentials") or {}).values()
-        if isinstance(value, str)
-    ]
     try:
-        lines = logbuf.read(level=level, limit=limit, extra_secrets=extra_secrets)
-    except ValueError as e:
-        # Only the level parse raises ValueError; DB errors stay 500s.
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    return {
-        "lines": lines,
-        "count": len(lines),
-        "buffer_size": logbuf.size(),
-        "buffer_capacity": logbuf.MAX_LINES,
-    }
+        return await diagnostics_service.get_logs(limit=limit, level=level)
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
