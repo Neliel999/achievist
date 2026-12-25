@@ -10,7 +10,7 @@ their definition site. They complement the DB-backed contract tests
 
 import pytest
 
-from app.db import accounts as accounts_db
+from app.db.repositories import accounts as accounts_db
 from app.services import ServiceError
 from app.services import accounts as accounts_service
 

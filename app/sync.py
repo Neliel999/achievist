@@ -22,14 +22,14 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 
 from app.db import get_pool
-from app.db.accounts import (
+from app.db.repositories.accounts import (
     finish_sync_run,
     list_all_accounts,
     set_account_status,
     start_sync_run,
 )
-from app.db.achievements import unlocks_since
-from app.db.repair import repair_wrongly_locked_xbox_360_achievements
+from app.db.repositories.achievements import unlocks_since
+from app.db.repositories.repair import repair_wrongly_locked_xbox_360_achievements
 from app.platforms import PLATFORMS
 from app.redact import scrub
 

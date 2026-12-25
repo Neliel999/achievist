@@ -10,12 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app import config, jobs
 from app.db import get_pool
-from app.db.accounts import (
+from app.db.repositories.accounts import (
     delete_account,
     get_account,
     list_accounts as db_list_accounts,
 )
-from app.db.admin import (
+from app.db.queries.admin import (
     delete_platform_games,
     list_duplicate_xbox_game_groups,
     list_duplicate_xbox_game_rows,

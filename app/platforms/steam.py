@@ -2,9 +2,9 @@ import asyncio
 from datetime import datetime, timezone
 
 from app import config
-from app.db.accounts import upsert_linked_account
-from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.repositories.accounts import upsert_linked_account
+from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from app.http import make_client
 from app.platforms.base import Platform
 

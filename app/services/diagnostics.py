@@ -7,7 +7,7 @@ recognizable field name still never leaves the server.
 """
 
 from app import logbuf
-from app.db import accounts as accounts_db
+from app.db.repositories import accounts as accounts_db
 from app.db import get_pool
 from app.services import ServiceError
 

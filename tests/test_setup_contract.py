@@ -13,7 +13,7 @@ import pytest
 
 from app import auth
 from app.platforms import gog_auth, xbox_auth
-from app.db.users import create_user
+from app.db.repositories.users import create_user
 from app.main import app
 from app.schemas.setup import (
     GogSetupResponse,

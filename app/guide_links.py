@@ -6,7 +6,7 @@ importing the application module (which imports the routers in turn).
 
 from app import jobs
 from app.db import get_pool
-from app.db.achievements import (
+from app.db.repositories.achievements import (
     guide_links_need_refresh,
     has_unmatched_achievements,
     list_achievement_names,
@@ -15,7 +15,7 @@ from app.db.achievements import (
     set_achievement_guide_urls,
     set_platform_game_guide_url,
 )
-from app.db.games import get_platform_game_platform_name
+from app.db.repositories.games import get_platform_game_platform_name
 from app.platforms import trueachievements
 
 

@@ -16,11 +16,12 @@ from pathlib import Path
 import pytest
 
 from app import milestones as milestones_def
-from app.db import achievements as ach_db
-from app.db import admin as admin_db
-from app.db import games as games_db
-from app.db import statistics as stat_db
-from app.db import users as users_db
+from app.db.queries import admin as admin_db
+from app.db.queries import games as games_db
+from app.db.queries import statistics as stat_db
+from app.db.repositories import achievements as ach_db
+from app.db.repositories import games as games_repo
+from app.db.repositories import users as users_db
 from app.platforms import exophase
 from app.services import ServiceError
 from app.services import enrichment as enrichment_service
@@ -352,9 +353,9 @@ async def test_get_games_page_builds_deck_and_game_items(games_pool, monkeypatch
 
 
 async def test_import_exophase_catalog_creates_only_missing(games_pool, monkeypatch):
-    monkeypatch.setattr(games_db, "get_xbox_platform_game", returning({"name": "Guitar Hero Hits"}))
-    monkeypatch.setattr(games_db, "list_raw_achievement_names", returning([{"name": "I Wanna Rock"}]))
-    monkeypatch.setattr(games_db, "list_xbox_owner_ids", returning([11, 12]))
+    monkeypatch.setattr(games_repo, "get_xbox_platform_game", returning({"name": "Guitar Hero Hits"}))
+    monkeypatch.setattr(games_repo, "list_raw_achievement_names", returning([{"name": "I Wanna Rock"}]))
+    monkeypatch.setattr(games_repo, "list_xbox_owner_ids", returning([11, 12]))
 
     async def fake_awards(exo_slug, page_type="achievements"):
         assert exo_slug == "guitar-hero-hits-xbox-360"
@@ -391,9 +392,9 @@ async def test_import_exophase_catalog_creates_only_missing(games_pool, monkeypa
 
 
 async def test_import_exophase_catalog_falls_back_to_alt_title(games_pool, monkeypatch):
-    monkeypatch.setattr(games_db, "get_xbox_platform_game", returning({"name": "Halo 3"}))
-    monkeypatch.setattr(games_db, "list_raw_achievement_names", returning([]))
-    monkeypatch.setattr(games_db, "list_xbox_owner_ids", returning([11]))
+    monkeypatch.setattr(games_repo, "get_xbox_platform_game", returning({"name": "Halo 3"}))
+    monkeypatch.setattr(games_repo, "list_raw_achievement_names", returning([]))
+    monkeypatch.setattr(games_repo, "list_xbox_owner_ids", returning([11]))
 
     tried = []
 
@@ -413,19 +414,19 @@ async def test_import_exophase_catalog_falls_back_to_alt_title(games_pool, monke
 
 
 async def test_import_exophase_catalog_errors(games_pool, monkeypatch):
-    monkeypatch.setattr(games_db, "get_xbox_platform_game", returning(None))
+    monkeypatch.setattr(games_repo, "get_xbox_platform_game", returning(None))
     with pytest.raises(ServiceError) as err:
         await games_service.import_exophase_catalog(1)
     assert err.value.status_code == 404
 
-    monkeypatch.setattr(games_db, "get_xbox_platform_game", returning({"name": "G"}))
-    monkeypatch.setattr(games_db, "list_raw_achievement_names", returning([]))
-    monkeypatch.setattr(games_db, "list_xbox_owner_ids", returning([]))
+    monkeypatch.setattr(games_repo, "get_xbox_platform_game", returning({"name": "G"}))
+    monkeypatch.setattr(games_repo, "list_raw_achievement_names", returning([]))
+    monkeypatch.setattr(games_repo, "list_xbox_owner_ids", returning([]))
     with pytest.raises(ServiceError) as err:
         await games_service.import_exophase_catalog(1)
     assert err.value.status_code == 409
 
-    monkeypatch.setattr(games_db, "list_xbox_owner_ids", returning([11]))
+    monkeypatch.setattr(games_repo, "list_xbox_owner_ids", returning([11]))
     monkeypatch.setattr(exophase, "fetch_game_page_awards", returning([]))
     with pytest.raises(ServiceError) as err:
         await games_service.import_exophase_catalog(1, alt_title="Alt")
@@ -444,7 +445,7 @@ async def test_import_exophase_icons_updates_and_creates(enrichment_pool, monkey
     monkeypatch.setattr(admin_db, "list_achievements_of_xbox_game_name",
                         returning([{"id": 5, "name": "Ach One"}, {"id": 6, "name": "Ach Two"}]))
     monkeypatch.setattr(admin_db, "get_xbox_game_id_by_name", returning({"id": 77}))
-    monkeypatch.setattr(games_db, "list_xbox_owner_ids", returning([11]))
+    monkeypatch.setattr(games_repo, "list_xbox_owner_ids", returning([11]))
     icons_set, created, user_rows = [], [], []
 
     async def fake_set_icon(conn, ach_id, url):

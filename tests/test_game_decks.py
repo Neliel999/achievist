@@ -7,8 +7,8 @@ achievement progress.
 
 import pytest
 
-from app.db.achievements import upsert_achievement, upsert_user_achievement
-from app.db.games import upsert_platform_game, upsert_user_game
+from app.db.repositories.achievements import upsert_achievement, upsert_user_achievement
+from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from tests.conftest import requires_db
 # `client` is a pytest fixture; importing it makes it available to this module.
 from tests.test_game_groups import _group, _setup, client  # noqa: F401

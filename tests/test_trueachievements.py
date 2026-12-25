@@ -7,7 +7,7 @@ import httpx
 
 from app import config
 from app.db import fetch, fetchrow
-from app.db.achievements import (
+from app.db.repositories.achievements import (
     clear_guide_links,
     guide_links_need_refresh,
     has_unmatched_achievements,
@@ -18,7 +18,7 @@ from app.db.achievements import (
     set_platform_game_guide_url,
     upsert_achievement,
 )
-from app.db.games import upsert_platform_game
+from app.db.repositories.games import upsert_platform_game
 from app.platforms import trueachievements as ta
 from tests.conftest import requires_db
 

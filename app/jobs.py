@@ -14,9 +14,9 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app import backup, config, hltb as hltb_names
 from app.db import get_pool
-from app.db.achievements import list_xbox_achievements_missing_icons, set_achievement_icon
-from app.db.art import clear_sgdb_covers, list_games_missing_sgdb_cover, set_sgdb_cover
-from app.db.games import (
+from app.db.repositories.achievements import list_xbox_achievements_missing_icons, set_achievement_icon
+from app.db.repositories.art import clear_sgdb_covers, list_games_missing_sgdb_cover, set_sgdb_cover
+from app.db.repositories.games import (
     list_games_missing_hltb,
     list_games_needing_igdb_lookup,
     list_igdb_games_needing_aliases,
@@ -25,7 +25,7 @@ from app.db.games import (
     update_hltb,
     upsert_igdb_game,
 )
-from app.db.users import delete_expired_sessions
+from app.db.repositories.users import delete_expired_sessions
 from app.http import make_client
 
 log = logging.getLogger(__name__)

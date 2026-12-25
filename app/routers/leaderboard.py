@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.db import get_pool
-from app.db.leaderboard import get_game_comparison, get_leaderboard, get_shared_games
+from app.db.queries.leaderboard import get_game_comparison, get_leaderboard, get_shared_games
 from app.deps import require_user
 from app.guide_links import maybe_schedule_guide_refresh
 from app.schemas.leaderboard import GameComparison, LeaderboardResponse, SharedGamesResponse

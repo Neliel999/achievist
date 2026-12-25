@@ -13,8 +13,8 @@ from datetime import date, timedelta
 
 from app import milestones as milestones_def
 from app.db import get_pool
-from app.db import statistics as stat_db
-from app.db import users as users_db
+from app.db.queries import statistics as stat_db
+from app.db.repositories import users as users_db
 
 log = logging.getLogger(__name__)
 

@@ -1,0 +1,8 @@
+"""Aggregate modules: writes and identity lookups, one module per aggregate.
+
+Repositories own the write side of the database layer: upserts, deletes,
+state transitions and lookups by identity (user, linked account, game id,
+platform key). They keep the aggregate's data consistent; screen-shaped
+reads live in ``app.db.queries``. Nothing is re-exported here — import from
+the owning module.
+"""

@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from app import auth
-from app.db.users import create_user, get_user_by_username, update_user_profile
+from app.db.repositories.users import create_user, get_user_by_username, update_user_profile
 from app.main import app
 from app.sync import UNLOCK_EVENTS_MAX, SyncService
 from tests.conftest import requires_db

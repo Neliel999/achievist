@@ -12,7 +12,7 @@ import pytest
 
 from app import config
 from app import http as http_mod
-from app.db import admin as admin_db
+from app.db.queries import admin as admin_db
 from app.platforms import exophase, xbox_auth
 from app.platforms.xbox_auth import XboxTokens
 from app.services import ServiceError
