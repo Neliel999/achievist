@@ -3,10 +3,19 @@ import { describe, expect, it, vi } from "vitest";
 import type { PlatformSummary, Summary } from "../types";
 
 vi.mock("../api", () => ({
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
   api: { profile: vi.fn() },
 }));
 
-const { api } = await import("../api");
+const { api, ApiError } = await import("../api");
+const { createQueryWrapper } = await import("../lib/queryClient");
 const { SummaryBar } = await import("./SummaryBar");
 
 const platform = (over: Partial<PlatformSummary> = {}): PlatformSummary => ({
@@ -41,7 +50,7 @@ describe("SummaryBar", () => {
       home_layout: null,
     } as never);
 
-    render(<SummaryBar summary={summary()} />);
+    render(<SummaryBar summary={summary()} />, { wrapper: createQueryWrapper() });
 
     expect(await screen.findByText("Player")).toBeInTheDocument();
     // completion tile: the percentage is the tile's value and appears once.
@@ -86,6 +95,7 @@ describe("SummaryBar", () => {
           ],
         })}
       />,
+      { wrapper: createQueryWrapper() },
     );
 
     expect(await screen.findByText("Steam")).toBeInTheDocument();
@@ -93,5 +103,14 @@ describe("SummaryBar", () => {
     expect(screen.getByText("+1 more")).toBeInTheDocument(); // 6 platforms, 5 shown
     // chips carry their completion in the tooltip
     expect(screen.getByTitle(/PlayStation — 10 earned, 25% complete/)).toBeInTheDocument();
+  });
+
+  it("shows an explicit profile error while the summary tiles still render", async () => {
+    vi.mocked(api.profile).mockRejectedValue(new ApiError(500, "Profile unavailable"));
+
+    render(<SummaryBar summary={summary()} />, { wrapper: createQueryWrapper() });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Profile unavailable");
+    expect(screen.getByText("50%")).toBeInTheDocument();
   });
 });

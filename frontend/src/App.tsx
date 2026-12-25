@@ -1,4 +1,5 @@
 import { useEffect, useRef, lazy, Suspense } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { matchPath, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { LogOut, RefreshCw, Trophy } from "lucide-react";
@@ -8,6 +9,7 @@ import { PAGE_ENTER, usePageTransition, useSystemReduced } from "./lib/motion";
 import { useSettings, applyAccent, applyMotion } from "./store/settingsStore";
 import { useAppStore } from "./store/appStore";
 import { useSyncPolling } from "./hooks/useSyncPolling";
+import { useAccountErrors, useSummary } from "./hooks/useSummary";
 import { AppBackground } from "./components/AppBackground";
 import { RouteBackdrop } from "./components/RouteBackdrop";
 import { Nav, visibleTabs, type Tab } from "./components/Nav";
@@ -90,12 +92,14 @@ export default function App() {
   }, [motionPref, sysReduced]);
   const tab = tabFromPath(location.pathname, user.is_admin);
 
-  // App-global state and the polling loops live in the store/hooks now.
-  const summary = useAppStore((s) => s.summary);
+  // Server state comes from the app-shell queries; transient sync progress
+  // and the sync trigger stay in the store. The polling loops live in hooks.
+  const queryClient = useQueryClient();
+  const { data: summaryData } = useSummary();
+  const summary = summaryData ?? null;
+  const { data: accountErrors = 0 } = useAccountErrors();
   const progress = useAppStore((s) => s.progress);
-  const accountErrors = useAppStore((s) => s.accountErrors);
-  const loadAccountErrors = useAppStore((s) => s.loadAccountErrors);
-  const syncAllStart = useAppStore((s) => s.syncAll);
+  const runSync = useAppStore((s) => s.runSync);
   useSyncPolling();
 
   // Legacy deep links (/?tab=games, /?tab=achievements&unlocked=false…, also
@@ -117,15 +121,23 @@ export default function App() {
 
   // The accounts error badge refreshes whenever the Accounts route is open.
   useEffect(() => {
-    if (location.pathname.startsWith("/accounts")) loadAccountErrors();
-  }, [location.pathname, loadAccountErrors]);
+    if (location.pathname.startsWith("/accounts")) {
+      queryClient.invalidateQueries({ queryKey: ["account-errors"] });
+    }
+  }, [location.pathname, queryClient]);
 
   const running = progress?.running ?? false;
 
   async function syncAll() {
-    const err = await syncAllStart();
-    if (err) toast.error(err);
-    else toast.info("Sync started");
+    const err = await runSync();
+    if (err) {
+      toast.error(err);
+    } else {
+      toast.info("Sync started");
+      // Engage the progress poller right away; running=true also arms its
+      // 2 s interval in useSyncPolling.
+      queryClient.invalidateQueries({ queryKey: ["sync-progress"] });
+    }
   }
 
   return (
