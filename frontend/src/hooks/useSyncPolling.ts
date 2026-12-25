@@ -101,6 +101,6 @@ export function useSyncPolling() {
     }
     checkUnlocks();
     void queryClient.invalidateQueries({ queryKey: ["summary"] });
-    void queryClient.invalidateQueries({ queryKey: ["account-errors"] });
+    void queryClient.invalidateQueries({ queryKey: ["accounts"] });
   }, [running, progress, toast, checkUnlocks, queryClient]);
 }

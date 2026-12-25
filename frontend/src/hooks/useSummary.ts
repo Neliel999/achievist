@@ -12,9 +12,14 @@ export function useSummary() {
 
 /** Count of connected accounts whose last sync failed (nav badge). */
 export function useAccountErrors() {
+  // Same key and queryFn as useAccounts (features/accounts/hooks.ts): the
+  // badge and the accounts page share one request and one cache entry, so an
+  // account mutation can never leave the badge stale. `select` derives only
+  // the failed count.
   return useQuery({
-    queryKey: ["account-errors"],
-    queryFn: async () => (await api.accounts()).filter((a) => a.status === "error").length,
+    queryKey: ["accounts"],
+    queryFn: () => api.accounts(),
+    select: (accounts) => accounts.filter((a) => a.status === "error").length,
   });
 }
 

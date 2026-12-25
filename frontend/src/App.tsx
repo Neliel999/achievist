@@ -122,7 +122,7 @@ export default function App() {
   // The accounts error badge refreshes whenever the Accounts route is open.
   useEffect(() => {
     if (location.pathname.startsWith("/accounts")) {
-      queryClient.invalidateQueries({ queryKey: ["account-errors"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
     }
   }, [location.pathname, queryClient]);
 
