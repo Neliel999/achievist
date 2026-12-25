@@ -1,12 +1,13 @@
 """Database layer, split CQRS-lite into aggregates (writes) and screen reads.
 
 THE RULE: every SQL statement in the app lives in this package. Nothing
-outside ``app/db`` may call ``conn.execute``/``conn.cursor`` or hold a SQL
-string — routers, services, jobs and platform modules call the named
-functions below instead (orchestration belongs to ``app/services``, which
-also never writes SQL). grep guards this:
-
-    grep -rn "await conn.execute\\|cursor()" app --include=*.py   # only app/db
+outside ``app/db`` may call ``conn.execute``/``conn.cursor``/``fetch``/
+``fetchrow`` or hold a SQL string — routers, services, jobs and platform
+modules call the named functions below instead (orchestration belongs to
+``app/services``, which also never writes SQL).
+``tests/test_services.py::test_no_sql_outside_app_db`` guards this on the
+AST (call names and SQL-looking string literals), which is stricter than the
+old grep — it also catches ``await fetchrow(conn, "SELECT …")``.
 
 The connection pool and the two row-fetching helpers live here. The tables
 are split along the write/read line — aggregates live in ``repositories``

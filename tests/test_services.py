@@ -8,6 +8,7 @@ DB-backed endpoint tests (tests/test_statistics.py etc.), which exercise the
 same services end to end through HTTP.
 """
 
+import ast
 import re
 
 from datetime import date, datetime, timedelta
@@ -66,16 +67,42 @@ def _patch_pool(monkeypatch, module):
 # ── SQL containment (issue #100 acceptance criterion) ────────────────────────
 
 def test_no_sql_outside_app_db():
-    """`grep -rn "await conn.execute\\|cursor()" app` must only match app/db."""
+    """Every SQL statement lives in app/db (the rule in app/db/__init__.py).
+
+    Enforced on the AST, not by grep: a line-based ``conn.execute``/``cursor()``
+    pattern missed the regression shape that actually existed before #100 —
+    app/guide_links.py called ``await fetchrow(conn, "SELECT …")``. Outside
+    app/db there must be no call named execute/fetch/fetchrow/cursor, and no
+    string literal that starts like a SQL statement (keyword head plus a
+    clause keyword — prose such as "select at least two games" stays legal).
+    """
     app_dir = Path(__file__).resolve().parent.parent / "app"
-    pattern = re.compile(r"await conn\.execute|cursor\(\)")
+    sql_head = re.compile(
+        r"\s*(select|insert|update|delete|create|drop|alter|truncate|grant|revoke)\b",
+        re.IGNORECASE,
+    )
+    sql_clause = re.compile(
+        r"\b(from|where|set|values|into|table|join|like|returning)\b",
+        re.IGNORECASE,
+    )
+    db_calls = {"execute", "fetch", "fetchrow", "cursor"}
     offenders = []
     for path in sorted(app_dir.rglob("*.py")):
-        if "db" in path.relative_to(app_dir).parts[:1]:
+        if path.relative_to(app_dir).parts[0] == "db":
             continue
-        for lineno, line in enumerate(path.read_text().splitlines(), 1):
-            if pattern.search(line):
-                offenders.append(f"{path}:{lineno}")
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Call):
+                func = node.func
+                name = (
+                    func.attr if isinstance(func, ast.Attribute)
+                    else func.id if isinstance(func, ast.Name)
+                    else None
+                )
+                if name in db_calls:
+                    offenders.append(f"{path}:{node.lineno}: {name}() call")
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if sql_head.match(node.value) and sql_clause.search(node.value):
+                    offenders.append(f"{path}:{node.lineno}: SQL string literal")
     assert offenders == []
 
 
