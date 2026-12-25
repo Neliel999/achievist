@@ -20,7 +20,7 @@ from app.db.repositories.achievements import upsert_achievement, upsert_user_ach
 from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from app.db.repositories.users import create_user
 from app.main import app
-from app.services.admin import _sgdb_art_for
+from app.services.art import _sgdb_art_for
 from tests.conftest import requires_db
 
 pytestmark = pytest.mark.asyncio
