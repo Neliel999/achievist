@@ -76,8 +76,19 @@ bash:
     # gh release create can create the REMOTE tag when it doesn't exist and
     # start the release pipeline with no git push — prompt, user approves
     - { match: "*gh release create*", approval: prompt }
-    # gh api can merge/publish via the REST API — prompt on every call
-    - { match: "*gh api*", approval: prompt }
+    # gh api can merge/publish via the REST API — prompt on the write forms
+    # only: an explicit method flag (-X/--method, any value, spaced or
+    # attached like -XPOST) or body/field flags (-f/-F/--field/--raw-field/
+    # --input, which imply POST). Bare `gh api ...` is an implicit GET
+    # (read-only: workflow files, run listings, PR JSON) and runs ungated.
+    # Matching is case-sensitive, so -f* and -F* stay distinct rules.
+    - { match: "*gh api* -X*", approval: prompt }
+    - { match: "*gh api* --method*", approval: prompt }
+    - { match: "*gh api* -f*", approval: prompt }
+    - { match: "*gh api* -F*", approval: prompt }
+    - { match: "*gh api* --field*", approval: prompt }
+    - { match: "*gh api* --raw-field*", approval: prompt }
+    - { match: "*gh api* --input*", approval: prompt }
     # Every other push (branch pushes, named tag pushes, the sanctioned
     # --force-with-lease rebase push) is gated: the lead executes, a prompt
     # asks — tag pushes publish releases, so the user approves them
