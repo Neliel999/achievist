@@ -106,7 +106,7 @@ function FamilySection() {
       <Surface className="p-4">
         <div className="mb-4 space-y-2">
           {users.isError ? (
-            <div className="text-sm text-red-400">
+            <div role="alert" className="text-sm text-red-400">
               {users.error instanceof ApiError ? users.error.message : "Could not load family accounts."}
             </div>
           ) : users.data === undefined ? (
@@ -285,7 +285,7 @@ function BackupsSection() {
 
         <div className="mt-4 divide-y divide-line">
           {backupsQuery.isError ? (
-            <div className="py-2 text-sm text-red-400">
+            <div role="alert" className="py-2 text-sm text-red-400">
               {backupsQuery.error instanceof ApiError ? backupsQuery.error.message : "Could not load backups."}
             </div>
           ) : backups === undefined ? (
@@ -413,12 +413,15 @@ function DiagnosticsSection() {
         </div>
 
         {info.isError && (
-          <div className="mt-3 text-sm text-red-400">
+          <div role="alert" className="mt-3 text-sm text-red-400">
             {info.error instanceof ApiError ? info.error.message : "Could not load diagnostics."}
           </div>
         )}
 
-        <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-900/70 p-3 text-[11px] leading-relaxed text-slate-300">
+        <pre
+          role={logs.isError ? "alert" : undefined}
+          className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-900/70 p-3 text-[11px] leading-relaxed text-slate-300"
+        >
           {logs.isError
             ? logs.error instanceof ApiError
               ? logs.error.message

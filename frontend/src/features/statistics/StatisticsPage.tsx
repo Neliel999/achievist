@@ -77,7 +77,7 @@ export function StatisticsPage() {
 
   if (isError || !stats) {
     return (
-      <Surface className="p-6 text-center">
+      <Surface role="alert" className="p-6 text-center">
         <div className="text-sm font-semibold text-slate-200">Could not load statistics</div>
         <p className="mt-1 break-words text-xs text-muted">
           {error instanceof ApiError ? error.message : "Could not load statistics"}

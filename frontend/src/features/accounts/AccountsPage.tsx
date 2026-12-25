@@ -52,7 +52,7 @@ export function AccountsPage() {
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {error ? (
-          <Surface className="p-4 text-sm text-red-400">
+          <Surface role="alert" className="p-4 text-sm text-red-400">
             {error instanceof ApiError ? error.message : "Failed to load accounts."}
           </Surface>
         ) : accountsQuery.isPending || platformsQuery.isPending ? (

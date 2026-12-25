@@ -208,7 +208,8 @@ export function LeaderboardPage() {
     error: sharedGamesError,
     isError: sharedGamesFailed,
   } = useSharedGames();
-  const { data: activityFeed, isPending: activityPending } = useFamilyActivityFeed();
+  const { data: activityFeed, isPending: activityPending, isError: activityFailed } =
+    useFamilyActivityFeed();
   const activityEvents = activityFeed ?? [];
   const activityLoaded = !activityPending;
 
@@ -256,7 +257,11 @@ export function LeaderboardPage() {
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Activity size={15} className="text-faint" /> Family Activity
           </div>
-          {activityEvents.length === 0 ? (
+          {activityFailed ? (
+            <div role="alert" className="py-6 text-center text-sm text-red-300">
+              Couldn't load recent activity.
+            </div>
+          ) : activityEvents.length === 0 ? (
             <div className="py-6 text-center text-sm text-muted">
               No recent activity yet — achievements will show up here as they're unlocked.
             </div>
@@ -303,7 +308,7 @@ export function LeaderboardPage() {
       </p>
 
       {leaderboardFailed ? (
-        <Surface className="p-6 text-center text-sm text-red-300">
+        <Surface role="alert" className="p-6 text-center text-sm text-red-300">
           {leaderboardError instanceof ApiError
             ? leaderboardError.message
             : "Couldn't load the leaderboard."}
@@ -364,7 +369,7 @@ export function LeaderboardPage() {
       </p>
 
       {sharedGamesFailed ? (
-        <Surface className="p-6 text-center text-sm text-red-300">
+        <Surface role="alert" className="p-6 text-center text-sm text-red-300">
           {sharedGamesError instanceof ApiError
             ? sharedGamesError.message
             : "Couldn't load shared games."}

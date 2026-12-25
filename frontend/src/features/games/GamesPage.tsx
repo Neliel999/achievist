@@ -15,7 +15,7 @@ import { GameCard } from "./GameCard";
 import { GameRow } from "./GameRow";
 import { GameDeckCard } from "./GameDeckCard";
 import { GameCardSkeleton, GameRowSkeleton } from "../../components/Skeleton";
-import { Segmented } from "../../components/ui";
+import { Button, Segmented } from "../../components/ui";
 import { platformLabel, psnConsoleLabel } from "../../lib/platforms";
 
 // Scroll position + how many items were loaded when we left, so returning via
@@ -425,9 +425,12 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
       {gamesQuery.isError && (
         <div
           role="alert"
-          className="mb-3 rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-sm text-red-400"
+          className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-sm text-red-400"
         >
-          {gamesError}
+          <span className="break-words">{gamesError}</span>
+          <Button variant="ghost" onClick={() => void gamesQuery.refetch()}>
+            Retry
+          </Button>
         </div>
       )}
 

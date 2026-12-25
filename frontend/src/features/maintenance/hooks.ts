@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api";
 import type { Diagnostics } from "../../types";
 
@@ -62,6 +62,9 @@ export function useDiagnosticsLogs(level: string, limit: number = 200) {
   return useQuery({
     queryKey: ["diagnostics-logs", { limit, level }],
     queryFn: () => api.diagnosticsLogs(limit, level),
+    // keep the previous level's lines on screen while the new level loads,
+    // instead of blanking to "Loading…"
+    placeholderData: keepPreviousData,
   });
 }
 

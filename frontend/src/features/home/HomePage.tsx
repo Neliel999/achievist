@@ -226,7 +226,7 @@ export function HomePage() {
 
   if (accountsQuery.isError) {
     return (
-      <Surface className="p-6 text-center">
+      <Surface role="alert" className="p-6 text-center">
         <div className="text-sm font-semibold text-slate-200">Could not load accounts</div>
         <p className="mt-1 break-words text-xs text-muted">
           {accountsQuery.error instanceof ApiError ? accountsQuery.error.message : "Could not load accounts"}
@@ -269,7 +269,7 @@ export function HomePage() {
       </motion.div>
 
       {milestonesQuery.isError ? (
-        <Surface className="p-4 text-sm text-red-300">
+        <Surface role="alert" className="p-4 text-sm text-red-300">
           {milestonesQuery.error instanceof ApiError
             ? milestonesQuery.error.message
             : "Could not load milestones"}
@@ -299,7 +299,7 @@ export function HomePage() {
       )}
 
       {quickWinsQuery.isError ? (
-        <Surface className="p-4 text-sm text-red-300">
+        <Surface role="alert" className="p-4 text-sm text-red-300">
           {quickWinsQuery.error instanceof ApiError ? quickWinsQuery.error.message : "Could not load quick wins"}
         </Surface>
       ) : quickWins.length > 0 && (
@@ -338,7 +338,7 @@ export function HomePage() {
       )}
 
       {chaseQuery.isError ? (
-        <Surface className="p-4 text-sm text-red-300">
+        <Surface role="alert" className="p-4 text-sm text-red-300">
           {chaseQuery.error instanceof ApiError ? chaseQuery.error.message : "Could not load chase list"}
         </Surface>
       ) : chaseList.length > 0 && (
