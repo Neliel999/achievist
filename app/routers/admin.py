@@ -101,7 +101,10 @@ async def sgdb_search(q: str, _user: dict = Depends(require_user)):
 @router.post("/api/sgdb-set", response_model=StatusOk)
 async def sgdb_set(platform_game_id: int, url: str, _user: dict = Depends(require_user)):
     """Manually set the SGDB cover URL for a game."""
-    await art_service.set_sgdb_cover(platform_game_id, url)
+    try:
+        await art_service.set_sgdb_cover(platform_game_id, url)
+    except ServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail) from e
     return {"status": "ok"}
 
 
