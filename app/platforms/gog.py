@@ -34,19 +34,19 @@ import httpx
 
 from app import config
 from app.platforms import gog_auth
-from app.db.accounts import (
+from app.db.repositories.accounts import (
     delete_other_accounts_for_platform,
     set_account_credentials,
     upsert_linked_account,
 )
-from app.db.achievements import upsert_achievement, upsert_user_achievement
-from app.db.games import (
+from app.db.repositories.achievements import upsert_achievement, upsert_user_achievement
+from app.db.repositories.games import (
     get_platform_game_by_key,
     set_gog_client_id,
     upsert_platform_game,
     upsert_user_game,
 )
-from app.db.repair import repair_legacy_gog_exophase_rows
+from app.db.repositories.repair import repair_legacy_gog_exophase_rows
 from app.http import make_client
 from app.platforms.base import Platform
 

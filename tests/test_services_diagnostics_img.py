@@ -8,7 +8,7 @@ mapping and call order (no HTTP, no Postgres, no network).
 import pytest
 
 from app import imgproxy, logbuf
-from app.db import accounts as accounts_db
+from app.db.repositories import accounts as accounts_db
 from app.services import ServiceError
 from app.services import diagnostics as diagnostics_service
 from app.services import img as img_service

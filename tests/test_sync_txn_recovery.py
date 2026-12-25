@@ -18,8 +18,8 @@ Every credential below is a throwaway stub.
 import pytest
 
 from app import auth, sync
-from app.db.accounts import upsert_account
-from app.db.users import create_user
+from app.db.repositories.accounts import upsert_account
+from app.db.repositories.users import create_user
 from app.sync import SyncService
 from tests.conftest import requires_db
 

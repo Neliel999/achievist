@@ -4,7 +4,7 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 
 from app import auth
 from app.db import get_pool
-from app.db.users import (
+from app.db.repositories.users import (
     count_users,
     create_user,
     delete_session,

@@ -1,5 +1,5 @@
 """
-Tests for app.db.achievements.dedupe_stored_achievements (called from
+Tests for app.db.repositories.achievements.dedupe_stored_achievements (called from
 app.platforms.exophase's sync) — cleans up duplicate achievement rows left
 in the database from before the _dedupe_awards() fix existed (EA sometimes
 lists the same achievement twice under different numeric ids; games already
@@ -8,10 +8,10 @@ incremental sync skips re-scraping once counts already match).
 """
 
 from app.db import fetch
-from app.db.accounts import upsert_linked_account
-from app.db.achievements import dedupe_stored_achievements, upsert_achievement, upsert_user_achievement
-from app.db.games import upsert_platform_game
-from app.db.users import create_user
+from app.db.repositories.accounts import upsert_linked_account
+from app.db.repositories.achievements import dedupe_stored_achievements, upsert_achievement, upsert_user_achievement
+from app.db.repositories.games import upsert_platform_game
+from app.db.repositories.users import create_user
 from tests.conftest import requires_db
 
 pytestmark = requires_db

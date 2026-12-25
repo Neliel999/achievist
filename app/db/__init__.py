@@ -1,36 +1,49 @@
-"""Database layer, one module per aggregate.
+"""Database layer, split CQRS-lite into aggregates (writes) and screen reads.
 
 THE RULE: every SQL statement in the app lives in this package. Nothing
-outside ``app/db`` may call ``conn.execute``/``conn.cursor`` or hold a SQL
-string — routers, services, jobs and platform modules call the named
-functions below instead (orchestration belongs to ``app/services``, which
-also never writes SQL). grep guards this:
+outside ``app/db`` may call ``conn.execute``/``conn.cursor``/``fetch``/
+``fetchrow`` or hold a SQL string — routers, services, jobs and platform
+modules call the named functions below instead (orchestration belongs to
+``app/services``, which also never writes SQL).
+``tests/test_services.py::test_no_sql_outside_app_db`` guards this on the
+AST (call names and SQL-looking string literals), which is stricter than the
+old grep — it also catches ``await fetchrow(conn, "SELECT …")``.
 
-    grep -rn "await conn.execute\\|cursor()" app --include=*.py   # only app/db
+The connection pool and the two row-fetching helpers live here. The tables
+are split along the write/read line — aggregates live in ``repositories``
+(writes and lookups by identity), while per-screen reads live in ``queries``
+(read models shaped for the page/API response):
 
-The connection pool and the two row-fetching helpers live here; every query
-lives in the submodule named after the thing it is about:
+``repositories/`` (aggregate writes and identity lookups):
 
 - ``users``:        users, sessions, the shared display profile
 - ``accounts``:     linked platform accounts, credentials, account status,
                     sync_run bookkeeping
-- ``games``:        the platform_games/user_games catalog, IGDB refs and the
-                    games list/detail queries (deck, game page, want-to-play)
-- ``achievements``: achievements, per-account unlocks, guide links, search
-- ``canonical``:    canonical games and cross-platform grouping
-- ``art``:          cover/portrait/icon art overrides
-- ``leaderboard``:  Achievist Points, shared games, game comparison
+- ``games``:        platform_games/user_games catalog writes, IGDB/HLTB/GOG
+                    enrichment worklists, game identity lookups
+- ``achievements``: achievement/unlock writes, guide links, icon maintenance
+- ``canonical``:    canonical games, cross-platform grouping and dismissals
+- ``art``:          cover/portrait/icon art overrides and enrichment worklists
+- ``admin``:        cross-aggregate admin maintenance writes (clear/reset/delete
+                    sweeps; the admin tools' reads live in ``queries/admin``)
+- ``repair``:       one-off repairs for legacy/bad rows
+
+``queries/`` (per-screen reads):
+
+- ``games``:        library deck/games page, game detail and achievement reads
+- ``achievements``: achievement library search
 - ``summary``:      home-page summary tiles
 - ``statistics``:   statistics page, milestones, chase list, activity feed
-- ``admin``:        maintenance actions, Xbox dedupe tooling, diagnostics
+- ``leaderboard``:  Achievist Points, shared games, game comparison
+- ``admin``:        admin tooling, Xbox dedupe and diagnostics reads
 - ``export``:       self-service user data export
-- ``repair``:       one-off repairs for legacy/bad rows
 
 Import from the owning submodule — nothing is re-exported here, so the layout
 stays the single source of truth:
 
     from app.db import get_pool
-    from app.db.games import upsert_platform_game
+    from app.db.repositories.games import upsert_platform_game
+    from app.db.queries.games import get_games_page
 """
 
 import logging

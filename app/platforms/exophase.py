@@ -5,7 +5,7 @@ from html.parser import HTMLParser
 
 import httpx
 
-from app.db.achievements import dedupe_stored_achievements
+from app.db.repositories.achievements import dedupe_stored_achievements
 from app.http import BROWSER_UA, make_client
 
 log = logging.getLogger(__name__)
@@ -437,9 +437,9 @@ async def sync_environment(
     from datetime import datetime
 
     from app import config
-    from app.db.accounts import delete_other_accounts_for_platform, upsert_linked_account
-    from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-    from app.db.games import upsert_platform_game, upsert_user_game
+    from app.db.repositories.accounts import delete_other_accounts_for_platform, upsert_linked_account
+    from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+    from app.db.repositories.games import upsert_platform_game, upsert_user_game
 
     if not player_id or not access_token:
         raise RuntimeError(

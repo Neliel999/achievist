@@ -14,12 +14,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import config, hltb as hltb_names
 from app.db import get_pool
-from app.db.admin import (
+from app.db.repositories.admin import (
     clear_exophase_icons,
     clear_hltb,
     reset_failed_igdb_ids,
 )
-from app.db.art import ART_FIELDS, set_game_art, set_sgdb_cover
+from app.db.repositories.art import ART_FIELDS, set_game_art, set_sgdb_cover
 from app.deps import require_admin, require_user
 from app.http import make_client
 from app.jobs import (

@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 
 from app import auth, config
-from app.db.users import create_user
+from app.db.repositories.users import create_user
 from app.main import app
 from app.platforms import exophase
 from tests.conftest import requires_db

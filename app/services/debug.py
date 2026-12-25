@@ -9,7 +9,7 @@ one service and map ServiceError onto HTTP.
 from app import config
 from app import http as http_mod
 from app.db import get_pool
-from app.db import admin as admin_db
+from app.db.queries import admin as admin_db
 from app.platforms import exophase, xbox, xbox_auth
 from app.services import ServiceError
 

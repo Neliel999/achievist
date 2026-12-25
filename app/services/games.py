@@ -10,8 +10,9 @@ monkeypatch either where it is defined.
 
 from app import grouping
 from app.db import get_pool
-from app.db import achievements as ach_db
-from app.db import games as games_db
+from app.db.queries import games as games_db
+from app.db.repositories import achievements as ach_db
+from app.db.repositories import games as games_repo
 from app.platforms import exophase
 from app.services import ServiceError
 
@@ -88,14 +89,14 @@ async def import_exophase_catalog(platform_game_id: int, alt_title: str | None =
     """
     pool = await get_pool()
     async with pool.connection() as conn:
-        game = await games_db.get_xbox_platform_game(conn, platform_game_id)
+        game = await games_repo.get_xbox_platform_game(conn, platform_game_id)
         if not game:
             raise ServiceError(404, "No xbox game with that id")
 
-        existing = await games_db.list_raw_achievement_names(conn, platform_game_id)
+        existing = await games_repo.list_raw_achievement_names(conn, platform_game_id)
         existing_slugs = {exophase.to_slug(a["name"]) for a in existing}
 
-        owner_ids = await games_db.list_xbox_owner_ids(conn, platform_game_id)
+        owner_ids = await games_repo.list_xbox_owner_ids(conn, platform_game_id)
         if not owner_ids:
             raise ServiceError(409, "No xbox account owns this game — nothing to attach imported rows to.")
 

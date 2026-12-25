@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app import auth, ratelimit
-from app.db import users as users_db
+from app.db.repositories import users as users_db
 from app.services import ServiceError
 from app.services import auth as auth_service
 

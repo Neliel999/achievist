@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from app import auth, ratelimit
 from app.db import get_pool
-from app.db import users as users_db
+from app.db.repositories import users as users_db
 from app.services import ServiceError
 
 

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 
 from app import backup, config, jobs
 from app.db import get_pool
-from app.db.export import get_user_export
+from app.db.queries.export import get_user_export
 from app.deps import get_sync_service, require_admin, require_user
 from app.sync import SyncService
 from app.schemas.ops import (

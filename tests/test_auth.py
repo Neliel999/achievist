@@ -14,8 +14,8 @@ import pytest
 
 from app import auth, config
 from app.db import fetchrow, get_pool, migrate_single_user_to_admin
-from app.db.accounts import upsert_account
-from app.db.users import create_user, get_user_by_username
+from app.db.repositories.accounts import upsert_account
+from app.db.repositories.users import create_user, get_user_by_username
 from app.main import app
 from app.schemas.auth import AuthLoginResponse, AuthSetupResponse, AuthStatus, SessionUser
 from app.schemas.common import StatusOk
@@ -280,7 +280,7 @@ async def test_migrate_single_user_to_admin_noop_when_env_password_already_in_ef
 async def test_migrate_single_user_to_admin_env_password_applies_to_any_admin(db_conn):
     """A setup-created install whose admin has another username (not
     'admin'): the supplied ADMIN_PASSWORD is applied to the admin row."""
-    from app.db.users import create_user
+    from app.db.repositories.users import create_user
 
     await create_user(db_conn, "boss", auth.hash_password("boss-pw-123"), is_admin=True)
     await db_conn.commit()
@@ -300,7 +300,7 @@ async def test_migrate_single_user_to_admin_env_password_without_admin_row_is_an
     changed nothing is how an operator ends up locked out)."""
     import logging
 
-    from app.db.users import create_user
+    from app.db.repositories.users import create_user
 
     await create_user(db_conn, "kid", auth.hash_password("kid-pw-123"), is_admin=False)
     await db_conn.commit()

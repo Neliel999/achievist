@@ -8,7 +8,7 @@ they are defined).
 """
 
 from app.db import get_pool
-from app.db import accounts as accounts_db
+from app.db.repositories import accounts as accounts_db
 from app.platforms import PLATFORMS
 from app.services import ServiceError
 

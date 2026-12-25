@@ -5,9 +5,9 @@ ServiceError to HTTP; the game matching and the DB writes live here.
 """
 
 from app.db import get_pool
-from app.db import achievements as ach_db
-from app.db import admin as admin_db
-from app.db import games as games_db
+from app.db.repositories import achievements as ach_db
+from app.db.queries import admin as admin_db
+from app.db.repositories import games as games_db
 from app.platforms import exophase
 from app.services import ServiceError
 

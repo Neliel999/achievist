@@ -15,9 +15,9 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 
 from app import auth, config, db, jobs, logbuf, redact
-from app.db.accounts import account_exists, upsert_account
-from app.db.repair import cleanup_legacy_xbox_achievement_data
-from app.db.users import get_first_admin_id
+from app.db.repositories.accounts import account_exists, upsert_account
+from app.db.repositories.repair import cleanup_legacy_xbox_achievement_data
+from app.db.repositories.users import get_first_admin_id
 from app.routers import (
     accounts as accounts_routes,
     admin as admin_routes,

@@ -9,24 +9,26 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import grouping, guide_links
 from app.db import get_pool
-from app.db.achievements import (
+from app.db.queries.achievements import search_achievements
+from app.db.repositories.achievements import (
     clear_guide_links,
     get_platform_game_guide_url,
-    search_achievements,
 )
-from app.db.canonical import (
+from app.db.repositories.canonical import (
     dismiss_group_pairs,
     get_grouping_suggestion_rows,
     group_games,
     list_dismissed_group_pairs,
     ungroup_games,
 )
-from app.db.games import (
+from app.db.queries.games import (
     get_game_detail,
     get_game_points_total,
     get_game_rarity_summary,
     get_psn_consoles,
     list_game_achievements,
+)
+from app.db.repositories.games import (
     owned_platform_game_ids,
     platform_game_exists,
 )
