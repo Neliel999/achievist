@@ -11,10 +11,10 @@ import httpx
 
 from app import auth
 from app.db import fetch, fetchrow
-from app.db.accounts import upsert_linked_account
-from app.db.achievements import upsert_achievement, upsert_user_achievement
-from app.db.games import upsert_platform_game, upsert_user_game
-from app.db.users import create_user
+from app.db.repositories.accounts import upsert_linked_account
+from app.db.repositories.achievements import upsert_achievement, upsert_user_achievement
+from app.db.repositories.games import upsert_platform_game, upsert_user_game
+from app.db.repositories.users import create_user
 from app.main import app
 from app.platforms import exophase
 from tests.conftest import requires_db

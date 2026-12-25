@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 
 from app import auth, config
-from app.db.users import create_user
+from app.db.repositories.users import create_user
 from app.main import app
 from app.platforms import exophase
 from tests.conftest import requires_db
@@ -130,3 +130,15 @@ async def test_exophase_debug_upstream_failure_is_502(monkeypatch, db_conn):
     assert "exophase unreachable" in resp.json()["detail"]
     # The access token must never leak into the error detail.
     assert "test-token" not in resp.json()["detail"]
+
+
+async def test_sgdb_set_rejects_non_http_url_with_400(db_conn):
+    """Regression guard: set_sgdb_cover's ServiceError(400) must surface as a
+    400 — the route initially shipped without the try/except, so a rejected
+    URL escaped the router as a 500."""
+    async with _client_for(db_conn, "sgdb_set_400", is_admin=False) as c:
+        resp = await c.post(
+            "/api/sgdb-set", params={"platform_game_id": 1, "url": "ftp://cdn/x.png"}
+        )
+    assert resp.status_code == 400
+    assert resp.json() == {"detail": "url must be empty (reset) or an http(s) URL"}

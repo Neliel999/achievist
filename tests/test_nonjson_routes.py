@@ -10,8 +10,8 @@ import httpx
 import pytest
 
 from app import auth
-from app.db.accounts import upsert_account
-from app.db.users import create_user
+from app.db.repositories.accounts import upsert_account
+from app.db.repositories.users import create_user
 from app.main import app
 from tests.conftest import requires_db
 

@@ -1,6 +1,6 @@
 """Cover/portrait/icon art overrides for a platform game."""
 
-from app.db import fetchrow
+from app.db import fetch, fetchrow
 
 
 # Per-game art override fields accepted by set_game_art / POST /api/art-set.
@@ -30,4 +30,33 @@ async def set_sgdb_cover(conn, platform_game_id: int, cover_url: str) -> None:
     await conn.execute(
         "UPDATE platform_games SET sgdb_cover_url = %s WHERE id = %s",
         (cover_url, platform_game_id),
+    )
+
+
+async def clear_sgdb_covers(conn) -> None:
+    """Drop every SGDB cover so the next enrichment pass re-fetches all of
+    them — used once after switching the SGDB source asset type, since
+    existing covers won't otherwise be revisited."""
+    await conn.execute(
+        "UPDATE platform_games SET sgdb_cover_url = NULL WHERE total_achievements > 0"
+    )
+
+
+async def list_games_missing_sgdb_cover(conn, retry_failed: bool = False, force: bool = False) -> list[dict]:
+    """Candidate games for the SGDB cover enrichment pass: everything with
+    achievements when force, else the ones with no cover (NULL, or the ''
+    failed-marker when retry_failed)."""
+    if force:
+        return await fetch(
+            conn,
+            "SELECT id, name FROM platform_games WHERE total_achievements > 0",
+        )
+    if retry_failed:
+        return await fetch(
+            conn,
+            "SELECT id, name FROM platform_games WHERE (sgdb_cover_url IS NULL OR sgdb_cover_url = '') AND total_achievements > 0",
+        )
+    return await fetch(
+        conn,
+        "SELECT id, name FROM platform_games WHERE sgdb_cover_url IS NULL AND total_achievements > 0",
     )

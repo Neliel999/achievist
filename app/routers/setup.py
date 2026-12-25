@@ -5,7 +5,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.db import get_pool
-from app.db.accounts import delete_other_accounts_for_platform, upsert_account
+from app.db.repositories.accounts import delete_other_accounts_for_platform, upsert_account
 from app.deps import require_admin, require_user
 from app.schemas.setup import (
     GogSetupResponse,

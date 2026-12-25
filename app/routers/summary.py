@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends
 
 from app.db import get_pool
-from app.db.summary import get_summary_by_platform, get_summary_last_syncs, get_summary_totals
+from app.db.queries.summary import get_summary_by_platform, get_summary_last_syncs, get_summary_totals
 from app.deps import require_user
 from app.schemas.summary import Summary
 

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app import auth
 from app.db import get_pool
-from app.db.users import (
+from app.db.repositories.users import (
     create_user,
     delete_user,
     get_user_by_username,

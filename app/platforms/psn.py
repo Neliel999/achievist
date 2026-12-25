@@ -6,9 +6,9 @@ from datetime import datetime
 import httpx
 
 from app import config
-from app.db.accounts import upsert_linked_account
-from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-from app.db.games import (
+from app.db.repositories.accounts import upsert_linked_account
+from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+from app.db.repositories.games import (
     get_psn_games_missing_trophy_details,
     upsert_platform_game,
     upsert_user_game,

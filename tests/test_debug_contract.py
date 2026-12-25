@@ -10,9 +10,9 @@ import httpx
 import pytest
 
 from app import auth, config
-from app.db.achievements import upsert_achievement
-from app.db.games import upsert_platform_game
-from app.db.users import create_user
+from app.db.repositories.achievements import upsert_achievement
+from app.db.repositories.games import upsert_platform_game
+from app.db.repositories.users import create_user
 from app.main import app
 from app.schemas.debug import ExophaseDebugResponse
 from tests.conftest import requires_db

@@ -17,7 +17,7 @@ import logging
 import httpx
 
 from app.db import fetch, fetchrow
-from app.db.users import create_user
+from app.db.repositories.users import create_user
 from app.platforms.xbox import XboxPlatform
 from app.platforms.xbox_auth import XboxTokens
 from tests.conftest import requires_db

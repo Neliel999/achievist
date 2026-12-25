@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from app import auth
-from app.db.users import create_user
+from app.db.repositories.users import create_user
 from app.main import app
 from app.schemas.common import StatusOk
 from app.schemas.users import Profile, User, UserListItem

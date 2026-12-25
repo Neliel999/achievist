@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from app import auth, config, logbuf
-from app.db.users import create_user
+from app.db.repositories.users import create_user
 from app.main import app
 from app.redact import PLACEHOLDER, scrub
 from app.schemas.diagnostics import Diagnostics, DiagnosticsLogLine, DiagnosticsLogs
@@ -368,8 +368,8 @@ async def test_stored_account_credential_is_redacted_in_the_response(db_conn, cl
     recognizable field name, the endpoint must still scrub it by value."""
     await _login(client, db_conn, "parent", is_admin=True)
 
-    from app.db.accounts import upsert_linked_account
-    from app.db.users import get_user_by_username
+    from app.db.repositories.accounts import upsert_linked_account
+    from app.db.repositories.users import get_user_by_username
     from psycopg.types.json import Jsonb
 
     parent = await get_user_by_username(db_conn, "parent")

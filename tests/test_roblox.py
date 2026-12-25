@@ -7,8 +7,8 @@ these run without real network access.
 import httpx
 
 from app.db import fetchrow
-from app.db.accounts import upsert_linked_account
-from app.db.users import create_user
+from app.db.repositories.accounts import upsert_linked_account
+from app.db.repositories.users import create_user
 from app.platforms.roblox import RobloxPlatform
 from tests.conftest import requires_db
 

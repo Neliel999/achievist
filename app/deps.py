@@ -7,7 +7,7 @@ them without importing the whole application.
 from fastapi import Cookie, Depends, HTTPException, Request
 
 from app.db import get_pool
-from app.db.users import get_session_user
+from app.db.repositories.users import get_session_user
 from app.sync import SyncService
 
 async def get_current_user(achievist_session: str | None = Cookie(None)) -> dict | None:

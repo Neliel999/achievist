@@ -14,7 +14,7 @@ import pytest
 from fastapi.routing import APIRoute
 
 from app import auth
-from app.db.users import create_user
+from app.db.repositories.users import create_user
 from app.deps import require_admin, require_user
 from app.main import app
 from tests.conftest import requires_db

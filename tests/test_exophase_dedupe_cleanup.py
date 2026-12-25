@@ -1,24 +1,23 @@
 """
-Tests for app.platforms.exophase.dedupe_stored_achievements — cleans up
-duplicate achievement rows left in the database from before the
-_dedupe_awards() fix existed (EA sometimes lists the same achievement twice
-under different numeric ids; games already synced before that fix keep
-their stale duplicates forever otherwise, since incremental sync skips
-re-scraping once counts already match).
+Tests for app.db.repositories.achievements.dedupe_stored_achievements (called from
+app.platforms.exophase's sync) — cleans up duplicate achievement rows left
+in the database from before the _dedupe_awards() fix existed (EA sometimes
+lists the same achievement twice under different numeric ids; games already
+synced before that fix keep their stale duplicates forever otherwise, since
+incremental sync skips re-scraping once counts already match).
 """
 
 from app.db import fetch
-from app.db.accounts import upsert_linked_account
-from app.db.achievements import upsert_achievement, upsert_user_achievement
-from app.db.games import upsert_platform_game
-from app.db.users import create_user
-from app.platforms.exophase import dedupe_stored_achievements
+from app.db.repositories.accounts import upsert_linked_account
+from app.db.repositories.achievements import dedupe_stored_achievements, upsert_achievement, upsert_user_achievement
+from app.db.repositories.games import upsert_platform_game
+from app.db.repositories.users import create_user
 from tests.conftest import requires_db
 
 pytestmark = requires_db
 
 
-async def test_dedupe_stored_achievements_keeps_unlocked_copy(db_conn):
+async def test_dedupe_keeps_unlocked_copy(db_conn):
     user = await create_user(db_conn, "parent", "x")
     linked_id = await upsert_linked_account(db_conn, user["id"], "ea", "ea")
     pg_id = await upsert_platform_game(db_conn, "ea", "a-way-out-origin", "A Way Out", None, 14)
@@ -50,7 +49,7 @@ async def test_dedupe_stored_achievements_keeps_unlocked_copy(db_conn):
     assert len(rows) == 2
 
 
-async def test_dedupe_stored_achievements_matches_despite_case_differences(db_conn):
+async def test_dedupe_matches_despite_case_differences(db_conn):
     """Ubisoft's duplicate copies differ in case/punctuation, e.g. "DIY" vs "Diy"."""
     pg_id = await upsert_platform_game(db_conn, "ubisoft", "far-cry-6-uplay", "Far Cry 6", None, 92)
 

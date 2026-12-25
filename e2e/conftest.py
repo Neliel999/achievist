@@ -58,10 +58,10 @@ os.environ["DATABASE_URL"] = {url!r}
 from datetime import datetime, timedelta
 from app import auth, config
 from app.db import apply_schema, get_pool
-from app.db.accounts import upsert_account
-from app.db.achievements import upsert_achievement, upsert_user_achievement
-from app.db.games import upsert_platform_game, upsert_user_game
-from app.db.users import create_user
+from app.db.repositories.accounts import upsert_account
+from app.db.repositories.achievements import upsert_achievement, upsert_user_achievement
+from app.db.repositories.games import upsert_platform_game, upsert_user_game
+from app.db.repositories.users import create_user
 
 config.DATABASE_URL = {url!r}
 
