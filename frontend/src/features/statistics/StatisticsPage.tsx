@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -20,8 +20,9 @@ import { RARITY_TIER_HEX } from "../../lib/rarity";
 import { Button, Surface } from "../../components/ui";
 import { ACCENT_PRESETS, useSettings } from "../../store/settingsStore";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
-import { api } from "../../api";
-import type { ProgressionPoint, Stats } from "../../types";
+import { ApiError } from "../../api";
+import type { ProgressionPoint } from "../../types";
+import { useStatistics } from "./hooks";
 
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -63,58 +64,30 @@ function Record({ label, value, sub }: { label: string; value: string; sub?: str
   );
 }
 
-/**
- * The page has three distinct states. Keeping them apart matters: a `null`
- * stats value used to double as "loading", so a failed request rendered the
- * loading text forever with no way to recover.
- */
-type LoadState =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "ok"; stats: Stats };
-
 export function StatisticsPage() {
-  const [state, setState] = useState<LoadState>({ status: "loading" });
   const [year, setYear] = useState<number | "all">("all");
   // SVG chart colors need a real color, not a var — take it from the accent preset.
   const accentHex = ACCENT_PRESETS[useSettings((s) => s.accent)]?.accent ?? "#5b8cff";
+  const { data: stats, isPending, isError, error, refetch } = useStatistics();
 
-  // api.* throws on a non-2xx response, so any backend failure lands in the
-  // error state with the server's message instead of a permanent spinner.
-  async function load() {
-    setState({ status: "loading" });
-    try {
-      const stats = await api.statistics();
-      setState({ status: "ok", stats });
-    } catch (e) {
-      setState({ status: "error", message: e instanceof Error ? e.message : String(e) });
-    }
-  }
+  const achievementsChart = useMemo(() => (stats ? chartData(stats.progression, year) : []), [stats, year]);
+  const pointsChart = useMemo(() => (stats ? chartData(stats.points_progression, year) : []), [stats, year]);
 
-  useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  if (isPending) return <div className="py-16 text-center text-muted">Loading statistics…</div>;
 
-  const loaded = state.status === "ok" ? state.stats : null;
-  const achievementsChart = useMemo(() => (loaded ? chartData(loaded.progression, year) : []), [loaded, year]);
-  const pointsChart = useMemo(() => (loaded ? chartData(loaded.points_progression, year) : []), [loaded, year]);
-
-  if (state.status === "loading") return <div className="py-16 text-center text-muted">Loading statistics…</div>;
-
-  if (state.status === "error") {
+  if (isError || !stats) {
     return (
       <Surface className="p-6 text-center">
         <div className="text-sm font-semibold text-slate-200">Could not load statistics</div>
-        <p className="mt-1 break-words text-xs text-muted">{state.message}</p>
-        <Button variant="ghost" className="mt-4" onClick={() => void load()}>
+        <p className="mt-1 break-words text-xs text-muted">
+          {error instanceof ApiError ? error.message : "Could not load statistics"}
+        </p>
+        <Button variant="ghost" className="mt-4" onClick={() => void refetch()}>
           Retry
         </Button>
       </Surface>
     );
   }
-
-  const stats = state.stats;
   const g = stats.general;
   const num = (k: keyof typeof g) => Number(g[k] ?? 0);
   const platforms = stats.platforms
