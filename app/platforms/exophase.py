@@ -275,6 +275,12 @@ class ExophaseService:
     async def _iter_game_batches(self, client: httpx.AsyncClient):
         """Yield pages of the player's games list until exhausted."""
         page = 1
+        # The games-list endpoint is the one call Exophase auth exists for:
+        # it needs the ACCESS_TOKEN cookie (the free functions this class
+        # replaced built it explicitly on every page request).
+        req_headers = self.headers()
+        if self.access_token:
+            req_headers["Cookie"] = f"ACCESS_TOKEN={self.access_token}"
         while True:
             resp = await client.get(
                 f"{API}/public/player/{self.player_id}/games",
@@ -282,7 +288,7 @@ class ExophaseService:
                     "page": page, "environment": self.environment,
                     "sort": 1, "showHidden": 0, "query": "",
                 },
-                headers=self.headers(),
+                headers=req_headers,
             )
             if resp.status_code != 200:
                 log.warning(
