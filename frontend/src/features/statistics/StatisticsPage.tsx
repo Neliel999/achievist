@@ -21,6 +21,7 @@ import { Button, Surface } from "../../components/ui";
 import { ACCENT_PRESETS, useSettings } from "../../store/settingsStore";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { ApiError } from "../../api";
+import { CachedDataWarning } from "../../components/QueryState";
 import type { ProgressionPoint } from "../../types";
 import { useStatistics } from "./hooks";
 
@@ -101,6 +102,7 @@ export function StatisticsPage() {
 
   return (
     <div className="space-y-6">
+      {isError && <CachedDataWarning />}
       {/* headline tiles */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
         <Tile icon={<Trophy size={15} />} label="Unlocked" value={num("unlocked").toLocaleString()} />

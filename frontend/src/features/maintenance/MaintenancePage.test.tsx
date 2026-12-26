@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BackupsResponse, Diagnostics, DiagnosticsLogs, UserListItem } from "../../types";
 
@@ -26,7 +27,7 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so the modules under test pick up the stub
 const { api, ApiError } = await import("../../api");
-const { createQueryWrapper } = await import("../../lib/queryClient");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { MaintenancePage } = await import("./MaintenancePage");
 
 const USERS: UserListItem[] = [
@@ -111,6 +112,22 @@ describe("MaintenancePage", () => {
     render(<MaintenancePage />, { wrapper: createQueryWrapper() });
 
     expect(await screen.findByText("Could not load backups.")).toBeInTheDocument();
+  });
+
+  it("keeps the cached backups list when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    render(<MaintenancePage />, { wrapper: createQueryWrapper(client) });
+    expect(await screen.findByText("backup-1.sql.gz")).toBeInTheDocument();
+
+    vi.mocked(api.backups).mockRejectedValueOnce(new ApiError(500, "network down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["backups"] });
+    });
+
+    expect(screen.getByText("backup-1.sql.gz")).toBeInTheDocument();
+    // findByText: the failed refetch lands asynchronously after invalidation
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("network down")).not.toBeInTheDocument();
   });
 
   it("shows the diagnostics error when the diagnostics query fails", async () => {

@@ -88,5 +88,7 @@ describe("GameComparePage", () => {
 
     expect(await screen.findByText("comparison unavailable")).toBeInTheDocument();
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    // the full error must be announced to assistive tech
+    expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 });

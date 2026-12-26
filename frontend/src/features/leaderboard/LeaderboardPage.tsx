@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Crown, Medal, Trophy, Gamepad2, CheckCircle2, Swords, Activity, Search } from "lucide-react";
-import { ApiError } from "../../api";
+import { CachedDataWarning, QueryError } from "../../components/QueryState";
 import type { FamilyUnlockEvent, LeaderboardEntry, SharedGame } from "../../types";
 import { fmtNum, fmtRelative } from "../../lib/format";
 import { platformLabel } from "../../lib/platforms";
@@ -210,8 +210,12 @@ export function LeaderboardPage() {
   } = useSharedGames();
   // false: the app shell owns the feed's poller — a second interval here
   // would run an offset timer (refetchInterval is per-observer).
-  const { data: activityFeed, isPending: activityPending, isError: activityFailed } =
-    useFamilyActivityFeed(false);
+  const {
+    data: activityFeed,
+    isPending: activityPending,
+    isError: activityFailed,
+    error: activityError,
+  } = useFamilyActivityFeed(false);
   const activityEvents = activityFeed ?? [];
   const activityLoaded = !activityPending;
 
@@ -260,13 +264,13 @@ export function LeaderboardPage() {
             <Activity size={15} className="text-faint" /> Family Activity
           </div>
           {activityFailed && activityFeed === undefined ? (
-            <div role="alert" className="py-6 text-center text-sm text-red-300">
-              Couldn't load recent activity.
-            </div>
+            <QueryError
+              error={activityError}
+              fallback="Couldn't load recent activity."
+              className="py-6 text-center"
+            />
           ) : activityFailed ? (
-            <div className="py-1 text-center text-xs text-red-300">
-              Couldn't refresh activity — showing the last loaded feed.
-            </div>
+            <CachedDataWarning className="py-1" />
           ) : activityEvents.length === 0 ? (
             <div className="py-6 text-center text-sm text-muted">
               No recent activity yet — achievements will show up here as they're unlocked.
@@ -313,22 +317,29 @@ export function LeaderboardPage() {
             " only the unlocks earned inside it, so milestone awards sit that one out."}
       </p>
 
-      {leaderboardFailed ? (
-        <Surface role="alert" className="p-6 text-center text-sm text-red-300">
-          {leaderboardError instanceof ApiError
-            ? leaderboardError.message
-            : "Couldn't load the leaderboard."}
-        </Surface>
-      ) : !data ? (
-        <div className="py-8 text-center text-muted">Loading…</div>
-      ) : !data.you_share ? (
-        <Surface variant="accent" className="mb-5 px-4 py-3 text-sm text-slate-200">
-          You're not sharing your stats yet — turn on <strong>Compare achievements with family</strong>{" "}
-          from your profile (click your avatar above) so you show up for everyone else too.
-        </Surface>
-      ) : null}
+      {!data ? (
+        leaderboardFailed ? (
+          <QueryError
+            error={leaderboardError}
+            fallback="Couldn't load the leaderboard."
+            className="py-8 text-center"
+          />
+        ) : (
+          <div className="py-8 text-center text-muted">Loading…</div>
+        )
+      ) : (
+        <>
+          {leaderboardFailed && <CachedDataWarning className="mb-3" />}
+          {!data.you_share ? (
+            <Surface variant="accent" className="mb-5 px-4 py-3 text-sm text-slate-200">
+              You're not sharing your stats yet — turn on <strong>Compare achievements with family</strong>{" "}
+              from your profile (click your avatar above) so you show up for everyone else too.
+            </Surface>
+          ) : null}
+        </>
+      )}
 
-      {data && !leaderboardFailed && (
+      {data && (
         sortedEntries.length === 0 ? (
           <Surface className="p-6 text-center text-sm text-muted">
             No data yet — connect and sync a platform to get on the board.
@@ -374,30 +385,37 @@ export function LeaderboardPage() {
         Games two or more of you own, with who's furthest ahead on each.
       </p>
 
-      {sharedGamesFailed ? (
-        <Surface role="alert" className="p-6 text-center text-sm text-red-300">
-          {sharedGamesError instanceof ApiError
-            ? sharedGamesError.message
-            : "Couldn't load shared games."}
-        </Surface>
-      ) : !gamesData ? (
-        <div className="py-8 text-center text-muted">Loading…</div>
-      ) : filteredSharedGames.length === 0 ? (
-        <Surface className="p-6 text-center text-sm text-muted">
-          {gamesData.games.length === 0
-            ? "No shared games yet — once two of you own the same game, it'll show up here."
-            : "No shared games match your search/filter."}
-        </Surface>
+      {!gamesData ? (
+        sharedGamesFailed ? (
+          <QueryError
+            error={sharedGamesError}
+            fallback="Couldn't load shared games."
+            className="py-8 text-center"
+          />
+        ) : (
+          <div className="py-8 text-center text-muted">Loading…</div>
+        )
       ) : (
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          {filteredSharedGames.map((g) => (
-            <SharedGameRow
-              key={g.platform_game_id}
-              game={g}
-              onCompare={() => navigate(`/leaderboard/games/${g.platform_game_id}`)}
-            />
-          ))}
-        </div>
+        <>
+          {sharedGamesFailed && <CachedDataWarning className="mb-3" />}
+          {filteredSharedGames.length === 0 ? (
+            <Surface className="p-6 text-center text-sm text-muted">
+              {gamesData.games.length === 0
+                ? "No shared games yet — once two of you own the same game, it'll show up here."
+                : "No shared games match your search/filter."}
+            </Surface>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {filteredSharedGames.map((g) => (
+                <SharedGameRow
+                  key={g.platform_game_id}
+                  game={g}
+                  onCompare={() => navigate(`/leaderboard/games/${g.platform_game_id}`)}
+                />
+              ))}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

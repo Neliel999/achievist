@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   FamilyUnlockEvent,
@@ -29,7 +30,7 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so the modules under test pick up the stub
 const { api, ApiError } = await import("../../api");
-const { createQueryWrapper } = await import("../../lib/queryClient");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { LeaderboardPage } = await import("./LeaderboardPage");
 
 const entry = (over: Partial<LeaderboardEntry> = {}): LeaderboardEntry => ({
@@ -142,6 +143,31 @@ describe("LeaderboardPage data", () => {
     setup();
 
     expect(await screen.findByText("games unavailable")).toBeInTheDocument();
+  });
+
+  it("keeps the cached content on screen when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    render(
+      <MemoryRouter>
+        <LeaderboardPage />
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper(client) },
+    );
+    expect(await screen.findByText("Hades")).toBeInTheDocument();
+
+    // both background refetches fail while the cached data is still displayed
+    vi.mocked(api.leaderboard).mockRejectedValueOnce(new ApiError(500, "leaderboard down"));
+    vi.mocked(api.sharedGames).mockRejectedValueOnce(new ApiError(503, "games unavailable"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["leaderboard"] });
+      await client.invalidateQueries({ queryKey: ["shared-games"] });
+    });
+
+    // content stays, with the quiet warning instead of the full errors
+    expect(await screen.findAllByText("Couldn't refresh — showing cached data.")).toHaveLength(2);
+    expect(screen.getByText("Hades")).toBeInTheDocument();
+    expect(screen.queryByText("leaderboard down")).not.toBeInTheDocument();
+    expect(screen.queryByText("games unavailable")).not.toBeInTheDocument();
   });
 
   it("renders the accumulated family-activity feed newest-first", async () => {

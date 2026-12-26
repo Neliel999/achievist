@@ -94,6 +94,8 @@ describe("AchievementsPage", () => {
 
     expect(await screen.findByText(/Internal Server Error/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    // the full error must be announced to assistive tech
+    expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText(/No achievements match/)).not.toBeInTheDocument();
   });
 });

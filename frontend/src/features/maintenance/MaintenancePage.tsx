@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CachedDataWarning, QueryError } from "../../components/QueryState";
 import {
   Copy,
   DatabaseBackup,
@@ -11,7 +12,6 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { ApiError } from "../../api";
 import type { DiagnosticsLogLine, UserListItem } from "../../types";
 import { fmtBytes, fmtRelative } from "../../lib/format";
 import { useToast } from "../../lib/toast";
@@ -107,17 +107,13 @@ function FamilySection() {
         <div className="mb-4 space-y-2">
           {users.data === undefined ? (
             users.isError ? (
-              <div role="alert" className="text-sm text-red-400">
-                {users.error instanceof ApiError ? users.error.message : "Could not load family accounts."}
-              </div>
+              <QueryError error={users.error} fallback="Could not load family accounts." />
             ) : (
               <div className="text-sm text-faint">Loading…</div>
             )
           ) : (
             <>
-              {users.isError && (
-                <div className="text-xs text-red-400">Couldn't refresh — showing the cached list.</div>
-              )}
+              {users.isError && <CachedDataWarning />}
               {users.data.map((u) => (
               <div key={u.id} className="flex items-center justify-between gap-3 rounded-lg bg-ink-900/50 px-3 py-2">
                 <div className="flex min-w-0 items-center gap-2">
@@ -291,16 +287,19 @@ function BackupsSection() {
         </button>
 
         <div className="mt-4 divide-y divide-line">
-          {backupsQuery.isError ? (
-            <div role="alert" className="py-2 text-sm text-red-400">
-              {backupsQuery.error instanceof ApiError ? backupsQuery.error.message : "Could not load backups."}
-            </div>
-          ) : backups === undefined ? (
-            <div className="py-2 text-sm text-faint">Loading…</div>
-          ) : backups.backups.length === 0 ? (
-            <div className="py-2 text-sm text-faint">No backups yet.</div>
+          {backups === undefined ? (
+            backupsQuery.isError ? (
+              <QueryError error={backupsQuery.error} fallback="Could not load backups." className="py-2" />
+            ) : (
+              <div className="py-2 text-sm text-faint">Loading…</div>
+            )
           ) : (
-            backups.backups.map((b) => (
+            <>
+              {backupsQuery.isError && <CachedDataWarning className="py-2" />}
+              {backups.backups.length === 0 ? (
+                <div className="py-2 text-sm text-faint">No backups yet.</div>
+              ) : (
+                backups.backups.map((b) => (
               <div key={b.filename} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0">
                   <div className="truncate text-sm text-slate-200">{b.filename}</div>
@@ -325,7 +324,9 @@ function BackupsSection() {
                   </button>
                 </div>
               </div>
-            ))
+                ))
+              )}
+            </>
           )}
         </div>
       </Surface>
@@ -419,26 +420,27 @@ function DiagnosticsSection() {
           )}
         </div>
 
-        {info.isError && (
-          <div role="alert" className="mt-3 text-sm text-red-400">
-            {info.error instanceof ApiError ? info.error.message : "Could not load diagnostics."}
-          </div>
-        )}
+        {info.isError &&
+          (info.data === undefined ? (
+            <QueryError error={info.error} fallback="Could not load diagnostics." className="mt-3" />
+          ) : (
+            <CachedDataWarning className="mt-3" />
+          ))}
 
-        <pre
-          role={logs.isError ? "alert" : undefined}
-          className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-900/70 p-3 text-[11px] leading-relaxed text-slate-300"
-        >
-          {logs.isError
-            ? logs.error instanceof ApiError
-              ? logs.error.message
-              : "Could not load diagnostics logs."
-            : lines === undefined
-              ? "Loading…"
-              : lines.length === 0
-                ? `Nothing logged at ${level} or above yet.`
-                : lines.map(fmtLogLine).join("\n")}
-        </pre>
+        {logs.isError && logs.data === undefined ? (
+          <QueryError error={logs.error} fallback="Could not load diagnostics logs." className="mt-3" />
+        ) : (
+          <>
+            {logs.isError && <CachedDataWarning className="mt-2" />}
+            <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-900/70 p-3 text-[11px] leading-relaxed text-slate-300">
+              {lines === undefined
+                ? "Loading…"
+                : lines.length === 0
+                  ? `Nothing logged at ${level} or above yet.`
+                  : lines.map(fmtLogLine).join("\n")}
+            </pre>
+          </>
+        )}
       </Surface>
     </div>
   );

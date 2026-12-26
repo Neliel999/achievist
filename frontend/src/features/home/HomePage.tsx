@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import { ChevronDown, Crown, Gamepad2, History, Medal, Target, Trophy, Zap } from "lucide-react";
 import { ApiError } from "../../api";
+import { CachedDataWarning, QueryError } from "../../components/QueryState";
 import { platformLabel } from "../../lib/platforms";
 import { fmtDate, fmtRelative } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
@@ -268,27 +269,32 @@ export function HomePage() {
         </p>
       </motion.div>
 
-      {milestonesQuery.isError && !milestones ? (
-        <Surface role="alert" className="p-4 text-sm text-red-300">
-          {milestonesQuery.error instanceof ApiError
-            ? milestonesQuery.error.message
-            : "Could not load milestones"}
-        </Surface>
-      ) : milestones ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <MilestoneTrackCard
-            label="Achievement milestones"
-            unit={(n) => (n === 1 ? "achievement" : "achievements")}
-            icon={<Medal size={13} />}
-            track={milestones.achievements}
-          />
-          <MilestoneTrackCard
-            label="Mastered-game milestones"
-            unit={(n) => (n === 1 ? "game mastered" : "games mastered")}
-            icon={<Crown size={13} />}
-            track={milestones.mastered}
-          />
-        </div>
+      {accountsQuery.isError && <CachedDataWarning />}
+
+      {milestones ? (
+        <>
+          {milestonesQuery.isError && <CachedDataWarning className="mb-3" />}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <MilestoneTrackCard
+              label="Achievement milestones"
+              unit={(n) => (n === 1 ? "achievement" : "achievements")}
+              icon={<Medal size={13} />}
+              track={milestones.achievements}
+            />
+            <MilestoneTrackCard
+              label="Mastered-game milestones"
+              unit={(n) => (n === 1 ? "game mastered" : "games mastered")}
+              icon={<Crown size={13} />}
+              track={milestones.mastered}
+            />
+          </div>
+        </>
+      ) : milestonesQuery.isError ? (
+        <QueryError
+          error={milestonesQuery.error}
+          fallback="Could not load milestones"
+          className="p-4"
+        />
       ) : null}
 
       {nothingTracked && (
@@ -299,10 +305,15 @@ export function HomePage() {
       )}
 
       {quickWinsQuery.isError && !quickWinsQuery.data ? (
-        <Surface role="alert" className="p-4 text-sm text-red-300">
-          {quickWinsQuery.error instanceof ApiError ? quickWinsQuery.error.message : "Could not load quick wins"}
-        </Surface>
-      ) : quickWins.length > 0 && (
+        <QueryError
+          error={quickWinsQuery.error}
+          fallback="Could not load quick wins"
+          className="p-4"
+        />
+      ) : (
+        <>
+          {quickWinsQuery.isError && <CachedDataWarning className="mb-3" />}
+          {quickWins.length > 0 && (
         <Surface className="p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Zap size={15} className="text-faint" /> Quick wins
@@ -334,14 +345,21 @@ export function HomePage() {
               </button>
             ))}
           </div>
-        </Surface>
+          </Surface>
+          )}
+        </>
       )}
 
       {chaseQuery.isError && !chaseQuery.data ? (
-        <Surface role="alert" className="p-4 text-sm text-red-300">
-          {chaseQuery.error instanceof ApiError ? chaseQuery.error.message : "Could not load chase list"}
-        </Surface>
-      ) : chaseList.length > 0 && (
+        <QueryError
+          error={chaseQuery.error}
+          fallback="Could not load chase list"
+          className="p-4"
+        />
+      ) : (
+        <>
+          {chaseQuery.isError && <CachedDataWarning className="mb-3" />}
+          {chaseList.length > 0 && (
         <Surface className="p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
@@ -379,7 +397,9 @@ export function HomePage() {
               </button>
             ))}
           </div>
-        </Surface>
+          </Surface>
+          )}
+        </>
       )}
     </div>
   );

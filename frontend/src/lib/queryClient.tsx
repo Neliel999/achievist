@@ -25,12 +25,13 @@ export const queryClient = new QueryClient({ defaultOptions: appQueryDefaults })
 /**
  * A fresh client per test render, so cached state never leaks between tests
  * (the singleton must stay untouched by unit tests). Usage:
- * `render(<X/>, { wrapper: createQueryWrapper() })`.
+ * `render(<X/>, { wrapper: createQueryWrapper() })`; pass a client when the
+ * test needs to drive it (e.g. invalidateQueries to simulate a failed
+ * background refetch over cached data).
  */
-export function createQueryWrapper() {
-  const testClient = new QueryClient({ defaultOptions: appQueryDefaults });
+export function createQueryWrapper(client = new QueryClient({ defaultOptions: appQueryDefaults })) {
   const Wrapper = ({ children }: PropsWithChildren) => (
-    <QueryClientProvider client={testClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   return Wrapper;
 }

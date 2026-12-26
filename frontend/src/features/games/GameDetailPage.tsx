@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Trophy, Clock, Calendar, Coins, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud, Timer } from "lucide-react";
 import { ApiError } from "../../api";
+import { CachedDataWarning } from "../../components/QueryState";
 import type { ImportExophaseCatalogResponse } from "../../types";
 import { fmtPlaytime, fmtDate, fmtNum, fmtHours } from "../../lib/format";
 import { PlatformBadge } from "../../components/PlatformBadge";
@@ -360,9 +361,7 @@ export function GameDetailPage() {
             ) : achsQuery.isPending ? (
               <div className="py-10 text-center text-muted">Loading achievements…</div>
             ) : achsQuery.isError ? (
-              <div className="py-2 text-center text-xs text-red-400">
-                Couldn't refresh — showing cached achievements.
-              </div>
+              <CachedDataWarning className="py-2 text-center" />
             ) : !achs || achs.length === 0 ? (
               <div className="py-10 text-center text-muted">No achievement details stored.</div>
             ) : visibleAchs && visibleAchs.length === 0 ? (

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { RefreshCw, Trash2, Plus, CheckCircle2, AlertCircle } from "lucide-react";
 import { ApiError } from "../../api";
+import { CachedDataWarning } from "../../components/QueryState";
 import type { Account, PlatformSchema } from "../../types";
 import { platformLabel } from "../../lib/platforms";
 import { fmtRelative } from "../../lib/format";
@@ -59,9 +60,7 @@ export function AccountsPage() {
           Array.from({ length: 6 }).map((_, i) => <AccountCardSkeleton key={i} />)
         ) : (
           <>
-            {error && (
-              <div className="text-xs text-red-400">Couldn't refresh — showing cached data.</div>
-            )}
+            {error && <CachedDataWarning />}
             {(platformsQuery.data ?? []).map((schema) => {
           const acct = byPlatform.get(schema.key);
           return (

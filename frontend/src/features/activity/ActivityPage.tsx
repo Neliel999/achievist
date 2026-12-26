@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Flame, Clock, Trophy } from "lucide-react";
 import { ApiError } from "../../api";
+import { CachedDataWarning } from "../../components/QueryState";
 import { fmtPlaytime, fmtDate, fmtRelative } from "../../lib/format";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { PlatformBadge } from "../../components/PlatformBadge";
@@ -120,6 +121,7 @@ export function ActivityPage() {
 
   return (
     <div className="space-y-5">
+      {query.isError && <CachedDataWarning />}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard icon={<Flame size={18} />} value={`${data.current_streak}`} label="Current streak (days)" />
         <StatCard icon={<Flame size={18} />} value={`${data.longest_streak}`} label="Longest streak (days)" />

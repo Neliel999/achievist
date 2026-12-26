@@ -44,7 +44,11 @@ export function GameComparePage() {
         </div>
 
         <div className="overflow-x-auto">
-          {errorMessage && <div className="p-4 text-sm text-red-300">{errorMessage}</div>}
+          {errorMessage && (
+            <div role="alert" className="p-4 text-sm text-red-300">
+              {errorMessage}
+            </div>
+          )}
           {!data && !errorMessage && <div className="py-16 text-center text-muted">Loading…</div>}
 
           {data && (
