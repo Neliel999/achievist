@@ -1,5 +1,5 @@
 """
-Tests for app.platforms.exophase._AwardsPageParser / fetch_game_page_awards,
+Tests for app.platforms.exophase._AwardsPageParser / ExophaseService.fetch_game_page_awards,
 using a real HTML fragment captured from a live EA achievements page —
 EA's tooltip attribute contains unescaped inner HTML, which broke a naive
 regex-based scraper.
@@ -92,7 +92,7 @@ async def test_fetch_game_page_awards_end_to_end(monkeypatch):
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda **kw: real_async_client(transport=httpx.MockTransport(handler), **kw)
     )
-    awards = await exophase_module.fetch_game_page_awards("battlefield-1-origin")
+    awards = await exophase_module.ExophaseService().fetch_game_page_awards("battlefield-1-origin")
     assert {a["slug"] for a in awards} == {"108-operations", "95-decorated"}
 
 
@@ -121,7 +121,7 @@ async def test_fetch_earned_does_not_collide_on_shared_slug(monkeypatch):
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda **kw: real_async_client(transport=httpx.MockTransport(handler), **kw)
     )
-    earned = await exophase_module.fetch_earned(999, 1)
+    earned = await exophase_module.ExophaseService().fetch_earned(999, 1)
     assert set(earned) == {"2840-hidden-achievement", "2844-hidden-achievement"}
 
 

@@ -107,7 +107,7 @@ async def import_exophase_catalog(platform_game_id: int, alt_title: str | None =
     used_slug = None
     for title in candidate_titles:
         exo_slug = f"{exophase.to_slug(title)}-xbox-360"
-        awards = await exophase.fetch_game_page_awards(exo_slug)
+        awards = await exophase.ExophaseService().fetch_game_page_awards(exo_slug)
         if awards:
             used_slug = exo_slug
             break
