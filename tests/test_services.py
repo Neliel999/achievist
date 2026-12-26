@@ -101,6 +101,16 @@ def test_no_sql_outside_app_db():
                     else None
                 )
                 if name in db_calls:
+                    if isinstance(func, ast.Attribute) and name in ("fetch", "fetchrow"):
+                        receiver = func.value
+                        if not (isinstance(receiver, ast.Name) and receiver.id == "db"):
+                            # fetch/fetchrow are module-level functions in app.db:
+                            # a bare ``fetch(conn, ...)`` or ``db.fetch(...)`` is a
+                            # db call, a same-named method on anything else is not —
+                            # Platform.fetch() in app/platforms/base.py is the #102
+                            # HTTP-fetch seam. execute/cursor are connection/cursor
+                            # methods and stay flagged on any receiver.
+                            continue
                     offenders.append(f"{path}:{node.lineno}: {name}() call")
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 if sql_head.match(node.value) and sql_clause.search(node.value):

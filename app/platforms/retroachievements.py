@@ -2,11 +2,14 @@ import asyncio
 from datetime import datetime, timezone
 
 from app import config
-from app.db.repositories.accounts import upsert_linked_account
-from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from app.http import make_client
-from app.platforms.base import Platform
+from app.platforms.base import (
+    Platform,
+    ProgressReporter,
+    SyncedAchievement,
+    SyncedGame,
+    SyncResult,
+)
 
 _BASE = "https://retroachievements.org/API"
 
@@ -24,15 +27,19 @@ class RetroAchievementsPlatform(Platform):
          "help": "Whose record to pull. Leave blank to use your own username."},
     ]
 
-    async def sync(self, account: dict, conn) -> None:
+    def external_id_for(self, account: dict) -> str:
+        # Whose record to pull: the connect form's Target User, else the
+        # API-key owner's own username.
+        return account["external_id"] or self.cred(account, "username", config.RA_USERNAME)
+
+    async def fetch(self, account: dict, known: dict[str, dict],
+                    progress: ProgressReporter) -> SyncResult:
         ra_user = self.cred(account, "username", config.RA_USERNAME)
-        username = account["external_id"] or ra_user
+        username = self.external_id_for(account)
         key = self.cred(account, "api_key", config.RA_API_KEY)
         delay = config.REQUEST_DELAY_SECONDS
         auth = {"z": ra_user, "y": key}
-
-        linked_id = await upsert_linked_account(conn, account["user_id"], "retroachievements", username)
-        earned_cache = await get_earned_counts(conn, linked_id)
+        result = SyncResult(games=[])
 
         async with make_client() as client:
             resp = await client.get(
@@ -44,7 +51,7 @@ class RetroAchievementsPlatform(Platform):
             games = data.get("Results", [])
 
             for game in games:
-                self._inc("games_seen")
+                progress.inc("games_seen")
                 ra_id = str(game["GameID"])
                 name = game.get("Title", f"Game {ra_id}")
                 icon_path = game.get("ImageIcon", "")
@@ -52,13 +59,14 @@ class RetroAchievementsPlatform(Platform):
                 earned = int(game.get("NumAwardedToUser", 0))
                 total = int(game.get("MaxPossible", 0))
 
-                pg_id = await upsert_platform_game(
-                    conn, "retroachievements", ra_id, name, icon_url, total
+                synced = SyncedGame(
+                    platform_app_id=ra_id, name=name, icon_url=icon_url,
+                    total_achievements=total, earned=earned,
                 )
-                await upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
+                result.games.append(synced)
 
                 # Skip detail fetch if earned count hasn't changed
-                cached = earned_cache.get(ra_id)
+                cached = known.get(ra_id)
                 if cached and cached["earned"] == earned:
                     continue
 
@@ -73,7 +81,7 @@ class RetroAchievementsPlatform(Platform):
 
                 detail = detail_resp.json()
                 for ach_id_str, ach in detail.get("Achievements", {}).items():
-                    self._inc("achievements_synced")
+                    progress.inc("achievements_synced")
                     unlocked_at = None
                     date_earned = ach.get("DateEarned")
                     if date_earned:
@@ -84,20 +92,16 @@ class RetroAchievementsPlatform(Platform):
                         except ValueError:
                             pass
 
-                    db_ach_id = await upsert_achievement(
-                        conn,
-                        pg_id,
-                        ach_id_str,
-                        ach.get("Title", ""),
-                        ach.get("Description"),
-                        f"https://retroachievements.org{ach.get('BadgeName', '')}" if ach.get("BadgeName") else None,
-                        int(ach.get("Points", 0)),
-                        float(ach.get("TrueRatio", 0)) or None,
-                    )
-                    await upsert_user_achievement(
-                        conn,
-                        linked_id,
-                        db_ach_id,
-                        bool(date_earned),
-                        unlocked_at,
-                    )
+                    synced.achievements.append(SyncedAchievement(
+                        platform_ach_id=ach_id_str,
+                        name=ach.get("Title", ""),
+                        description=ach.get("Description"),
+                        icon_url=f"https://retroachievements.org{ach.get('BadgeName', '')}"
+                                 if ach.get("BadgeName") else None,
+                        points=int(ach.get("Points", 0)),
+                        rarity_pct=float(ach.get("TrueRatio", 0)) or None,
+                        unlocked=bool(date_earned),
+                        unlocked_at=unlocked_at,
+                    ))
+
+        return result
