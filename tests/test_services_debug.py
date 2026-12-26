@@ -274,15 +274,15 @@ async def test_exophase_debug_shapes_games_and_missing_icon_matches(monkeypatch)
 
     seen = {}
 
-    async def fake_fetch_games_list(client, player_id, access_token):
-        seen.update(player_id=player_id, access_token=access_token)
+    async def fake_fetch_games_list(self, client):
+        seen.update(player_id=self.player_id, access_token=self.access_token)
         return [
             {"title": "Halo 3", "master_id": 777, "is_360": True},
             {"title": "Project Gotham Racing 4", "master_id": 555, "is_360": False},
             {"title": "Project Gotham Racing 3", "master_id": 444, "is_360": True},
         ]
 
-    monkeypatch.setattr(exophase, "fetch_games_list", fake_fetch_games_list)
+    monkeypatch.setattr(exophase.ExophaseService, "fetch_games_list", fake_fetch_games_list)
     monkeypatch.setattr(admin_db, "list_xbox_games_by_missing_icons", returning([
         {"name": "Halo 3", "missing_icons": 2},
         {"name": "PGR 4", "missing_icons": 1},
@@ -368,7 +368,7 @@ async def test_exophase_debug_upstream_failure_is_502(monkeypatch):
     async def _boom(*_args, **_kwargs):
         raise RuntimeError("exophase unreachable")
 
-    monkeypatch.setattr(exophase, "fetch_games_list", _boom)
+    monkeypatch.setattr(exophase.ExophaseService, "fetch_games_list", _boom)
 
     with pytest.raises(ServiceError) as err:
         await debug_service.exophase_debug()

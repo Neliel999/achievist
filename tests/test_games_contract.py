@@ -231,10 +231,10 @@ async def test_import_exophase_catalog_body_validates(db_conn, client, monkeypat
     await db_conn.commit()
     await client.post("/api/auth/login", json={"username": "admin_exo_games", "password": "password1234"})
 
-    async def fake_awards(exo_slug, page_type="achievements"):
+    async def fake_awards(self, exo_slug, page_type="achievements"):
         return [{"name": "I Wanna Rock", "description": "d", "icon": "https://cdn/i.png", "points": "15", "rarity_pct": "30.1"}]
 
-    monkeypatch.setattr(exophase, "fetch_game_page_awards", fake_awards)
+    monkeypatch.setattr(exophase.ExophaseService, "fetch_game_page_awards", fake_awards)
 
     resp = await client.post(f"/api/games/{pg_id}/import-exophase-catalog")
     assert resp.status_code == 200, resp.text

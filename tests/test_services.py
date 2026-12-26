@@ -386,14 +386,14 @@ async def test_import_exophase_catalog_creates_only_missing(games_pool, monkeypa
     monkeypatch.setattr(games_repo, "list_raw_achievement_names", returning([{"name": "I Wanna Rock"}]))
     monkeypatch.setattr(games_repo, "list_xbox_owner_ids", returning([11, 12]))
 
-    async def fake_awards(exo_slug, page_type="achievements"):
+    async def fake_awards(self, exo_slug, page_type="achievements"):
         assert exo_slug == "guitar-hero-hits-xbox-360"
         return [
             {"name": "I Wanna Rock", "description": "d0", "icon": "i0", "points": "5", "rarity_pct": "50.0"},
             {"name": "New Ach!", "description": "d1", "icon": "i1", "points": "15", "rarity_pct": "30.1"},
         ]
 
-    monkeypatch.setattr(exophase, "fetch_game_page_awards", fake_awards)
+    monkeypatch.setattr(exophase.ExophaseService, "fetch_game_page_awards", fake_awards)
     upserts, user_rows = [], []
 
     async def fake_upsert_ach(conn, pg_id, synth_id, name, desc, icon, points, rarity):
@@ -427,11 +427,11 @@ async def test_import_exophase_catalog_falls_back_to_alt_title(games_pool, monke
 
     tried = []
 
-    async def fake_awards(exo_slug, page_type="achievements"):
+    async def fake_awards(self, exo_slug, page_type="achievements"):
         tried.append(exo_slug)
         return [{"name": "A", "description": None, "icon": None, "points": None, "rarity_pct": None}] if "alt" in exo_slug else []
 
-    monkeypatch.setattr(exophase, "fetch_game_page_awards", fake_awards)
+    monkeypatch.setattr(exophase.ExophaseService, "fetch_game_page_awards", fake_awards)
     monkeypatch.setattr(ach_db, "upsert_achievement", returning(1))
     monkeypatch.setattr(ach_db, "upsert_user_achievement", returning(None))
 
@@ -456,7 +456,7 @@ async def test_import_exophase_catalog_errors(games_pool, monkeypatch):
     assert err.value.status_code == 409
 
     monkeypatch.setattr(games_repo, "list_xbox_owner_ids", returning([11]))
-    monkeypatch.setattr(exophase, "fetch_game_page_awards", returning([]))
+    monkeypatch.setattr(exophase.ExophaseService, "fetch_game_page_awards", returning([]))
     with pytest.raises(ServiceError) as err:
         await games_service.import_exophase_catalog(1, alt_title="Alt")
     assert err.value.status_code == 404

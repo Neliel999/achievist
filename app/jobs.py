@@ -162,22 +162,19 @@ async def enrich_exophase_360_icons() -> None:
     if not config.EXOPHASE_PLAYER_ID:
         return
 
-    from app.platforms.exophase import (
-        fetch_earned_icons,
-        fetch_games_list,
-        match_title,
-        to_slug,
-    )
+    from app.platforms.exophase import ExophaseService, match_title, to_slug
 
     access_token = config.EXOPHASE_ACCESS_TOKEN
     if not access_token:
         log.warning("Exophase: EXOPHASE_ACCESS_TOKEN not set; skipping enrichment")
         return
 
+    service = ExophaseService(config.EXOPHASE_PLAYER_ID, access_token)
+
     pool = await get_pool()
     async with make_client() as client:
         try:
-            exo_games = await fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
+            exo_games = await service.fetch_games_list(client)
         except Exception:
             log.exception("Exophase games list fetch failed")
             return
@@ -214,7 +211,7 @@ async def enrich_exophase_360_icons() -> None:
                 continue
 
             try:
-                icons = await fetch_earned_icons(
+                icons = await service.fetch_earned_icons(
                     exo_game["master_playerid"], exo_game["master_id"]
                 )
             except Exception:
