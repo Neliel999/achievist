@@ -1,6 +1,6 @@
 ---
 name: workflow
-description: In-worktree workflow for Achievist agent sessions (Vibe and omp). Run from a user-created git worktree (manual `git worktree add`, Zed create-worktree, or `vibe --worktree`), given a GitHub issue number or a task description. One conventional commit per fix, PRs base dev, branch pushes/PRs ask-gated and lead-executed (user judges PRs), tag creation lead-executed (allowlisted for the lead only), tag push ask-gated (user approves).
+description: In-worktree workflow for Achievist agent sessions (Vibe and omp). Run from a user-created git worktree (manual `git worktree add`, Zed create-worktree, or `vibe --worktree`), given a GitHub issue number or a task description. One conventional commit per fix, PRs base dev (dependent PRs stack on their parent PR's branch), branch pushes/PRs ask-gated and lead-executed (user judges PRs), tag creation lead-executed (allowlisted for the lead only), tag push ask-gated (user approves).
 ---
 
 From AGENTS.md (canonical). AGENTS.md is deliberately agnostic about where
@@ -45,6 +45,23 @@ starts the session from the worktree root.
     latter. The repo deny gates (pr merge/close, release delete/upload,
     tag -d/-f/--force, push upstream/fernando/--tags/refspec deletes) and
     the push prompt stay in force everywhere, worktrees included.
+    never creates the session's own worktree. The global workflow-guard exempts
+    `~/Projects/Achievist/worktrees/` as a worktree base (same Layer-A
+    exemption as `~/.omp/wt`): agent sessions and dev subagents running from
+    inside it may run git mutations (worktree add, add, commit, branch, checkout)
+    directly in bash — no eval/commit-namespace hop, no IRC unblock
+    round-trip. When the lead fans out multiple dev agents, it creates one
+    worktree per agent inside that base directly in bash — prompt-free under
+    the same exemption — and each agent commits in its own worktree; the lead
+    then cherry-picks the per-agent commits onto the topic branch. (The
+    session's own worktree is still created by the user before the session
+    starts.)
+    Worktrees placed elsewhere (legacy siblings directly under
+    `~/Projects/Achievist/<topic>`) and the main checkout
+    (`~/Projects/Achievist/achievist`) are NOT exempt; never commit on the
+    latter. The repo deny gates (pr merge/close, release delete/upload,
+    tag -d/-f/--force, push upstream/fernando/--tags/refspec deletes) and
+    the push prompt stay in force everywhere, worktrees included.
 - Input: a GitHub issue number (`gh issue view <N> -R Neliel999/achievist`, or
   an upstream mayberts/achievist issue) or a plain task description. Work ONLY
   on that slice in this worktree.
@@ -55,8 +72,14 @@ starts the session from the worktree root.
 - One fix = one small conventional-commit (`fix(psn): ...`, `feat(...):`,
   `ci(...):`, `docs(...):`). Never squash divergent changes into one commit.
 - Branch pushes and PR creation are ask-gated (one prompt each; the lead
-  executes them): the PR targets dev (base dev — the repo default branch); the
-  user reviews and merges on GitHub. The PR body must follow
+  executes them): the PR targets dev (base dev — the repo default branch) —
+  UNLESS it depends on another open PR, in which case it targets that parent
+  PR's head branch instead (a GitHub stack, per AGENTS.md "PR stacks": the
+  diff shows only its own commit, review stays scoped, merge bottom-up; when
+  the parent merges and its branch is deleted, GitHub auto-retargets the
+  child to dev — then force a fresh CI run, close+reopen or rerun, because a
+  base retarget does not reliably retrigger the pull_request event; verified
+  on #220 stacked on #217); the user reviews and merges on GitHub. The PR body must follow
   `.github/pull_request_template.md` — in particular a filled
   `## Reviewer verdict` section with `Reviewer pass completed: [x]` once the
   reviewer pass has no unresolved blocking findings; the `review-verdict-guard`
