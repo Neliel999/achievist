@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, onUnauthorized } from "../api";
 import type { SessionUser } from "../types";
 import { useAppStore } from "../store/appStore";
+import { endUserSession } from "./session";
 import { LoginScreen } from "../features/auth/LoginScreen.tsx";
 
 interface AuthContextValue {
@@ -36,6 +37,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // whoever logs in next on the same tab.
   const endSession = useCallback(() => {
     setUser(null);
+    // bump FIRST: any async continuation still in flight (a sync poll, a
+    // syncAll request) compares its captured generation against the new one
+    // and drops its write instead of recreating cleared state.
+    endUserSession();
     queryClient.clear();
     useAppStore.getState().setProgress(null);
   }, [queryClient]);

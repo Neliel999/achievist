@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useAppStore } from "../store/appStore";
 import { useSettings } from "../store/settingsStore";
 import { useToast } from "../lib/toast";
+import { sessionGeneration } from "../lib/session";
 import { useFamilyActivityFeed } from "../features/activity/hooks";
 
 const UNLOCK_CURSOR_KEY = "pantheon.lastUnlockSeen";
@@ -27,17 +28,26 @@ export function useSyncPolling() {
   // Poll sync progress only while a run is active. The interval is driven by
   // the running flag, so a run started from the sync button (appStore.runSync
   // flips it to true) and one already running on mount both engage the poller.
-  useQuery({
+  // The queryFn is pure — it never writes the store. It tags the result with
+  // the session it fetched under; the mirror effect below is what writes
+  // progress into the store, and it drops results whose session has ended
+  // (logout/401 cleared the store; a late fetch must not repopulate it).
+  const { data: progressData } = useQuery({
     queryKey: ["sync-progress"],
     queryFn: async () => {
-      const p = await api.syncProgress();
-      setProgress(p);
-      return p;
+      const gen = sessionGeneration();
+      return { gen, p: await api.syncProgress() };
     },
     refetchInterval: running ? SYNC_POLL_MS : false,
     // the old setTimeout loop kept polling in hidden tabs; keep that behavior
     refetchIntervalInBackground: true,
   });
+
+  useEffect(() => {
+    if (progressData && progressData.gen === sessionGeneration()) {
+      setProgress(progressData.p);
+    }
+  }, [progressData, setProgress]);
 
   const { data: feed } = useFamilyActivityFeed();
 

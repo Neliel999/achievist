@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "../api";
+import { sessionGeneration } from "../lib/session";
 import type { SyncProgress } from "../types";
 
 /**
@@ -18,11 +19,16 @@ export const useAppStore = create<AppStore>((set) => ({
   progress: null,
   setProgress: (p) => set({ progress: p }),
   runSync: async () => {
+    // Capture the session: if it ends while the request is in flight, the
+    // continuation below must not recreate the progress endSession cleared.
+    const gen = sessionGeneration();
     try {
       await api.syncAll();
     } catch (e) {
+      if (gen !== sessionGeneration()) return null;
       return String(e instanceof Error ? e.message : e);
     }
+    if (gen !== sessionGeneration()) return null;
     // Mark the run active before any progress fetch so the poller engages
     // immediately for a button-started run (issue #144) instead of waiting
     // for a timer that was never armed.

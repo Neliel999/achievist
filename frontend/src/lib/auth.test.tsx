@@ -7,6 +7,9 @@ vi.mock("../api", () => ({
   api: {
     authStatus: vi.fn(),
     logout: vi.fn(),
+    syncAll: vi.fn(),
+    syncProgress: vi.fn(),
+    familyActivity: vi.fn(),
   },
   onUnauthorized: vi.fn(() => () => {}),
 }));
@@ -15,7 +18,17 @@ vi.mock("../api", () => ({
 const { api, onUnauthorized } = await import("../api");
 const { AuthGate, useAuth } = await import("./auth");
 const { useAppStore } = await import("../store/appStore");
+const { useSyncPolling } = await import("../hooks/useSyncPolling");
 const { appQueryDefaults } = await import("./queryClient");
+
+vi.mock("../lib/toast", () => ({
+  useToast: () => ({
+    achievement: vi.fn(),
+    error: vi.fn(),
+    success: vi.fn(),
+    info: vi.fn(),
+  }),
+}));
 
 const user: SessionUser = {
   id: 1,
@@ -29,10 +42,19 @@ const user: SessionUser = {
 
 const progress: SyncProgress = { running: true, started_at: null, accounts: {} };
 
-/** Renders a button that calls the authenticated logout, like the real nav does. */
-function LogoutProbe() {
+/**
+ * Drives every async path that can write session state: the sync button
+ * (runSync), the sync-progress poller, and the authenticated logout.
+ */
+function SessionProbe() {
   const { logout } = useAuth();
-  return <button onClick={() => void logout()}>log out</button>;
+  useSyncPolling();
+  return (
+    <>
+      <button onClick={() => void useAppStore.getState().runSync()}>sync</button>
+      <button onClick={() => void logout()}>log out</button>
+    </>
+  );
 }
 
 function renderGate() {
@@ -40,17 +62,37 @@ function renderGate() {
   render(
     <QueryClientProvider client={client}>
       <AuthGate>
-        <LogoutProbe />
+        <SessionProbe />
       </AuthGate>
     </QueryClientProvider>,
   );
   return client;
 }
 
+/** The 401 handler AuthGate registered with the api layer for the current render. */
+function unauthorizedHandler() {
+  const calls = vi.mocked(onUnauthorized).mock.calls;
+  const handler = calls[calls.length - 1]?.[0];
+  if (!handler) throw new Error("no 401 handler registered");
+  return handler;
+}
+/**
+ * A promise the test resolves on demand, standing in for an in-flight request.
+ * Executor form because the tsconfig lib predates Promise.withResolvers.
+ */
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 describe("AuthGate session end", () => {
   beforeEach(() => {
     vi.mocked(api.authStatus).mockResolvedValue({ logged_in: true, user, needs_setup: false });
     vi.mocked(api.logout).mockResolvedValue({ status: "ok" });
+    vi.mocked(api.familyActivity).mockResolvedValue({ you_share: false, events: [] });
+    vi.mocked(api.syncProgress).mockResolvedValue({ running: false, started_at: null, accounts: {} });
     vi.mocked(onUnauthorized).mockClear();
     useAppStore.getState().setProgress(null);
   });
@@ -89,4 +131,49 @@ describe("AuthGate session end", () => {
     expect(useAppStore.getState().progress).toBeNull();
     expect(screen.queryByText("log out")).toBeNull();
   });
+
+  it.each([
+    ["logout", () => act(async () => fireEvent.click(screen.getByText("log out")))],
+    ["401", () => act(async () => unauthorizedHandler()())],
+  ])(
+    "a syncAll that resolves after a %s never writes sync progress back",
+    async (_name, endTheSession) => {
+      const request = deferred<{ status: "started" }>();
+      vi.mocked(api.syncAll).mockReturnValueOnce(request.promise);
+      renderGate();
+      await waitFor(() => expect(screen.getByText("sync")).toBeTruthy());
+
+      // the sync request is in flight when the session ends
+      fireEvent.click(screen.getByText("sync"));
+      await endTheSession();
+      expect(useAppStore.getState().progress).toBeNull();
+
+      // the old request resolves — its continuation must be dropped
+      request.resolve({ status: "started" });
+      await act(async () => {});
+      expect(useAppStore.getState().progress).toBeNull();
+    },
+  );
+
+  it.each([
+    ["logout", () => act(async () => fireEvent.click(screen.getByText("log out")))],
+    ["401", () => act(async () => unauthorizedHandler()())],
+  ])(
+    "a syncProgress poll that resolves after a %s never writes sync progress back",
+    async (_name, endTheSession) => {
+      const request = deferred<SyncProgress>();
+      vi.mocked(api.syncProgress).mockReturnValueOnce(request.promise);
+      renderGate();
+      await waitFor(() => expect(screen.getByText("log out")).toBeTruthy());
+
+      // the mount-time progress poll is in flight when the session ends
+      await endTheSession();
+      expect(useAppStore.getState().progress).toBeNull();
+
+      // the old poll resolves — the mirror effect must drop it
+      request.resolve({ running: true, started_at: null, accounts: {} });
+      await act(async () => {});
+      expect(useAppStore.getState().progress).toBeNull();
+    },
+  );
 });
