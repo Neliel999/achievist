@@ -4,6 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChaseListItem, MilestonesResponse, MilestoneTrack } from "../../types";
 
 vi.mock("../../api", () => ({
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
   api: {
     accounts: vi.fn(),
     milestones: vi.fn(),
@@ -13,7 +21,8 @@ vi.mock("../../api", () => ({
 }));
 
 // imported after the mock so HomePage picks up the stub
-const { api } = await import("../../api");
+const { api, ApiError } = await import("../../api");
+const { createQueryWrapper } = await import("../../lib/queryClient");
 const { HomePage } = await import("./HomePage.tsx");
 
 const emptyTrack = (over: Partial<MilestoneTrack> = {}): MilestoneTrack => ({
@@ -48,6 +57,7 @@ function setup({
     <MemoryRouter>
       <HomePage />
     </MemoryRouter>,
+    { wrapper: createQueryWrapper() },
   );
 }
 
@@ -212,8 +222,63 @@ describe("empty states", () => {
       <MemoryRouter>
         <HomePage />
       </MemoryRouter>,
+      { wrapper: createQueryWrapper() },
     );
 
     expect(await screen.findByText("Still Here")).toBeInTheDocument();
+  });
+});
+
+describe("error states", () => {
+  it("renders a fallback error for every panel whose request fails", async () => {
+    vi.mocked(api.accounts).mockResolvedValue([{ id: 1 }] as never);
+    vi.mocked(api.milestones).mockRejectedValue(new Error("boom"));
+    vi.mocked(api.games).mockRejectedValue(new Error("games down"));
+    vi.mocked(api.chaseList).mockRejectedValue(new Error("chase down"));
+
+    render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper() },
+    );
+
+    expect(await screen.findByText("Could not load milestones")).toBeInTheDocument();
+    expect(screen.getByText("Could not load quick wins")).toBeInTheDocument();
+    expect(screen.getByText("Could not load chase list")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing synced yet/)).not.toBeInTheDocument();
+  });
+
+  it("surfaces the server's message when a panel request rejects with an ApiError", async () => {
+    vi.mocked(api.accounts).mockResolvedValue([{ id: 1 }] as never);
+    vi.mocked(api.milestones).mockRejectedValue(new ApiError(500, "Milestones unavailable"));
+    vi.mocked(api.games).mockResolvedValue({ games: [] } as never);
+    vi.mocked(api.chaseList).mockResolvedValue([] as never);
+
+    render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper() },
+    );
+
+    expect(await screen.findByText("Milestones unavailable")).toBeInTheDocument();
+  });
+
+  it("shows an explicit error when the accounts request fails", async () => {
+    vi.mocked(api.accounts).mockRejectedValue(new ApiError(401, "Session expired"));
+    vi.mocked(api.milestones).mockResolvedValue(milestones() as never);
+    vi.mocked(api.games).mockResolvedValue({ games: [] } as never);
+    vi.mocked(api.chaseList).mockResolvedValue([] as never);
+
+    render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper() },
+    );
+
+    expect(await screen.findByText("Could not load accounts")).toBeInTheDocument();
+    expect(screen.getByText("Session expired")).toBeInTheDocument();
   });
 });

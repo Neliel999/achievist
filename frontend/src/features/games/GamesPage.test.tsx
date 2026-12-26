@@ -6,6 +6,14 @@ import { ToastProvider } from "../../lib/toast";
 import { platformLabel } from "../../lib/platforms";
 
 vi.mock("../../api", () => ({
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
   api: {
     accounts: vi.fn(),
     games: vi.fn(),
@@ -18,7 +26,8 @@ vi.mock("../../api", () => ({
 }));
 
 // imported after the mock so GamesPage picks up the stub
-const { api } = await import("../../api");
+const { api, ApiError } = await import("../../api");
+const { createQueryWrapper } = await import("../../lib/queryClient");
 const { GamesPage } = await import("./GamesPage.tsx");
 
 const gog: Game = {
@@ -69,20 +78,25 @@ function SearchProbe() {
   return null;
 }
 
-function setup(suggestions: GroupingSuggestion[] = []) {
+function setup(suggestions: GroupingSuggestion[] = [], gamesError?: Error) {
   vi.mocked(api.accounts).mockResolvedValue([{ id: 1, platform: "steam" }] as never);
-  vi.mocked(api.games).mockResolvedValue({ total: 2, page: 1, page_size: 24, games: [deckItem, lone] });
+  if (gamesError) vi.mocked(api.games).mockRejectedValue(gamesError);
+  else vi.mocked(api.games).mockResolvedValue({ total: 2, page: 1, page_size: 24, games: [deckItem, lone] });
+  vi.mocked(api.psnConsoles).mockResolvedValue({ consoles: [] });
   vi.mocked(api.groupGames).mockResolvedValue({ canonical_game_id: 9 });
   vi.mocked(api.ungroupGames).mockResolvedValue({ ungrouped: 1 });
   vi.mocked(api.groupingSuggestions).mockResolvedValue({ suggestions });
   vi.mocked(api.dismissGroupingSuggestion).mockResolvedValue({ dismissed: 1 });
+  const QueryWrapper = createQueryWrapper();
   return render(
-    <MemoryRouter>
-      <ToastProvider>
-        <SearchProbe />
-        <GamesPage summary={null} />
-      </ToastProvider>
-    </MemoryRouter>,
+    <QueryWrapper>
+      <MemoryRouter>
+        <ToastProvider>
+          <SearchProbe />
+          <GamesPage summary={null} />
+        </ToastProvider>
+      </MemoryRouter>
+    </QueryWrapper>,
   );
 }
 
@@ -235,6 +249,13 @@ describe("GamesPage grouping suggestions", () => {
 });
 
 describe("GamesPage toolbar toggles", () => {
+  it("shows the server's error message when loading the library fails", async () => {
+    setup([], new ApiError(500, "Library unavailable"));
+
+    expect(await screen.findByText("Library unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("No games match your filters.")).not.toBeInTheDocument();
+  });
+
   it("exposes the sort tabs as a named group with aria-pressed on each option", async () => {
     setup();
     await screen.findByLabelText(`${platformLabel("gog")!} 80%`);

@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, ImageOff, Link } from "lucide-react";
-import { api } from "../../api";
+import { ApiError } from "../../api";
 import type { SgdbSearchResult } from "../../types";
 import { useToast } from "../../lib/toast";
 import { useModal } from "../../lib/useModal";
 import { useDebounce } from "../../hooks/useDebounce";
 import { Surface } from "../../components/ui";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
+import { useArtSet, useSgdbSearch } from "./hooks";
 
 export type ArtField = "cover" | "portrait" | "icon";
 
@@ -39,8 +40,6 @@ export function ChangeCoverModal({
 }) {
   const [field, setField] = useState<ArtField>("cover");
   const [query, setQuery] = useState(initialQuery);
-  const [games, setGames] = useState<SgdbSearchResult[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [applying, setApplying] = useState<string | null>(null);
   const [customUrl, setCustomUrl] = useState("");
   const toast = useToast();
@@ -48,37 +47,23 @@ export function ChangeCoverModal({
   // window-level keydown listener here would never fire — Escape is handled.
   const { titleId, dialogProps } = useModal(onClose);
   const debouncedQuery = useDebounce(query, 350);
+  const searchQuery = useSgdbSearch(debouncedQuery);
+  const artSet = useArtSet();
 
-  useEffect(() => {
-    const q = debouncedQuery;
-    if (!q.trim()) {
-      setGames([]);
-      return;
-    }
-    // The cleanup flags in-flight responses stale on query change and on
-    // unmount, so a slower older response can't overwrite a newer one.
-    let cancelled = false;
-    setGames(null);
-    setError(null);
-    api.sgdbSearch(q)
-      .then((r) => {
-        if (cancelled) return;
-        setGames(r.games ?? []);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        setError(String(e instanceof Error ? e.message : e));
-        setGames([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [debouncedQuery]);
+  const games: SgdbSearchResult[] = searchQuery.data?.games ?? [];
+  const searching = debouncedQuery.trim().length > 0 && searchQuery.isPending;
+  const error = searchQuery.error
+    ? searchQuery.error instanceof ApiError
+      ? searchQuery.error.message
+      : searchQuery.error instanceof Error
+        ? searchQuery.error.message
+        : String(searchQuery.error)
+    : null;
 
   async function pick(url: string) {
     setApplying(url);
     try {
-      await api.artSet(gameId, field, url);
+      await artSet.mutateAsync({ gameId, field, url });
       toast.success(`${FIELDS.find((f) => f.id === field)!.label} updated`);
       onChanged();
       onClose();
@@ -98,7 +83,7 @@ export function ChangeCoverModal({
   async function clear() {
     setApplying("__clear__");
     try {
-      await api.artSet(gameId, field, "");
+      await artSet.mutateAsync({ gameId, field, url: "" });
       toast.success(`${FIELDS.find((f) => f.id === field)!.label} reset to default`);
       onChanged();
       onClose();
@@ -200,7 +185,7 @@ export function ChangeCoverModal({
               </div>
             )}
 
-            {games === null ? (
+            {searching ? (
               <div className="py-10 text-center text-sm text-muted">Searching…</div>
             ) : games.length === 0 && !error ? (
               <div className="py-10 text-center text-sm text-muted">

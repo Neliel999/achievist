@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { CommandPalette, hrefFor, toResults } from "./CommandPalette";
 import type { AchievementSearchResult, Game } from "../types";
 
 const navigate = vi.fn();
@@ -14,11 +13,24 @@ vi.mock("react-router-dom", async () => {
 const games = vi.fn();
 const searchAchievements = vi.fn();
 vi.mock("../api", () => ({
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
   api: {
     games: (...a: unknown[]) => games(...a),
     searchAchievements: (...a: unknown[]) => searchAchievements(...a),
   },
 }));
+
+// imported after the mock so the modules under test pick up the stub
+const { ApiError } = await import("../api");
+const { createQueryWrapper } = await import("../lib/queryClient");
+const { CommandPalette, hrefFor, toResults } = await import("./CommandPalette");
 
 const GAME = {
   platform_game_id: 7,
@@ -46,6 +58,7 @@ function setup() {
     <MemoryRouter>
       <CommandPalette />
     </MemoryRouter>,
+    { wrapper: createQueryWrapper() },
   );
 }
 
@@ -104,6 +117,18 @@ describe("CommandPalette", () => {
     expect(screen.getByText("Hollow Victory")).toBeTruthy();
     expect(games).toHaveBeenCalledWith(expect.objectContaining({ search: "hollow" }));
     expect(searchAchievements).toHaveBeenCalledWith(expect.objectContaining({ q: "hollow" }));
+  });
+
+  it("shows an explicit error when the search requests fail", async () => {
+    const user = userEvent.setup();
+    setup();
+    games.mockRejectedValue(new ApiError(500, "Search unavailable"));
+    searchAchievements.mockRejectedValue(new ApiError(500, "Search unavailable"));
+
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(screen.getByRole("combobox"), "hollow");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Search unavailable");
   });
 
   it("does not search on a single character", async () => {

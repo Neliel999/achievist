@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { matchPath, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../api";
@@ -32,22 +33,27 @@ export function RouteBackdrop() {
   const backdropPref = useSettings((s) => s.backdrop);
   const artOpacity = backdropPref === "subtle" ? "opacity-40" : "opacity-70";
   const [current, setCurrent] = useState<BackdropArt | null>(null);
+  const gameId = id === null ? null : Number(id);
+  const { data: game } = useQuery({
+    queryKey: ["game", gameId],
+    queryFn: () => api.gameDetail(gameId as number),
+    enabled: gameId !== null,
+  });
 
   useEffect(() => {
     if (!id) {
       setCurrent(null);
       return;
     }
+    if (!game) return;
+    const raw = bannerArt(game);
+    if (!raw) {
+      setCurrent(null);
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
-        const g = await api.gameDetail(Number(id));
-        const raw = bannerArt(g);
-        if (cancelled) return;
-        if (!raw) {
-          setCurrent(null);
-          return;
-        }
         // Load through the same-origin proxy first (CDN-blocked clients need
         // it); if the proxy errors — e.g. the art is over the proxy's size
         // cap and returns 502 — fall back to the direct URL, which the browser
@@ -89,7 +95,7 @@ export function RouteBackdrop() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, game]);
 
   return (
     <AnimatePresence>

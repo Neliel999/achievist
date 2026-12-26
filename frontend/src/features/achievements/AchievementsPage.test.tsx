@@ -1,19 +1,30 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createQueryWrapper } from "../../lib/queryClient";
 import type { AchievementSearchResult } from "../../types";
 
 vi.mock("../../api", () => ({
+  // The page checks `instanceof ApiError` to decide whether to show the
+  // server's message, so the mock must export the same class the page imports.
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
   api: {
     searchAchievements: vi.fn(),
   },
 }));
 
 // imported after the mock so AchievementsPage picks up the stub
-const { api } = await import("../../api");
+const { api, ApiError } = await import("../../api");
 const { AchievementsPage } = await import("./AchievementsPage");
 
-const ACH = {
+const ACH: AchievementSearchResult = {
   platform_game_id: 9,
   platform_ach_id: "abc",
   platform: "xbox",
@@ -23,11 +34,20 @@ const ACH = {
   icon_url: null,
   sgdb_cover_url: null,
   game_icon_url: null,
+  points: 10,
   rarity_pct: 1.2,
   unlocked: true,
   unlocked_at: "2026-01-02T03:04:05Z",
-  guide_url: null,
-} as unknown as AchievementSearchResult;
+};
+
+function setup() {
+  return render(
+    <MemoryRouter>
+      <AchievementsPage />
+    </MemoryRouter>,
+    { wrapper: createQueryWrapper() },
+  );
+}
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -37,13 +57,10 @@ describe("AchievementsPage", () => {
     vi.mocked(api.searchAchievements).mockResolvedValue({
       total: 1,
       page: 1,
+      page_size: 30,
       achievements: [ACH],
-    } as never);
-    render(
-      <MemoryRouter>
-        <AchievementsPage />
-      </MemoryRouter>,
-    );
+    });
+    setup();
 
     const row = await screen.findByRole("link", { name: /hollow victory/i });
     expect(row.tagName).toBe("A");
@@ -56,13 +73,10 @@ describe("AchievementsPage", () => {
     vi.mocked(api.searchAchievements).mockResolvedValue({
       total: 1,
       page: 1,
+      page_size: 30,
       achievements: [{ ...ACH, unlocked: false, unlocked_at: null }],
-    } as never);
-    render(
-      <MemoryRouter>
-        <AchievementsPage />
-      </MemoryRouter>,
-    );
+    });
+    setup();
 
     // the row's accessible name carries the description; the guide's doesn't
     const row = await screen.findByRole("link", { name: /win once/i });
@@ -71,5 +85,17 @@ describe("AchievementsPage", () => {
     expect(row.contains(guide)).toBe(false);
     expect(row.closest("li")!.contains(guide)).toBe(true);
     expect(guide.getAttribute("target")).toBe("_blank");
+  });
+
+  it("shows an error with a retry button when the search request fails", async () => {
+    vi.mocked(api.searchAchievements).mockRejectedValue(new ApiError(500, "500 Internal Server Error"));
+
+    setup();
+
+    expect(await screen.findByText(/Internal Server Error/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    // the full error must be announced to assistive tech
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText(/No achievements match/)).not.toBeInTheDocument();
   });
 });

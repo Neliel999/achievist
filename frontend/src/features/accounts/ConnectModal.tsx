@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { Account, PlatformSchema, XboxSetupResponse } from "../../types";
 import { api } from "../../api";
+import { useConnectAccount, useGogSubmitCode } from "./hooks";
 import { useModal } from "../../lib/useModal";
 import { Surface } from "../../components/ui";
 
@@ -77,12 +78,13 @@ function FormFlow({
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const connectAccount = useConnectAccount();
 
   async function submit() {
     setError(null);
     setBusy(true);
     try {
-      await api.connectAccount({ platform: schema.key, credentials: values });
+      await connectAccount.mutateAsync({ platform: schema.key, credentials: values });
       onConnected();
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
@@ -292,6 +294,7 @@ function GOGFlow({ onConnected }: { onConnected: () => void }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const gogSubmitCode = useGogSubmitCode();
 
   async function start() {
     setError(null);
@@ -307,7 +310,7 @@ function GOGFlow({ onConnected }: { onConnected: () => void }) {
     setError(null);
     setBusy(true);
     try {
-      await api.gogSubmitCode(code.trim());
+      await gogSubmitCode.mutateAsync(code.trim());
       onConnected();
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
@@ -375,6 +378,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
   const [flow, setFlow] = useState<XboxSetupResponse | null>(null);
   const [status, setStatus] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
+  const { mutateAsync: connectAccount } = useConnectAccount();
 
   async function start() {
     setError(null);
@@ -400,7 +404,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
           const data = await api.xboxSetupPoll(flow.device_code ?? "");
           if (data.status === "done") {
             // register the account so it shows in the DB-backed list
-            await api.connectAccount({ platform: schema.key, credentials: {} }).catch(() => {});
+            await connectAccount({ platform: schema.key, credentials: {} }).catch(() => {});
             onConnected();
             return;
           }
@@ -425,7 +429,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
     return () => {
       stop = true;
     };
-  }, [flow, schema.key, onConnected]);
+  }, [flow, schema.key, onConnected, connectAccount]);
 
   if (!flow) {
     return (

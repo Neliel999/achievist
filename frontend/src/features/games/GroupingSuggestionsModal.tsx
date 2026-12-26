@@ -1,12 +1,12 @@
-import { useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { api } from "../../api";
+import { ApiError } from "../../api";
 import type { GroupingSuggestion } from "../../types";
 import { useToast } from "../../lib/toast";
 import { useModal } from "../../lib/useModal";
 import { PlatformBadge } from "../../components/PlatformBadge.tsx";
 import { Surface } from "../../components/ui";
+import { useDismissGroupingSuggestion, useGroupGames, useGroupingSuggestions } from "./hooks";
 
 const BUTTON =
   "rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-50";
@@ -17,45 +17,43 @@ const BUTTON =
  * anything on its own.
  */
 export function GroupingSuggestionsModal({
-  suggestions,
   onClose,
   onGrouped,
-  onDismissed,
 }: {
-  suggestions: GroupingSuggestion[];
   onClose: () => void;
   onGrouped: () => void;
-  onDismissed: () => void;
 }) {
-  const [busy, setBusy] = useState<number | null>(null);
   const toast = useToast();
   const { titleId, dialogProps } = useModal(onClose);
+  const suggestionsQuery = useGroupingSuggestions();
+  const groupGames = useGroupGames();
+  const dismissSuggestion = useDismissGroupingSuggestion();
+  const suggestions = suggestionsQuery.data?.suggestions ?? [];
+  const error = suggestionsQuery.error
+    ? suggestionsQuery.error instanceof ApiError
+      ? suggestionsQuery.error.message
+      : "Couldn't load grouping suggestions."
+    : null;
+  const busy = groupGames.isPending || dismissSuggestion.isPending;
 
   const ids = (s: GroupingSuggestion) => s.games.map((g) => g.platform_game_id);
 
   async function group(index: number) {
-    setBusy(index);
     try {
-      await api.groupGames(ids(suggestions[index]));
+      await groupGames.mutateAsync(ids(suggestions[index]));
       toast.success(`Grouped ${suggestions[index].games.length} games`);
       onGrouped();
       onClose();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
     }
   }
 
   async function dismiss(index: number) {
-    setBusy(index);
     try {
-      await api.dismissGroupingSuggestion(ids(suggestions[index]));
-      onDismissed();
+      await dismissSuggestion.mutateAsync(ids(suggestions[index]));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
     }
   }
 
@@ -86,7 +84,16 @@ export function GroupingSuggestionsModal({
         </div>
 
         <div className="max-h-[70vh] overflow-y-auto p-4">
-          {suggestions.length === 0 ? (
+          {error ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-sm text-red-400"
+            >
+              {error}
+            </div>
+          ) : suggestionsQuery.isPending ? (
+            <p className="text-sm text-muted">Loading suggestions…</p>
+          ) : suggestions.length === 0 ? (
             <p className="text-sm text-muted">No grouping suggestions.</p>
           ) : (
             <ul className="space-y-3">
@@ -112,7 +119,7 @@ export function GroupingSuggestionsModal({
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={busy}
                       onClick={() => group(i)}
                       className={`${BUTTON} bg-accent/20 text-accent hover:bg-accent/30`}
                     >
@@ -120,7 +127,7 @@ export function GroupingSuggestionsModal({
                     </button>
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={busy}
                       onClick={() => dismiss(i)}
                       className={`${BUTTON} text-muted hover:bg-ink-700 hover:text-slate-200`}
                     >

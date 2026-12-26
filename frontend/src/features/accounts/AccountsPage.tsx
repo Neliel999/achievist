@@ -1,55 +1,49 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { RefreshCw, Trash2, Plus, CheckCircle2, AlertCircle } from "lucide-react";
-import { api } from "../../api";
+import { ApiError } from "../../api";
+import { CachedDataWarning } from "../../components/QueryState";
 import type { Account, PlatformSchema } from "../../types";
 import { platformLabel } from "../../lib/platforms";
 import { fmtRelative } from "../../lib/format";
 import { ConnectModal } from "./ConnectModal";
+import {
+  useAccounts,
+  useDisconnectAccount,
+  usePlatforms,
+  useSyncAccount,
+} from "./hooks";
 import { AccountCardSkeleton } from "../../components/Skeleton";
 import { useToast } from "../../lib/toast";
 import { Surface } from "../../components/ui";
 
 export function AccountsPage() {
-  const [schemas, setSchemas] = useState<PlatformSchema[]>([]);
-  const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [connecting, setConnecting] = useState<PlatformSchema | null>(null);
   const [editingAccount, setEditingAccount] = useState<Account | undefined>(undefined);
   const [syncing, setSyncing] = useState<number | null>(null);
   const toast = useToast();
+  const accountsQuery = useAccounts();
+  const platformsQuery = usePlatforms();
+  const disconnectAccount = useDisconnectAccount();
+  const syncAccount = useSyncAccount();
 
-  async function refresh() {
-    const [s, a] = await Promise.all([api.platforms(), api.accounts()]);
-    setSchemas(s);
-    setAccounts(a);
-  }
+  const error = accountsQuery.error ?? platformsQuery.error;
+  const byPlatform = new Map((accountsQuery.data ?? []).map((a) => [a.platform, a]));
 
-  useEffect(() => {
-    refresh();
-  }, []);
-
-  const byPlatform = new Map((accounts ?? []).map((a) => [a.platform, a]));
-
-  async function disconnect(id: number, label: string) {
+  function disconnect(id: number, label: string) {
     if (!confirm("Disconnect this account? Its synced games and achievements will be removed.")) return;
-    try {
-      await api.disconnectAccount(id);
-      toast.success(`${label} disconnected`);
-      refresh();
-    } catch (e) {
-      toast.error(String(e instanceof Error ? e.message : e));
-    }
+    disconnectAccount.mutate(id, {
+      onSuccess: () => toast.success(`${label} disconnected`),
+      onError: (e) => toast.error(String(e instanceof Error ? e.message : e)),
+    });
   }
 
-  async function syncOne(id: number, label: string) {
+  function syncOne(id: number, label: string) {
     setSyncing(id);
-    try {
-      await api.syncAccount(id);
-      toast.info(`Syncing ${label}…`);
-    } catch (e) {
-      toast.error(String(e instanceof Error ? e.message : e));
-    } finally {
-      setTimeout(() => setSyncing(null), 1500);
-    }
+    syncAccount.mutate(id, {
+      onSuccess: () => toast.info(`Syncing ${label}…`),
+      onError: (e) => toast.error(String(e instanceof Error ? e.message : e)),
+      onSettled: () => setTimeout(() => setSyncing(null), 1500),
+    });
   }
 
   return (
@@ -58,9 +52,16 @@ export function AccountsPage() {
       <p className="mb-5 text-sm text-muted">Connect and manage the platforms you sync achievements from.</p>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {accounts === null
-          ? Array.from({ length: 6 }).map((_, i) => <AccountCardSkeleton key={i} />)
-          : schemas.map((schema) => {
+        {error && (accountsQuery.data === undefined || platformsQuery.data === undefined) ? (
+          <Surface role="alert" className="p-4 text-sm text-red-400">
+            {error instanceof ApiError ? error.message : "Failed to load accounts."}
+          </Surface>
+        ) : accountsQuery.isPending || platformsQuery.isPending ? (
+          Array.from({ length: 6 }).map((_, i) => <AccountCardSkeleton key={i} />)
+        ) : (
+          <>
+            {error && <CachedDataWarning />}
+            {(platformsQuery.data ?? []).map((schema) => {
           const acct = byPlatform.get(schema.key);
           return (
             <Surface  key={schema.key} className="p-4">
@@ -131,7 +132,9 @@ export function AccountsPage() {
               )}
             </Surface>
           );
-        })}
+            })}
+          </>
+        )}
       </div>
 
       {connecting && (
@@ -147,7 +150,6 @@ export function AccountsPage() {
             setConnecting(null);
             setEditingAccount(undefined);
             toast.success(`${label} connected`);
-            refresh();
           }}
         />
       )}

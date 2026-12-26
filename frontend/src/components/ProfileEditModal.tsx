@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileJson, X } from "lucide-react";
 import { api } from "../api";
 import { useModal } from "../lib/useModal";
@@ -11,37 +12,36 @@ import { Surface } from "./ui";
 export function ProfileEditModal({
   profile,
   onClose,
-  onSaved,
 }: {
   profile: Profile;
   onClose: () => void;
-  onSaved: (p: Profile) => void;
 }) {
   const [displayName, setDisplayName] = useState(profile.display_name ?? "");
   const [avatarUrl, setAvatarUrl] = useState(profile.avatar_url ?? "");
   const [backgroundUrl, setBackgroundUrl] = useState(profile.background_url ?? "");
   const [shareStats, setShareStats] = useState(profile.share_stats);
-  const [saving, setSaving] = useState(false);
+  const queryClient = useQueryClient();
   const toast = useToast();
   const { titleId, dialogProps } = useModal(onClose);
-
-  async function save() {
-    setSaving(true);
-    try {
-      const saved = await api.updateProfile({
-        display_name: displayName.trim() || null,
-        avatar_url: avatarUrl.trim() || null,
-        background_url: backgroundUrl.trim() || null,
-        share_stats: shareStats,
-      });
+  const saveMutation = useMutation({
+    mutationFn: (p: Profile) => api.updateProfile(p),
+    onSuccess: () => {
+      // the shared ["profile"] query invalidation refreshes the header and
+      // background art.
+      queryClient.invalidateQueries({ queryKey: ["profile"] });
       toast.success("Profile updated");
-      onSaved(saved);
       onClose();
-    } catch (e) {
-      toast.error(String(e instanceof Error ? e.message : e));
-    } finally {
-      setSaving(false);
-    }
+    },
+    onError: (e) => toast.error(String(e instanceof Error ? e.message : e)),
+  });
+
+  function save() {
+    saveMutation.mutate({
+      display_name: displayName.trim() || null,
+      avatar_url: avatarUrl.trim() || null,
+      background_url: backgroundUrl.trim() || null,
+      share_stats: shareStats,
+    });
   }
 
   // Portaled to <body>: <main> carries a transform during page transitions,
@@ -152,10 +152,10 @@ export function ProfileEditModal({
 
           <button
             onClick={save}
-            disabled={saving}
+            disabled={saveMutation.isPending}
             className="w-full rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-white transition hover:bg-accent/90 disabled:opacity-50"
           >
-            {saving ? "Saving…" : "Save"}
+            {saveMutation.isPending ? "Saving…" : "Save"}
           </button>
 
           {/* Export lives here, next to your name and your sharing setting,

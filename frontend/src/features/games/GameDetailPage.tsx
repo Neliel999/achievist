@@ -1,9 +1,11 @@
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Trophy, Clock, Calendar, Coins, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud, Timer } from "lucide-react";
-import { api, ApiError } from "../../api";
-import type { Achievement, GameDetail, ImportExophaseCatalogResponse } from "../../types";
+import { ApiError } from "../../api";
+import { CachedDataWarning } from "../../components/QueryState";
+import type { ImportExophaseCatalogResponse } from "../../types";
 import { fmtPlaytime, fmtDate, fmtNum, fmtHours } from "../../lib/format";
 import { PlatformBadge } from "../../components/PlatformBadge";
 import { PLATFORM_META } from "../../lib/platforms";
@@ -15,6 +17,12 @@ import { BUTTON_SKINS, Button, RarityBar, StatTile, Surface } from "../../compon
 import { useAuth } from "../../lib/auth";
 import { bannerArt } from "../../lib/art";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
+import {
+  useGameAchievements,
+  useGameDetail,
+  useImportExophaseCatalog,
+  useRefreshGuideLinks,
+} from "./hooks";
 
 type StatusFilter = "all" | "unlocked" | "locked";
 type SortKey = "default" | "name" | "rarity" | "points" | "unlocked_at";
@@ -33,27 +41,36 @@ export function GameDetailPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const [game, setGame] = useState<GameDetail | null>(null);
-  const [achs, setAchs] = useState<Achievement[] | null>(null);
+  const queryClient = useQueryClient();
+  const detailQuery = useGameDetail(gameId);
+  const achsQuery = useGameAchievements(gameId);
+  const refreshGuides = useRefreshGuideLinks(gameId);
+  const importCatalog = useImportExophaseCatalog(gameId);
+  const game = detailQuery.data;
+  const achs = achsQuery.data;
   const [changingCover, setChangingCover] = useState(false);
-  const [notFound, setNotFound] = useState(false);
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [sort, setSort] = useState<SortKey>("default");
-  const [refreshingGuides, setRefreshingGuides] = useState(false);
   const [importingCatalog, setImportingCatalog] = useState(false);
 
   useEffect(() => {
-    setGame(null);
-    setAchs(null);
-    setNotFound(false);
     setSearch("");
     setStatus("all");
     setSort("default");
-    api.gameDetail(gameId).then(setGame).catch(() => setNotFound(true));
-    api.gameAchievements(gameId).then(setAchs).catch(() => setAchs([]));
   }, [gameId]);
+
+  const detailError = detailQuery.error
+    ? detailQuery.error instanceof ApiError
+      ? detailQuery.error.message
+      : "Game not found."
+    : null;
+  const achievementsError = achsQuery.error
+    ? achsQuery.error instanceof ApiError
+      ? achsQuery.error.message
+      : "Couldn't load achievements."
+    : null;
 
   // The full-page art backdrop is NOT rendered here anymore — it lives in
   // the shell-level RouteBackdrop, which cross-fades between games and frees
@@ -61,16 +78,10 @@ export function GameDetailPage() {
   // header thumbnail.
 
   async function refreshGuideLinks() {
-    setRefreshingGuides(true);
     try {
-      await api.refreshGuideLinks(gameId);
-      const [g, a] = await Promise.all([api.gameDetail(gameId), api.gameAchievements(gameId)]);
-      setGame(g);
-      setAchs(a);
+      await refreshGuides.mutateAsync();
     } catch {
       /* best-effort — leave whatever links were already there */
-    } finally {
-      setRefreshingGuides(false);
     }
   }
 
@@ -80,8 +91,8 @@ export function GameDetailPage() {
       // Failures arrive as a thrown ApiError carrying the server's `detail`
       // message, not as an `error` field on a 200 body. Only the 404
       // no-match case prompts for an alt title; anything else alerts below.
-      let result: ImportExophaseCatalogResponse | Error | null = await api
-        .importExophaseCatalog(gameId)
+      let result: ImportExophaseCatalogResponse | Error | null = await importCatalog
+        .mutateAsync(undefined)
         .catch((e: unknown) => e as Error);
       if (result instanceof ApiError && result.status === 404) {
         const altTitle = window.prompt(
@@ -89,9 +100,9 @@ export function GameDetailPage() {
         );
         if (altTitle) {
           // A failed retry throws and lands in the outer catch below.
-          result = await api.importExophaseCatalog(gameId, altTitle);
+          result = await importCatalog.mutateAsync(altTitle);
         } else {
-          result = null; // cancelled — give up quietly, still refresh below
+          result = null; // cancelled — give up quietly
         }
       }
       if (result instanceof Error) throw result;
@@ -102,9 +113,6 @@ export function GameDetailPage() {
             : `Found ${result.awards_found} achievement(s) on Exophase — all already synced, nothing new to add.`,
         );
       }
-      const [g, a] = await Promise.all([api.gameDetail(gameId), api.gameAchievements(gameId)]);
-      setGame(g);
-      setAchs(a);
     } catch (e) {
       window.alert(e instanceof Error ? e.message : "Import failed.");
     } finally {
@@ -148,10 +156,12 @@ export function GameDetailPage() {
     return list;
   }, [achs, search, status, sort]);
 
-  if (notFound) {
+  // A failed background refetch keeps the loaded game on screen; the full
+  // error state is only for a first load that never produced data.
+  if (detailQuery.isError && !game) {
     return (
       <div className="py-16 text-center">
-        <div className="text-muted">Game not found.</div>
+        <div role="alert" className="text-muted">{detailError}</div>
         <button
           onClick={goBack}
           className="mt-3 inline-flex items-center gap-1.5 text-sm text-accent hover:underline"
@@ -323,11 +333,11 @@ export function GameDetailPage() {
               {game && (game.platform === "steam" || game.platform === "xbox") && (
                 <button
                   onClick={refreshGuideLinks}
-                  disabled={refreshingGuides}
+                  disabled={refreshGuides.isPending}
                   title="Re-check achievement guide links"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-line/50 bg-ink-900/50 px-3 py-2 text-sm text-muted backdrop-blur-sm transition hover:text-slate-200 disabled:opacity-50"
                 >
-                  <RefreshCw size={14} className={refreshingGuides ? "animate-spin" : ""} />
+                  <RefreshCw size={14} className={refreshGuides.isPending ? "animate-spin" : ""} />
                   Refresh guide links
                 </button>
               )}
@@ -344,9 +354,15 @@ export function GameDetailPage() {
               )}
             </div>
 
-            {achs === null ? (
+            {achsQuery.isError && !achsQuery.data ? (
+              <div role="alert" className="py-10 text-center text-sm text-red-400">
+                {achievementsError}
+              </div>
+            ) : achsQuery.isPending ? (
               <div className="py-10 text-center text-muted">Loading achievements…</div>
-            ) : achs.length === 0 ? (
+            ) : achsQuery.isError ? (
+              <CachedDataWarning className="py-2 text-center" />
+            ) : !achs || achs.length === 0 ? (
               <div className="py-10 text-center text-muted">No achievement details stored.</div>
             ) : visibleAchs && visibleAchs.length === 0 ? (
               <div className="py-10 text-center text-muted">No achievements match your filters.</div>
@@ -448,8 +464,8 @@ export function GameDetailPage() {
           gameId={game.platform_game_id}
           initialQuery={game.name}
           onClose={() => setChangingCover(false)}
-          onChanged={async () => {
-            setGame(await api.gameDetail(gameId));
+          onChanged={() => {
+            void queryClient.invalidateQueries({ queryKey: ["game", gameId] });
           }}
         />
       )}

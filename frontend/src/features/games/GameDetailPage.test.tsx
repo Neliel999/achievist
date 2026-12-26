@@ -40,7 +40,8 @@ vi.mock("../../lib/auth", () => ({
 }));
 
 // imported after the mocks so the page picks up the stubs
-const { api } = await import("../../api");
+const { api, ApiError } = await import("../../api");
+const { createQueryWrapper } = await import("../../lib/queryClient");
 const { GameDetailPage } = await import("./GameDetailPage");
 
 const game = (over: Partial<GameDetail> = {}): GameDetail => ({
@@ -100,21 +101,52 @@ const achievements: Achievement[] = [
   },
 ];
 
-function setup({ detail = game(), achs = achievements } = {}) {
-  vi.mocked(api.gameDetail).mockResolvedValue(detail as never);
-  vi.mocked(api.gameAchievements).mockResolvedValue(achs as never);
+function setup({
+  detail = game(),
+  achs = achievements,
+  detailError,
+  achsError,
+}: {
+  detail?: GameDetail;
+  achs?: Achievement[];
+  detailError?: Error;
+  achsError?: Error;
+} = {}) {
+  if (detailError) vi.mocked(api.gameDetail).mockRejectedValue(detailError);
+  else vi.mocked(api.gameDetail).mockResolvedValue(detail as never);
+  if (achsError) vi.mocked(api.gameAchievements).mockRejectedValue(achsError);
+  else vi.mocked(api.gameAchievements).mockResolvedValue(achs as never);
+  const QueryWrapper = createQueryWrapper();
   return render(
-    <MemoryRouter initialEntries={["/games/7"]}>
-      <Routes>
-        <Route path="/games/:id" element={<GameDetailPage />} />
-      </Routes>
-    </MemoryRouter>,
+    <QueryWrapper>
+      <MemoryRouter initialEntries={["/games/7"]}>
+        <Routes>
+          <Route path="/games/:id" element={<GameDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryWrapper>,
   );
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockAuth.isAdmin = false;
+});
+
+describe("game detail error states", () => {
+  it("shows the server's message when loading the game fails", async () => {
+    setup({ detailError: new ApiError(404, "Game not found in this library") });
+
+    expect(await screen.findByText("Game not found in this library")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /back/i })).toBeInTheDocument();
+  });
+
+  it("shows the server's message when loading achievements fails", async () => {
+    setup({ achsError: new ApiError(500, "Achievements unavailable") });
+
+    expect(await screen.findByText("Achievements unavailable")).toBeInTheDocument();
+    expect(await screen.findByText("Playtime")).toBeInTheDocument();
+  });
 });
 
 describe("game detail stat hero", () => {
@@ -236,7 +268,6 @@ describe("Exophase catalog import", () => {
   });
 
   it("prompts for an alt title on a 404 no-match and reports the retry result", async () => {
-    const { ApiError } = await import("../../api");
     setup({ detail: game({ platform: "xbox" }) });
     await screen.findByText("Playtime");
     vi.mocked(api.importExophaseCatalog)
@@ -252,7 +283,6 @@ describe("Exophase catalog import", () => {
   });
 
   it("alerts other failures directly without prompting for an alt title", async () => {
-    const { ApiError } = await import("../../api");
     setup({ detail: game({ platform: "xbox" }) });
     await screen.findByText("Playtime");
     vi.mocked(api.importExophaseCatalog).mockRejectedValueOnce(new ApiError(500, "boom"));
