@@ -5,6 +5,7 @@ from html.parser import HTMLParser
 
 import httpx
 
+from app.db.repositories.achievements import dedupe_stored_achievements
 from app.http import BROWSER_UA, make_client
 
 log = logging.getLogger(__name__)
@@ -417,44 +418,6 @@ def to_float(val) -> float | None:
         return None
 
 
-async def dedupe_stored_achievements(conn, platform_game_id: int) -> None:
-    """
-    Collapse achievement rows for a platform_game that represent the same
-    achievement under slightly different text — leftover from before
-    dedupe_awards() existed, so already-synced games would otherwise keep
-    their stale duplicates forever (the incremental-sync cache skips
-    re-scraping once counts already match, so fixed-forward dedupe logic
-    never runs for them). Grouped by normalized name (case/punctuation
-    stripped), matching dedupe_awards()'s key — an exact-text match missed
-    Ubisoft's duplicates, which differ in capitalization/punctuation (e.g.
-    "DIY" vs "Diy", "Escape From..." vs "Escape from...").
-    Keeps whichever duplicate has an unlocked record (if any), else
-    whichever has a description, else the lowest id; deletes the rest
-    (user_achievements cascade-deletes with them).
-    """
-    await conn.execute(
-        """
-        WITH ranked AS (
-            SELECT a.id,
-                   ROW_NUMBER() OVER (
-                       PARTITION BY a.platform_game_id, regexp_replace(lower(a.name), '[^a-z0-9]+', '', 'g')
-                       ORDER BY
-                           EXISTS (
-                               SELECT 1 FROM user_achievements ua
-                               WHERE ua.achievement_id = a.id AND ua.unlocked
-                           ) DESC,
-                           (a.description IS NOT NULL) DESC,
-                           a.id ASC
-                   ) AS rn
-            FROM achievements a
-            WHERE a.platform_game_id = %s
-        )
-        DELETE FROM achievements WHERE id IN (SELECT id FROM ranked WHERE rn > 1)
-        """,
-        (platform_game_id,),
-    )
-
-
 async def sync_environment(
     worker, conn, platform_key: str, environment: str, account: dict,
     player_id: str | None = None, access_token: str | None = None,
@@ -474,9 +437,9 @@ async def sync_environment(
     from datetime import datetime
 
     from app import config
-    from app.db.accounts import delete_other_accounts_for_platform, upsert_linked_account
-    from app.db.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-    from app.db.games import upsert_platform_game, upsert_user_game
+    from app.db.repositories.accounts import delete_other_accounts_for_platform, upsert_linked_account
+    from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
+    from app.db.repositories.games import upsert_platform_game, upsert_user_game
 
     if not player_id or not access_token:
         raise RuntimeError(

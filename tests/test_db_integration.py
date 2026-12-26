@@ -10,15 +10,15 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.db import fetch, apply_schema, get_pool
-from app.db.accounts import (
+from app.db.repositories.accounts import (
     delete_other_accounts_for_platform,
     get_account,
     list_accounts,
     upsert_account,
 )
-from app.db.achievements import unlocks_since, upsert_achievement, upsert_user_achievement
-from app.db.games import upsert_platform_game
-from app.db.users import create_user, get_profile, update_profile
+from app.db.repositories.achievements import unlocks_since, upsert_achievement, upsert_user_achievement
+from app.db.repositories.games import upsert_platform_game
+from app.db.repositories.users import create_user, get_profile, update_profile
 from tests.conftest import requires_db
 
 pytestmark = requires_db

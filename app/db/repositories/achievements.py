@@ -1,4 +1,4 @@
-"""Achievements, per-account unlocks, guide links and achievement search."""
+"""Achievements aggregate: per-account unlocks, guide links and icon maintenance."""
 
 from app.db import fetch, fetchrow
 
@@ -185,6 +185,58 @@ async def set_achievement_icon(conn, achievement_id: int, icon_url: str) -> None
         "UPDATE achievements SET icon_url = %s WHERE id = %s",
         (icon_url, achievement_id),
     )
+
+
+async def list_xbox_achievements_missing_icons(conn) -> list[dict]:
+    """Xbox achievements with no icon yet (earned and locked alike), joined to
+    their game's name for the Exophase title matching."""
+    return await fetch(
+        conn,
+        """
+        SELECT a.id, a.name, pg.name AS game_name
+        FROM achievements a
+        JOIN platform_games pg ON pg.id = a.platform_game_id
+        WHERE pg.platform = 'xbox' AND a.icon_url IS NULL
+        """,
+    )
+
+
+async def dedupe_stored_achievements(conn, platform_game_id: int) -> None:
+    """
+    Collapse achievement rows for a platform_game that represent the same
+    achievement under slightly different text — leftover from before the
+    scraper-side dedupe existed, so already-synced games would otherwise keep
+    their stale duplicates forever (the incremental-sync cache skips
+    re-scraping once counts already match, so fixed-forward dedupe logic
+    never runs for them). Grouped by normalized name (case/punctuation
+    stripped), matching the scraper's key — an exact-text match missed
+    duplicates that differ in capitalization/punctuation (e.g. "DIY" vs
+    "Diy", "Escape From..." vs "Escape from..."). Keeps whichever duplicate
+    has an unlocked record (if any), else whichever has a description, else
+    the lowest id; deletes the rest (user_achievements cascade-deletes with
+    them).
+    """
+    await conn.execute(
+        """
+        WITH ranked AS (
+            SELECT a.id,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY a.platform_game_id, regexp_replace(lower(a.name), '[^a-z0-9]+', '', 'g')
+                       ORDER BY
+                           EXISTS (
+                               SELECT 1 FROM user_achievements ua
+                               WHERE ua.achievement_id = a.id AND ua.unlocked
+                           ) DESC,
+                           (a.description IS NOT NULL) DESC,
+                           a.id ASC
+                   ) AS rn
+            FROM achievements a
+            WHERE a.platform_game_id = %s
+        )
+        DELETE FROM achievements WHERE id IN (SELECT id FROM ranked WHERE rn > 1)
+        """,
+        (platform_game_id,),
+    )
 async def list_game_achievement_ids(conn, platform_game_id: int) -> list[dict]:
     """id + name of one game's achievements (by id, not by game name)."""
     return await fetch(
@@ -192,80 +244,3 @@ async def list_game_achievement_ids(conn, platform_game_id: int) -> list[dict]:
         "SELECT a.id, a.name FROM achievements a WHERE a.platform_game_id = %s",
         platform_game_id,
     )
-_RARITY_TIER_SQL = {
-    "Legendary": "a.rarity_pct <= 1",
-    "Epic": "a.rarity_pct > 1 AND a.rarity_pct <= 5",
-    "Rare": "a.rarity_pct > 5 AND a.rarity_pct <= 20",
-    "Uncommon": "a.rarity_pct > 20 AND a.rarity_pct <= 50",
-    "Common": "a.rarity_pct > 50",
-}
-
-
-async def search_achievements(
-    conn, user_id: int, *, q: str | None, rarity: str | None, platform: str | None,
-    unlocked: str | None, sort: str, page: int, page_size: int,
-) -> tuple[int, list[dict]]:
-    """Achievements across the whole library, not just within one game."""
-    order = {
-        "rarity": "a.rarity_pct ASC NULLS LAST, a.id",
-        "name": "a.name ASC, a.id",
-        "points": "a.points DESC NULLS LAST, a.id",
-        "unlocked_at": "ua.unlocked_at DESC NULLS LAST, a.id",
-    }[sort]
-
-    # Both the JOIN's "la.user_id = %s" and any filter placeholders below are
-    # interpolated into the same query string, so this param must come first
-    # to match its position in the SQL text (right after the games-I-own
-    # join, before the WHERE filters).
-    filters = []
-    params: list = [user_id]
-
-    if q:
-        filters.append("(a.name ILIKE %s OR a.description ILIKE %s)")
-        params.extend([f"%{q}%", f"%{q}%"])
-    if platform:
-        filters.append("pg.platform = %s")
-        params.append(platform)
-    if unlocked == "true":
-        filters.append("ua.unlocked = TRUE")
-    elif unlocked == "false":
-        filters.append("(ua.unlocked IS NULL OR ua.unlocked = FALSE)")
-    if rarity:
-        filters.append(_RARITY_TIER_SQL[rarity])
-
-    where = ("WHERE " + " AND ".join(filters)) if filters else ""
-    offset = (page - 1) * page_size
-
-    total_row = await fetchrow(
-        conn,
-        f"""
-        SELECT COUNT(*) AS cnt
-        FROM achievements a
-        JOIN platform_games pg ON pg.id = a.platform_game_id
-        JOIN user_games ug ON ug.platform_game_id = pg.id
-        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
-        LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.linked_account_id = la.id
-        {where}
-        """,
-        *params,
-    )
-    rows = await fetch(
-        conn,
-        f"""
-        SELECT
-            a.platform_ach_id, a.name, a.description, a.icon_url, a.points, a.rarity_pct,
-            ua.unlocked, ua.unlocked_at,
-            pg.id AS platform_game_id, pg.name AS game_name, pg.platform,
-            pg.sgdb_cover_url, COALESCE(pg.icon_url_override, pg.icon_url) AS game_icon_url
-        FROM achievements a
-        JOIN platform_games pg ON pg.id = a.platform_game_id
-        JOIN user_games ug ON ug.platform_game_id = pg.id
-        JOIN linked_accounts la ON la.id = ug.linked_account_id AND la.user_id = %s
-        LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.linked_account_id = la.id
-        {where}
-        ORDER BY {order}
-        LIMIT %s OFFSET %s
-        """,
-        *params, page_size, offset,
-    )
-    return total_row["cnt"], rows

@@ -10,8 +10,8 @@ import pytest
 
 from app import config
 from app.db import fetchrow
-from app.db.accounts import upsert_linked_account
-from app.db.users import create_user
+from app.db.repositories.accounts import upsert_linked_account
+from app.db.repositories.users import create_user
 from app.platforms import exophase as exophase_module
 from app.platforms.ubisoft import UbisoftPlatform
 from tests.conftest import requires_db

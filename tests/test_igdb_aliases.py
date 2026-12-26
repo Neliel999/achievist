@@ -9,7 +9,7 @@ import pytest
 
 from app import config, igdb
 from app.db import fetch, fetchrow
-from app.db.games import set_igdb_aliases, upsert_igdb_game
+from app.db.repositories.games import set_igdb_aliases, upsert_igdb_game
 from tests.conftest import requires_db
 
 _real_async_client = httpx.AsyncClient

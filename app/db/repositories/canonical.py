@@ -1,7 +1,7 @@
 """Canonical games: cross-platform grouping, its suggestions and dismissals."""
 
 from app.db import fetch, fetchrow
-from app.db.games import delete_orphan_games
+from app.db.repositories.games import delete_orphan_games
 
 
 # Grouping is only ever a user action: sync and enrichment never touch

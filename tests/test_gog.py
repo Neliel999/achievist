@@ -18,10 +18,10 @@ import pytest
 from app import config
 from app.platforms import gog_auth
 from app.db import fetch, fetchrow
-from app.db.accounts import get_account, upsert_account, upsert_linked_account
-from app.db.games import get_platform_game_by_key, upsert_platform_game, upsert_user_game
-from app.db.repair import repair_legacy_gog_exophase_rows
-from app.db.users import create_user
+from app.db.repositories.accounts import get_account, upsert_account, upsert_linked_account
+from app.db.repositories.games import get_platform_game_by_key, upsert_platform_game, upsert_user_game
+from app.db.repositories.repair import repair_legacy_gog_exophase_rows
+from app.db.repositories.users import create_user
 from app.platforms import gog as gog_module
 from app.platforms.gog import GOGPlatform
 from tests.conftest import requires_db
