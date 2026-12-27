@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Search, Trophy, Lock, Gamepad2 } from "lucide-react";
-import { ApiError } from "../../api";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import { useAchievementSearch } from "./hooks";
 import { Button, Surface } from "../../components/ui";
 import { useDebounce } from "../../hooks/useDebounce";
@@ -71,7 +71,6 @@ export function AchievementsPage() {
   const total = data?.pages[0]?.total ?? 0;
   const initialLoading = isPending;
   const loading = isFetching;
-  const errorDetail = error instanceof ApiError ? error.message : "Could not load achievements";
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -136,21 +135,31 @@ export function AchievementsPage() {
         {total.toLocaleString()} {total === 1 ? "achievement" : "achievements"}
       </div>
 
-      {initialLoading ? (
-        <div className="flex flex-col gap-1.5">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="h-16 animate-pulse rounded-lg bg-ink-850" />
-          ))}
-        </div>
-      ) : isError && !data ? (
-        <Surface role="alert" className="p-6 text-center">
-          <div className="text-sm font-semibold text-slate-200">Could not load achievements</div>
-          <p className="mt-1 break-words text-xs text-muted">{errorDetail}</p>
-          <Button variant="ghost" className="mt-4" onClick={() => void refetch()}>
-            Retry
-          </Button>
-        </Surface>
-      ) : results.length === 0 ? (
+      <QueryBoundary
+        isPending={isPending}
+        isError={isError}
+        error={error}
+        data={data}
+        fallback="Could not load achievements"
+        loading={
+          <div className="flex flex-col gap-1.5">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-16 animate-pulse rounded-lg bg-ink-850" />
+            ))}
+          </div>
+        }
+        renderError={(message) => (
+          <Surface role="alert" className="p-6 text-center">
+            <div className="text-sm font-semibold text-slate-200">Could not load achievements</div>
+            <p className="mt-1 break-words text-xs text-muted">{message}</p>
+            <Button variant="ghost" className="mt-4" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </Surface>
+        )}
+      >
+        {() =>
+          results.length === 0 ? (
         <div className="py-16 text-center">
           <Trophy size={32} className="mx-auto mb-3 text-faint" />
           <div className="text-muted">No achievements match your filters.</div>
@@ -234,19 +243,13 @@ export function AchievementsPage() {
             );
           })}
         </ul>
-      )}
+      )
+        }
+      </QueryBoundary>
 
       {hasNextPage && !isError && <div ref={sentinelRef} className="h-1" />}
       {loading && !initialLoading && results.length > 0 && (
         <div className="mt-6 text-center text-sm text-muted">Loading…</div>
-      )}
-      {isError && data && (
-        <div className="mt-6 text-center">
-          <div className="text-sm text-red-300">{errorDetail}</div>
-          <Button variant="ghost" className="mt-2" onClick={() => void refetch()}>
-            Retry
-          </Button>
-        </div>
       )}
     </div>
   );

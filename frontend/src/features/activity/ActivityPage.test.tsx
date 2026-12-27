@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Activity } from "../../types";
@@ -20,7 +21,7 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so ActivityPage picks up the stub
 const { api, ApiError } = await import("../../api");
-const { createQueryWrapper } = await import("../../lib/queryClient");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { ActivityPage } = await import("./ActivityPage.tsx");
 
 const activity: Activity = {
@@ -73,5 +74,26 @@ describe("ActivityPage", () => {
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument();
     expect(screen.getByText("Could not load activity")).toBeInTheDocument();
     expect(screen.queryByText("Loading activity…")).not.toBeInTheDocument();
+  });
+
+  it("keeps the cached activity on screen when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    vi.mocked(api.activity).mockResolvedValue(activity);
+    render(
+      <MemoryRouter>
+        <ActivityPage />
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper(client) },
+    );
+    expect(await screen.findByText("Some Game")).toBeInTheDocument();
+
+    vi.mocked(api.activity).mockRejectedValueOnce(new ApiError(500, "activity down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["activity"] });
+    });
+
+    expect(screen.getByText("Some Game")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("activity down")).not.toBeInTheDocument();
   });
 });

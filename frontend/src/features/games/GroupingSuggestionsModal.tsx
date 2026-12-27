@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { ApiError } from "../../api";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import type { GroupingSuggestion } from "../../types";
 import { useToast } from "../../lib/toast";
 import { useModal } from "../../lib/useModal";
@@ -22,29 +22,23 @@ export function GroupingSuggestionsModal({ onClose }: { onClose: () => void }) {
   const suggestionsQuery = useGroupingSuggestions();
   const groupGames = useGroupGames();
   const dismissSuggestion = useDismissGroupingSuggestion();
-  const suggestions = suggestionsQuery.data?.suggestions ?? [];
-  const error = suggestionsQuery.error
-    ? suggestionsQuery.error instanceof ApiError
-      ? suggestionsQuery.error.message
-      : "Couldn't load grouping suggestions."
-    : null;
   const busy = groupGames.isPending || dismissSuggestion.isPending;
 
   const ids = (s: GroupingSuggestion) => s.games.map((g) => g.platform_game_id);
 
-  async function group(index: number) {
+  async function group(suggestion: GroupingSuggestion) {
     try {
-      await groupGames.mutateAsync(ids(suggestions[index]));
-      toast.success(`Grouped ${suggestions[index].games.length} games`);
+      await groupGames.mutateAsync(ids(suggestion));
+      toast.success(`Grouped ${suggestion.games.length} games`);
       onClose();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
   }
 
-  async function dismiss(index: number) {
+  async function dismiss(suggestion: GroupingSuggestion) {
     try {
-      await dismissSuggestion.mutateAsync(ids(suggestions[index]));
+      await dismissSuggestion.mutateAsync(ids(suggestion));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
@@ -77,20 +71,28 @@ export function GroupingSuggestionsModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="max-h-[70vh] overflow-y-auto p-4">
-          {error ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-sm text-red-400"
-            >
-              {error}
-            </div>
-          ) : suggestionsQuery.isPending ? (
-            <p role="status" className="text-sm text-muted">Loading suggestions…</p>
-          ) : suggestions.length === 0 ? (
-            <p className="text-sm text-muted">No grouping suggestions.</p>
-          ) : (
-            <ul className="space-y-3">
-              {suggestions.map((s, i) => (
+          <QueryBoundary
+            isPending={suggestionsQuery.isPending}
+            isError={suggestionsQuery.isError}
+            error={suggestionsQuery.error}
+            data={suggestionsQuery.data}
+            fallback="Couldn't load grouping suggestions."
+            loading={<p role="status" className="text-sm text-muted">Loading suggestions…</p>}
+            renderError={(message) => (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-sm text-red-400"
+              >
+                {message}
+              </div>
+            )}
+          >
+            {(suggestionsData) =>
+              suggestionsData.suggestions.length === 0 ? (
+                <p className="text-sm text-muted">No grouping suggestions.</p>
+              ) : (
+                <ul className="space-y-3">
+                  {suggestionsData.suggestions.map((s) => (
                 <li
                   key={ids(s).join("-")}
                   className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-ink-800/60 p-3"
@@ -113,7 +115,7 @@ export function GroupingSuggestionsModal({ onClose }: { onClose: () => void }) {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => group(i)}
+                      onClick={() => group(s)}
                       className={`${BUTTON} bg-accent/20 text-accent hover:bg-accent/30`}
                     >
                       Group
@@ -121,7 +123,7 @@ export function GroupingSuggestionsModal({ onClose }: { onClose: () => void }) {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => dismiss(i)}
+                      onClick={() => dismiss(s)}
                       className={`${BUTTON} text-muted hover:bg-ink-700 hover:text-slate-200`}
                     >
                       Dismiss
@@ -129,8 +131,10 @@ export function GroupingSuggestionsModal({ onClose }: { onClose: () => void }) {
                   </div>
                 </li>
               ))}
-            </ul>
-          )}
+                </ul>
+              )
+            }
+          </QueryBoundary>
         </div>
       </Surface>
     </div>,

@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameComparison } from "../../types";
@@ -21,7 +22,7 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so the module under test picks up the stub
 const { api, ApiError } = await import("../../api");
-const { createQueryWrapper } = await import("../../lib/queryClient");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { GameComparePage } = await import("./GameComparePage");
 
 const comparison: GameComparison = {
@@ -90,5 +91,28 @@ describe("GameComparePage", () => {
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
     // the full error must be announced to assistive tech
     expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("keeps the cached comparison on screen when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    vi.mocked(api.compareGame).mockResolvedValue(comparison);
+    render(
+      <MemoryRouter initialEntries={["/leaderboard/games/7"]}>
+        <Routes>
+          <Route path="/leaderboard/games/:id" element={<GameComparePage />} />
+        </Routes>
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper(client) },
+    );
+    expect(await screen.findByText("Hades")).toBeInTheDocument();
+
+    vi.mocked(api.compareGame).mockRejectedValueOnce(new ApiError(500, "compare down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["compare-game", 7] });
+    });
+
+    expect(screen.getByText("Hades")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("compare down")).not.toBeInTheDocument();
   });
 });

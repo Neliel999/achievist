@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Trophy, Clock, Calendar, Coins, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud, Timer } from "lucide-react";
 import { ApiError } from "../../api";
-import { CachedDataWarning } from "../../components/QueryState";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import type { ImportExophaseCatalogResponse } from "../../types";
 import { fmtPlaytime, fmtDate, fmtNum, fmtHours } from "../../lib/format";
 import { PlatformBadge } from "../../components/PlatformBadge";
@@ -46,8 +46,7 @@ export function GameDetailPage() {
   const achsQuery = useGameAchievements(gameId);
   const refreshGuides = useRefreshGuideLinks(gameId);
   const importCatalog = useImportExophaseCatalog(gameId);
-  const game = detailQuery.data;
-  const achs = achsQuery.data;
+  const achsData = achsQuery.data;
   const [changingCover, setChangingCover] = useState(false);
 
   const [search, setSearch] = useState("");
@@ -60,17 +59,6 @@ export function GameDetailPage() {
     setStatus("all");
     setSort("default");
   }, [gameId]);
-
-  const detailError = detailQuery.error
-    ? detailQuery.error instanceof ApiError
-      ? detailQuery.error.message
-      : "Game not found."
-    : null;
-  const achievementsError = achsQuery.error
-    ? achsQuery.error instanceof ApiError
-      ? achsQuery.error.message
-      : "Couldn't load achievements."
-    : null;
 
   // The full-page art backdrop is NOT rendered here anymore — it lives in
   // the shell-level RouteBackdrop, which cross-fades between games and frees
@@ -130,9 +118,9 @@ export function GameDetailPage() {
   }
 
   const visibleAchs = useMemo(() => {
-    if (!achs) return null;
+    if (!achsData) return [];
     const q = search.trim().toLowerCase();
-    let list = achs.filter((a) => {
+    let list = achsData.filter((a) => {
       if (status === "unlocked" && !a.unlocked) return false;
       if (status === "locked" && a.unlocked) return false;
       if (q && !`${a.name ?? ""} ${a.description ?? ""}`.toLowerCase().includes(q)) return false;
@@ -154,37 +142,7 @@ export function GameDetailPage() {
         break;
     }
     return list;
-  }, [achs, search, status, sort]);
-
-  // A failed background refetch keeps the loaded game on screen; the full
-  // error state is only for a first load that never produced data.
-  if (detailQuery.isError && !game) {
-    return (
-      <div className="py-16 text-center">
-        <div role="alert" className="text-muted">{detailError}</div>
-        <button
-          onClick={goBack}
-          className="mt-3 inline-flex items-center gap-1.5 text-sm text-accent hover:underline"
-        >
-          <ArrowLeft size={14} /> Back
-        </button>
-      </div>
-    );
-  }
-
-  const art = game ? imgUrl(bannerArt(game)) : null;
-  const pct = Math.round(game?.completion_pct ?? 0);
-  const storeMeta = game ? PLATFORM_META[game.platform] : null;
-  const storeUrl = game && storeMeta?.storeUrl ? storeMeta.storeUrl(game) : null;
-  const storeUrlIsSearch = storeMeta?.storeUrlIsSearch ?? false;
-
-  const hltbParts = game
-    ? [
-        ["Main", fmtHours(game.hltb_main)],
-        ["Main + Extra", fmtHours(game.hltb_extra)],
-        ["Completionist", fmtHours(game.hltb_complete)],
-      ].filter(([, v]) => v)
-    : [];
+  }, [achsData, search, status, sort]);
 
   return (
     <div>
@@ -194,8 +152,32 @@ export function GameDetailPage() {
       >
         <ArrowLeft size={15} /> Back
       </button>
-      {detailQuery.isError && <CachedDataWarning className="mb-3" />}
 
+      <QueryBoundary
+        isPending={detailQuery.isPending}
+        isError={detailQuery.isError}
+        error={detailQuery.error}
+        data={detailQuery.data}
+        fallback="Game not found."
+        loading={<div className="py-16 text-center text-muted">Loading…</div>}
+        warningClassName="mb-3"
+        renderError={(message) => (
+          <div role="alert" className="py-16 text-center text-muted">{message}</div>
+        )}
+      >
+        {(game) => {
+          const art = imgUrl(bannerArt(game));
+          const pct = Math.round(game.completion_pct);
+          const storeMeta = PLATFORM_META[game.platform];
+          const storeUrl = storeMeta?.storeUrl ? storeMeta.storeUrl(game) : null;
+          const storeUrlIsSearch = storeMeta?.storeUrlIsSearch ?? false;
+          const hltbParts = [
+            ["Main", fmtHours(game.hltb_main)],
+            ["Main + Extra", fmtHours(game.hltb_extra)],
+            ["Completionist", fmtHours(game.hltb_complete)],
+          ].filter(([, v]) => v);
+          return (
+            <>
       <Surface variant="glass" className="overflow-hidden shadow-2xl">
         {/* header banner */}
         <div className="relative">
@@ -205,16 +187,16 @@ export function GameDetailPage() {
                 src={art}
                 alt=""
                 onError={imgUrlFallback}
-                layoutId={`game-art-${game?.platform_game_id}`}
+                layoutId={`game-art-${game.platform_game_id}`}
                 className="h-32 w-full flex-shrink-0 rounded-md object-cover ring-1 ring-black/40 sm:h-24 sm:w-40"
               />
             )}
             <div className="min-w-0 flex-1">
-              <h2 className="text-lg font-bold text-slate-100 sm:text-xl">{game?.name ?? "…"}</h2>
+              <h2 className="text-lg font-bold text-slate-100 sm:text-xl">{game.name}</h2>
               {/* earned/total, playtime, last-played and points all live in the
                   stat hero below now — the old meta row duplicated them */}
               <div className="mt-3 flex items-center gap-2">
-                {game && <PlatformBadge platform={game.platform} console={game.psn_console} />}
+                <PlatformBadge platform={game.platform} console={game.psn_console} />
                 {storeUrl && (
                   <a
                     href={storeUrl}
@@ -226,22 +208,18 @@ export function GameDetailPage() {
                     {storeUrlIsSearch ? "Search Store" : "Store"} <ExternalLink size={11} />
                   </a>
                 )}
-                {game && (
-                  <a
-                    href={game.guide_url || gameDirectUrl(game.platform, game.name) || guideSearchUrl(game.platform, game.name)}
-                    target="_blank"
-                    rel="noopener"
-                    title="Find guides for this game"
-                    className={BUTTON_SKINS.ghost}
-                  >
-                    Guides <ExternalLink size={11} />
-                  </a>
-                )}
-                {game && (
-                  <Button variant="ghost" onClick={() => setChangingCover(true)} className="ml-auto">
-                    <ImageUp size={12} /> Change Art
-                  </Button>
-                )}
+                <a
+                  href={game.guide_url || gameDirectUrl(game.platform, game.name) || guideSearchUrl(game.platform, game.name)}
+                  target="_blank"
+                  rel="noopener"
+                  title="Find guides for this game"
+                  className={BUTTON_SKINS.ghost}
+                >
+                  Guides <ExternalLink size={11} />
+                </a>
+                <Button variant="ghost" onClick={() => setChangingCover(true)} className="ml-auto">
+                  <ImageUp size={12} /> Change Art
+                </Button>
               </div>
             </div>
           </div>
@@ -254,7 +232,7 @@ export function GameDetailPage() {
             across, no orphan), and the 200px floor wraps the row before the
             value text can truncate — the ring + icon chip eat ~110px of a tile */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2 border-b border-line/50 px-4 pb-4">
-          {game && fmtPlaytime(game.playtime_minutes) && (
+          {fmtPlaytime(game.playtime_minutes) && (
             <StatTile
               label="Playtime"
               tone="accent"
@@ -266,7 +244,7 @@ export function GameDetailPage() {
             label="Completion"
             tone="good"
             icon={<Trophy size={18} />}
-            value={game ? `${game.earned_achievements}/${game.total_achievements}` : "—"}
+            value={`${game.earned_achievements}/${game.total_achievements}`}
             ringPct={pct}
             ringSize={44}
           />
@@ -278,7 +256,7 @@ export function GameDetailPage() {
               value={hltbParts[0][1]!}
             />
           )}
-          {game && game.total_points > 0 && (
+          {game.total_points > 0 && (
             <StatTile
               label="Points"
               tone="accent"
@@ -286,7 +264,7 @@ export function GameDetailPage() {
               value={fmtNum(game.total_points)}
             />
           )}
-          {game && fmtDate(game.last_played_at) && (
+          {fmtDate(game.last_played_at) && (
             <StatTile
               label="Last played"
               tone="accent"
@@ -331,7 +309,7 @@ export function GameDetailPage() {
                   <option key={s.key} value={s.key}>{s.label}</option>
                 ))}
               </select>
-              {game && (game.platform === "steam" || game.platform === "xbox") && (
+              {(game.platform === "steam" || game.platform === "xbox") && (
                 <button
                   onClick={refreshGuideLinks}
                   disabled={refreshGuides.isPending}
@@ -342,7 +320,7 @@ export function GameDetailPage() {
                   Refresh guide links
                 </button>
               )}
-              {user.is_admin && game && game.platform === "xbox" && (
+              {user.is_admin && game.platform === "xbox" && (
                 <button
                   onClick={importExophaseCatalog}
                   disabled={importingCatalog}
@@ -355,22 +333,24 @@ export function GameDetailPage() {
               )}
             </div>
 
-            {achsQuery.isError && !achsQuery.data ? (
-              <div role="alert" className="py-10 text-center text-sm text-red-400">
-                {achievementsError}
-              </div>
-            ) : (
-              <>
-                {achsQuery.isError && <CachedDataWarning className="py-2 text-center" />}
-                {achsQuery.isPending ? (
-                  <div className="py-10 text-center text-muted">Loading achievements…</div>
-                ) : !achs || achs.length === 0 ? (
-              <div className="py-10 text-center text-muted">No achievement details stored.</div>
-            ) : visibleAchs && visibleAchs.length === 0 ? (
-              <div className="py-10 text-center text-muted">No achievements match your filters.</div>
-            ) : (
+            <QueryBoundary
+              isPending={achsQuery.isPending}
+              isError={achsQuery.isError}
+              error={achsQuery.error}
+              data={achsQuery.data}
+              fallback="Couldn't load achievements."
+              className="py-10 text-center"
+              warningClassName="py-2 text-center"
+              loading={<div className="py-10 text-center text-muted">Loading achievements…</div>}
+            >
+              {(achs) =>
+                achs.length === 0 ? (
+                  <div className="py-10 text-center text-muted">No achievement details stored.</div>
+                ) : visibleAchs.length === 0 ? (
+                  <div className="py-10 text-center text-muted">No achievements match your filters.</div>
+                ) : (
               <ul className="space-y-1">
-                {visibleAchs!.map((a) => {
+                {visibleAchs.map((a) => {
                   const unlocked = !!a.unlocked;
                   return (
                     <li
@@ -412,7 +392,7 @@ export function GameDetailPage() {
                           <div className="text-[11px] text-faint">{fmtDate(a.unlocked_at)}</div>
                         )}
                       </div>
-                      {!unlocked && game && (
+                      {!unlocked && (
                         <GuideLink
                           platform={game.platform}
                           gameName={game.name}
@@ -425,9 +405,9 @@ export function GameDetailPage() {
                   );
                 })}
               </ul>
-                )}
-              </>
-            )}
+                )
+              }
+            </QueryBoundary>
           </div>
 
           {/* sidebar */}
@@ -446,7 +426,7 @@ export function GameDetailPage() {
               </div>
             )}
 
-            {game && game.rarity_summary.length > 0 && (
+            {game.rarity_summary.length > 0 && (
               <div className="rounded-lg border border-line/50 bg-ink-900/50 p-3 backdrop-blur-sm">
                 <div className="mb-1.5 text-xs font-semibold text-slate-200">Rarity breakdown</div>
                 <RarityBar
@@ -463,7 +443,7 @@ export function GameDetailPage() {
         </div>
       </Surface>
 
-      {changingCover && game && (
+      {changingCover && (
         <ChangeCoverModal
           gameId={game.platform_game_id}
           initialQuery={game.name}
@@ -473,6 +453,10 @@ export function GameDetailPage() {
           }}
         />
       )}
+            </>
+          );
+        }}
+      </QueryBoundary>
     </div>
   );
 }

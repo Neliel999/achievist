@@ -20,8 +20,7 @@ import { RARITY_TIER_HEX } from "../../lib/rarity";
 import { Button, Surface } from "../../components/ui";
 import { ACCENT_PRESETS, useSettings } from "../../store/settingsStore";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
-import { ApiError } from "../../api";
-import { CachedDataWarning } from "../../components/QueryState";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import type { ProgressionPoint } from "../../types";
 import { useStatistics } from "./hooks";
 
@@ -74,35 +73,34 @@ export function StatisticsPage() {
   const achievementsChart = useMemo(() => (stats ? chartData(stats.progression, year) : []), [stats, year]);
   const pointsChart = useMemo(() => (stats ? chartData(stats.points_progression, year) : []), [stats, year]);
 
-  // A failed background refetch keeps the previous stats on screen; the full
-  // error state is only for a first load that never produced data.
-  if (!stats) {
-    if (isPending || !isError) {
-      return <div className="py-16 text-center text-muted">Loading statistics…</div>;
-    }
-    return (
-      <Surface role="alert" className="p-6 text-center">
-        <div className="text-sm font-semibold text-slate-200">Could not load statistics</div>
-        <p className="mt-1 break-words text-xs text-muted">
-          {error instanceof ApiError ? error.message : "Could not load statistics"}
-        </p>
-        <Button variant="ghost" className="mt-4" onClick={() => void refetch()}>
-          Retry
-        </Button>
-      </Surface>
-    );
-  }
-  const g = stats.general;
-  const num = (k: keyof typeof g) => Number(g[k] ?? 0);
-  const platforms = stats.platforms
-    .map((p) => ({ name: platformLabel(p.platform), earned: p.earned }))
-    .sort((a, b) => b.earned - a.earned);
-  const rarity = stats.rarity.map((r) => ({ ...r, color: RARITY_TIER_HEX[r.tier] ?? "#94a3b8" }));
-  const totalRarity = rarity.reduce((a, r) => a + r.cnt, 0);
-
   return (
+    <QueryBoundary
+      isPending={isPending}
+      isError={isError}
+      error={error}
+      data={stats}
+      fallback="Could not load statistics"
+      loading={<div className="py-16 text-center text-muted">Loading statistics…</div>}
+      renderError={(message) => (
+        <Surface role="alert" className="p-6 text-center">
+          <div className="text-sm font-semibold text-slate-200">Could not load statistics</div>
+          <p className="mt-1 break-words text-xs text-muted">{message}</p>
+          <Button variant="ghost" className="mt-4" onClick={() => void refetch()}>
+            Retry
+          </Button>
+        </Surface>
+      )}
+    >
+      {(stats) => {
+        const g = stats.general;
+        const num = (k: keyof typeof g) => Number(g[k] ?? 0);
+        const platforms = stats.platforms
+          .map((p) => ({ name: platformLabel(p.platform), earned: p.earned }))
+          .sort((a, b) => b.earned - a.earned);
+        const rarity = stats.rarity.map((r) => ({ ...r, color: RARITY_TIER_HEX[r.tier] ?? "#94a3b8" }));
+        const totalRarity = rarity.reduce((a, r) => a + r.cnt, 0);
+        return (
     <div className="space-y-6">
-      {isError && <CachedDataWarning />}
       {/* headline tiles */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
         <Tile icon={<Trophy size={15} />} label="Unlocked" value={num("unlocked").toLocaleString()} />
@@ -288,5 +286,8 @@ export function StatisticsPage() {
         </ResponsiveContainer>
       </Surface>
     </div>
+        );
+      }}
+    </QueryBoundary>
   );
 }

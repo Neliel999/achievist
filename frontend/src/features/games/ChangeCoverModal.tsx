@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, ImageOff, Link } from "lucide-react";
-import { ApiError } from "../../api";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import type { SgdbSearchResult } from "../../types";
 import { useToast } from "../../lib/toast";
 import { useModal } from "../../lib/useModal";
@@ -50,15 +50,12 @@ export function ChangeCoverModal({
   const searchQuery = useSgdbSearch(debouncedQuery);
   const artSet = useArtSet();
 
-  const games: SgdbSearchResult[] = searchQuery.data?.games ?? [];
-  const searching = debouncedQuery.trim().length > 0 && searchQuery.isPending;
-  const error = searchQuery.error
-    ? searchQuery.error instanceof ApiError
-      ? searchQuery.error.message
-      : searchQuery.error instanceof Error
-        ? searchQuery.error.message
-        : String(searchQuery.error)
-    : null;
+  const hasQuery = debouncedQuery.trim().length > 0;
+  // Unlike page data views, this search surfaces non-ApiError messages (e.g. a
+  // thrown "SGDB not configured") verbatim; hand that message to the boundary
+  // as the fallback so both paths keep the same wording.
+  const searchFallback =
+    searchQuery.error instanceof Error ? searchQuery.error.message : "Couldn't search SteamGridDB.";
 
   async function pick(url: string) {
     setApplying(url);
@@ -179,59 +176,75 @@ export function ChangeCoverModal({
           </button>
 
           <div className="mt-4 max-h-[50vh] space-y-5 overflow-y-auto">
-            {error && (
-              <div
-                role="alert"
-                className="rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-sm text-red-400"
-              >
-                {error}
-              </div>
-            )}
-
-            {searching ? (
-              <div className="py-10 text-center text-sm text-muted">Searching…</div>
-            ) : games.length === 0 && !error ? (
-              <div className="py-10 text-center text-sm text-muted">
-                {query.trim() ? "No results." : "Start typing to search SteamGridDB."}
-              </div>
-            ) : (
-              games.map((g) => {
-                const images = assetsFor(field, g);
-                return (
-                  <div key={g.id}>
-                    <div className="mb-2 text-sm font-medium text-slate-200">{g.name}</div>
-                    {images.length === 0 ? (
-                      <div className="flex items-center gap-2 text-xs text-faint">
-                        <ImageOff size={13} /> No {activeField.label.toLowerCase()} art found for this game.
-                      </div>
-                    ) : (
-                      <div className="flex gap-2 overflow-x-auto pb-1">
-                        {images.map(({ u, cls }) => (
-                          <button
-                            key={u}
-                            onClick={() => pick(u)}
-                            disabled={applying !== null}
-                            className="group relative flex-shrink-0 overflow-hidden rounded-md border border-line ring-1 ring-transparent transition hover:ring-accent disabled:opacity-50"
-                          >
-                            <img
-                              src={imgUrl(u)} onError={imgUrlFallback}
-                              alt=""
-                              className={`${cls} object-cover`}
-                              loading="lazy"
-                            />
-                            {applying === u && (
-                              <div className="absolute inset-0 flex items-center justify-center bg-black/50 text-[10px] text-slate-100">
-                                Applying…
-                              </div>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+            <QueryBoundary
+              isPending={searchQuery.isPending}
+              isError={searchQuery.isError}
+              error={searchQuery.error}
+              data={searchQuery.data}
+              fallback={searchFallback}
+              loading={
+                hasQuery ? (
+                  <div className="py-10 text-center text-sm text-muted">Searching…</div>
+                ) : (
+                  <div className="py-10 text-center text-sm text-muted">
+                    {query.trim() ? "No results." : "Start typing to search SteamGridDB."}
                   </div>
-                );
-              })
-            )}
+                )
+              }
+              renderError={(message) => (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-sm text-red-400"
+                >
+                  {message}
+                </div>
+              )}
+            >
+              {(results) =>
+                results.games.length === 0 ? (
+                  <div className="py-10 text-center text-sm text-muted">
+                    {query.trim() ? "No results." : "Start typing to search SteamGridDB."}
+                  </div>
+                ) : (
+                  results.games.map((g) => {
+                    const images = assetsFor(field, g);
+                    return (
+                      <div key={g.id}>
+                        <div className="mb-2 text-sm font-medium text-slate-200">{g.name}</div>
+                        {images.length === 0 ? (
+                          <div className="flex items-center gap-2 text-xs text-faint">
+                            <ImageOff size={13} /> No {activeField.label.toLowerCase()} art found for this game.
+                          </div>
+                        ) : (
+                          <div className="flex gap-2 overflow-x-auto pb-1">
+                            {images.map(({ u, cls }) => (
+                              <button
+                                key={u}
+                                onClick={() => pick(u)}
+                                disabled={applying !== null}
+                                className="group relative flex-shrink-0 overflow-hidden rounded-md border border-line ring-1 ring-transparent transition hover:ring-accent disabled:opacity-50"
+                              >
+                                <img
+                                  src={imgUrl(u)} onError={imgUrlFallback}
+                                  alt=""
+                                  className={`${cls} object-cover`}
+                                  loading="lazy"
+                                />
+                                {applying === u && (
+                                  <div className="absolute inset-0 flex items-center justify-center bg-black/50 text-[10px] text-slate-100">
+                                    Applying…
+                                  </div>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )
+              }
+            </QueryBoundary>
           </div>
         </div>
       </Surface>
