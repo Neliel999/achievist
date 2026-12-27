@@ -22,9 +22,14 @@ import * as ts from "typescript";
  *     are reported, not failed. Test files (*.test.tsx) are exempt: their
  *     fixtures legitimately use literal colors, and keeping them out makes
  *     the phase-4 flip a pure assertion change.
+ *  4. No direct `api` client imports or `api.` calls in features/**\/*Page.tsx:
+ *     page views read server state through hooks, never the transport client.
+ *     Importing `ApiError` or API types from the barrel stays allowed.
+ *  5. No `fetch` calls inside a `useEffect` callback in features/**\/*Page.tsx:
+ *     server state belongs in the TanStack Query hooks, not page effects.
  *
- * Known limitations (documented, not enforced): rule 1 tracks direct call
- * sites only — an aliased or renamed reference (`const f = window.fetch`)
+ * Known limitations (documented, not enforced): rules 1 and 5 track direct
+ * call sites only — an aliased or renamed reference (`const f = window.fetch`)
  * is not followed. Rule 3 covers .tsx only; the .ts palettes (lib/rarity.ts,
  * store/settingsStore.ts) are phase-4 chartTheme material, out of scope here.
  */
@@ -64,14 +69,70 @@ function walk(node: ts.Node, visit: (n: ts.Node) => void): void {
   node.forEachChild((child) => walk(child, visit));
 }
 
-/** Every call whose callee is `fetch` or `….fetch` (e.g. window.fetch). */
-function fetchCallSites(sf: ts.SourceFile): { line: number; callee: string }[] {
+/** Every call under `root` whose callee is `fetch` or `….fetch` (e.g. window.fetch). */
+function fetchCallSites(root: ts.Node, sf: ts.SourceFile): { line: number; callee: string }[] {
   const hits: { line: number; callee: string }[] = [];
-  walk(sf, (n) => {
+  walk(root, (n) => {
     if (!ts.isCallExpression(n)) return;
     const e = n.expression;
     if ((ts.isIdentifier(e) && e.text === "fetch") || (ts.isPropertyAccessExpression(e) && e.name.text === "fetch")) {
       hits.push({ line: lineOf(sf, n), callee: e.getText(sf) });
+    }
+  });
+  return hits;
+}
+
+/** fetch calls inside the callback passed to `useEffect(...)` / `React.useEffect(...)`. */
+function useEffectFetchSites(sf: ts.SourceFile): { line: number; callee: string }[] {
+  const hits: { line: number; callee: string }[] = [];
+  walk(sf, (n) => {
+    if (!ts.isCallExpression(n)) return;
+    const callee = n.expression;
+    const isUseEffect =
+      (ts.isIdentifier(callee) && callee.text === "useEffect") ||
+      (ts.isPropertyAccessExpression(callee) && callee.name.text === "useEffect");
+    if (!isUseEffect) return;
+    const callback = n.arguments[0];
+    if (!callback) return;
+    hits.push(...fetchCallSites(callback, sf));
+  });
+  return hits;
+}
+
+/** Feature page views: features/**\/*Page.tsx (test files end in .test.tsx). */
+function isFeaturePage(file: string): boolean {
+  return /^\.\.\/features\/.+Page\.tsx$/.test(file);
+}
+
+/** The barrel or implementation module of the API layer. */
+const API_MODULE = /(?:^|\/)api(?:\/index)?(?:\.ts|\.tsx)?$/;
+
+/** Imports of the `api` client, or direct `api.<prop>` accesses. */
+function directApiSites(sf: ts.SourceFile): { line: number; detail: string }[] {
+  const hits: { line: number; detail: string }[] = [];
+  walk(sf, (n) => {
+    if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier)) {
+      const spec = n.moduleSpecifier.text;
+      if (!API_MODULE.test(spec)) return;
+      const bindings = n.importClause?.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) {
+        hits.push({ line: lineOf(sf, n), detail: `import * as ${bindings.name.text} from "${spec}"` });
+      } else if (bindings && ts.isNamedImports(bindings)) {
+        for (const element of bindings.elements) {
+          const imported = (element.propertyName ?? element.name).text;
+          if (imported === "api") {
+            hits.push({ line: lineOf(sf, element), detail: `import { api } from "${spec}"` });
+          }
+        }
+      }
+      return;
+    }
+    if (
+      ts.isPropertyAccessExpression(n) &&
+      ts.isIdentifier(n.expression) &&
+      n.expression.text === "api"
+    ) {
+      hits.push({ line: lineOf(sf, n), detail: `api.${n.name.text}` });
     }
   });
   return hits;
@@ -142,7 +203,8 @@ describe("guard rail: fetch is confined to src/api/client.ts", () => {
     const offenders: string[] = [];
     for (const [file, raw] of Object.entries(sources)) {
       if (file === SELF || isApiLayer(file)) continue;
-      for (const hit of fetchCallSites(parse(file, raw))) {
+      const sf = parse(file, raw);
+      for (const hit of fetchCallSites(sf, sf)) {
         offenders.push(`${file}:${hit.line} ${hit.callee}(…)`);
       }
     }
@@ -160,6 +222,49 @@ describe('guard rail: no role="button" on non-button elements', () => {
       }
     }
     expect(offenders, offenders.join("\n")).toEqual([]);
+  });
+});
+
+describe("guard rail: no direct api client in feature pages", () => {
+  it("routes Page views through hooks instead of importing or calling api", () => {
+    const offenders: string[] = [];
+    for (const [file, raw] of Object.entries(sources)) {
+      if (file === SELF || !isFeaturePage(file)) continue;
+      for (const hit of directApiSites(parse(file, raw))) {
+        offenders.push(`${file}:${hit.line} ${hit.detail}`);
+      }
+    }
+    expect(offenders, offenders.join("\n")).toEqual([]);
+  });
+});
+
+describe("guard rail: no fetch inside useEffect in feature pages", () => {
+  it("keeps page effects free of ad-hoc fetches", () => {
+    const offenders: string[] = [];
+    for (const [file, raw] of Object.entries(sources)) {
+      if (file === SELF || !isFeaturePage(file)) continue;
+      for (const hit of useEffectFetchSites(parse(file, raw))) {
+        offenders.push(`${file}:${hit.line} ${hit.callee}(…) in useEffect`);
+      }
+    }
+    expect(offenders, offenders.join("\n")).toEqual([]);
+  });
+});
+
+describe("guard rail detector controls", () => {
+  it("flags direct api imports and calls but allows ApiError", () => {
+    const bad = 'import { api } from "../../api";\nexport function X() { return api.games({}); }';
+    expect(directApiSites(parse("../features/x/BadPage.tsx", bad))).toHaveLength(2);
+    const ok = 'import { ApiError } from "../../api";\nexport const e = new ApiError(1, "x");';
+    expect(directApiSites(parse("../features/x/OkPage.tsx", ok))).toEqual([]);
+  });
+
+  it("flags fetch inside useEffect and ignores fetch outside effects", () => {
+    const bad =
+      'import { useEffect } from "react";\nexport function X() { useEffect(() => { void fetch("/api/x"); }, []); return null; }';
+    expect(useEffectFetchSites(parse("../features/x/BadPage.tsx", bad))).toHaveLength(1);
+    const ok = 'export function load() { return fetch("/api/x"); }';
+    expect(useEffectFetchSites(parse("../features/x/OkPage.tsx", ok))).toEqual([]);
   });
 });
 
