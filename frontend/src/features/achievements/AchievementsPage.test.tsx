@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryWrapper } from "../../lib/queryClient";
 import type { AchievementSearchResult } from "../../types";
 
@@ -50,6 +50,7 @@ function setup() {
 }
 
 beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.unstubAllGlobals());
 
 describe("AchievementsPage", () => {
   it("renders each achievement row as a real link to its game", async () => {
@@ -97,5 +98,49 @@ describe("AchievementsPage", () => {
     // the full error must be announced to assistive tech
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText(/No achievements match/)).not.toBeInTheDocument();
+  });
+
+  it("renders an achievement duplicated across adjacent pages only once", async () => {
+    const callbacks: Array<(entries: IntersectionObserverEntry[]) => void> = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: IntersectionObserverCallback) {
+          callbacks.push((entries) => cb(entries, this as unknown as IntersectionObserver));
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    // total > page_size keeps hasNextPage true after page 1 so the sentinel mounts
+    vi.mocked(api.searchAchievements)
+      .mockResolvedValueOnce({
+        total: 32,
+        page: 1,
+        page_size: 30,
+        achievements: [ACH, { ...ACH, platform_ach_id: "def", name: "Second Victory" }],
+      })
+      .mockResolvedValueOnce({
+        total: 32,
+        page: 2,
+        page_size: 30,
+        achievements: [ACH, { ...ACH, platform_ach_id: "ghi", name: "Third Victory" }],
+      });
+
+    setup();
+
+    expect(await screen.findByText("Hollow Victory")).toBeInTheDocument();
+    await waitFor(() => expect(callbacks).toHaveLength(1));
+
+    await act(async () => {
+      callbacks[0]([{ isIntersecting: true } as IntersectionObserverEntry]);
+    });
+
+    expect(await screen.findByText("Third Victory")).toBeInTheDocument();
+    expect(api.searchAchievements).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+    // the duplicate appears on both adjacent pages but must render as one row
+    expect(screen.getAllByText("Hollow Victory")).toHaveLength(1);
+    expect(screen.getByText("Second Victory")).toBeInTheDocument();
   });
 });
