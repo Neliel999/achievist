@@ -56,6 +56,16 @@ procedures).
   commits; parallel items are for read-only agents (explore, reviewers) only.
 - Delegate ALL edits and commits to dev — including trivial single-file fixes.
   The lead never edits or commits code.
+- Explore-first, keep the lead transcript compact: every byte that lands in
+  the lead's context is re-sent on every later request at @lead pricing.
+  Code/log rummaging (greps, glob sweeps, multi-file reads, log scans, any
+  "how does X work" reconnaissance) goes to a scout/explore subagent on the
+  cheap @test tier, which absorbs the raw bytes in its own context and
+  returns condensed findings with file:line evidence; fan independent
+  scouts in one task call, never serialized. The lead reads inline ONLY the
+  decisive artifact — the exact small snippet, diff hunk or config value it
+  must judge with its own eyes (and always verify a scout's paraphrase
+  before putting it in a commit, PR note or user report) — never to rummage.
 - dev implements; tester runs the suites; explore does read-only code/log
   reconnaissance and returns findings. Every completed change MUST get a
   reviewer pass before its PR is prepared — a PR is never proposed with

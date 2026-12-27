@@ -110,6 +110,14 @@ synced in via the rebase-stable procedure when they are relevant.
   approves the push. On each prerelease (vX.Y.Z-beta.N), run the
   `beta-test-plan` skill: diff the beta against the previous release and
   produce a tester-facing test plan.
+- Session cost (omp): interactive sessions run on the @lead tier and
+  re-send the whole transcript every turn, so cost grows ~quadratically
+  with session length — one topic per session; hand off via a note
+  (local:// or a worktree TODO file), not a continued transcript; wrap up
+  and open a fresh session past ~400 records. Read/report-only sessions:
+  `omp --preset triage` (preset mechanics and the mid-session
+  `/modelpreset switch` persistence caveat live in the modelPresets
+  comment in `.omp/config.yml`).
 
 ## Release & versioning
 
