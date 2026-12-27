@@ -8,11 +8,16 @@ import type { SyncProgress } from "../types";
  * starts a sync. Server data (summary, accounts, profile) lives in TanStack
  * Query hooks; the polling loops live in hooks/useSyncPolling.
  */
+export type RunSyncResult =
+  | { status: "ok" }
+  | { status: "error"; message: string }
+  | { status: "cancelled" };
+
 interface AppStore {
   progress: SyncProgress | null;
   setProgress: (p: SyncProgress | null) => void;
-  /** Starts a sync; resolves to an error message on failure, null on success. */
-  runSync: () => Promise<string | null>;
+  /** Starts a sync; reports success, an error message, or cancellation. */
+  runSync: () => Promise<RunSyncResult>;
 }
 
 export const useAppStore = create<AppStore>((set) => ({
@@ -25,10 +30,10 @@ export const useAppStore = create<AppStore>((set) => ({
     try {
       await api.syncAll();
     } catch (e) {
-      if (gen !== sessionGeneration()) return null;
-      return String(e instanceof Error ? e.message : e);
+      if (gen !== sessionGeneration()) return { status: "cancelled" };
+      return { status: "error", message: String(e instanceof Error ? e.message : e) };
     }
-    if (gen !== sessionGeneration()) return null;
+    if (gen !== sessionGeneration()) return { status: "cancelled" };
     // Mark the run active before any progress fetch so the poller engages
     // immediately for a button-started run (issue #144) instead of waiting
     // for a timer that was never armed.
@@ -37,6 +42,6 @@ export const useAppStore = create<AppStore>((set) => ({
         ? { ...s.progress, running: true }
         : { running: true, started_at: null, accounts: {} },
     }));
-    return null;
+    return { status: "ok" };
   },
 }));

@@ -42,6 +42,9 @@ const user: SessionUser = {
 
 const progress: SyncProgress = { running: true, started_at: null, accounts: {} };
 
+/** The outcome of the last sync triggered by the probe button. */
+let lastSyncResult: unknown;
+
 /**
  * Drives every async path that can write session state: the sync button
  * (runSync), the sync-progress poller, and the authenticated logout.
@@ -51,7 +54,18 @@ function SessionProbe() {
   useSyncPolling();
   return (
     <>
-      <button onClick={() => void useAppStore.getState().runSync()}>sync</button>
+      <button
+        onClick={() =>
+          void useAppStore
+            .getState()
+            .runSync()
+            .then((result) => {
+              lastSyncResult = result;
+            })
+        }
+      >
+        sync
+      </button>
       <button onClick={() => void logout()}>log out</button>
     </>
   );
@@ -95,6 +109,7 @@ describe("AuthGate session end", () => {
     vi.mocked(api.syncProgress).mockResolvedValue({ running: false, started_at: null, accounts: {} });
     vi.mocked(onUnauthorized).mockClear();
     useAppStore.getState().setProgress(null);
+    lastSyncResult = undefined;
   });
 
   it("logout clears the query cache and the transient sync progress", async () => {
@@ -154,10 +169,12 @@ describe("AuthGate session end", () => {
       await endTheSession();
       expect(useAppStore.getState().progress).toBeNull();
 
-      // the old request resolves — its continuation must be dropped
+      // the old request resolves — its continuation must be dropped and
+      // report cancellation, not success (App skips the "Sync started" toast)
       request.resolve({ status: "started" });
       await act(async () => {});
       expect(useAppStore.getState().progress).toBeNull();
+      expect(lastSyncResult).toEqual({ status: "cancelled" });
     },
   );
 

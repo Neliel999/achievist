@@ -129,9 +129,10 @@ export default function App() {
   const running = progress?.running ?? false;
 
   async function syncAll() {
-    const err = await runSync();
-    if (err) {
-      toast.error(err);
+    const result = await runSync();
+    if (result.status === "cancelled") return;
+    if (result.status === "error") {
+      toast.error(result.message);
     } else {
       toast.info("Sync started");
       // Engage the progress poller right away; running=true also arms its
