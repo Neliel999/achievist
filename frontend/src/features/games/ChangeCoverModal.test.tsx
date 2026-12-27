@@ -143,6 +143,6 @@ describe("ChangeCoverModal search", () => {
     setup();
     fireEvent.change(searchInput(), { target: { value: "hades" } });
     await tick(350);
-    expect(screen.getByText("SGDB not configured")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("SGDB not configured");
   });
 });

@@ -180,7 +180,10 @@ export function ChangeCoverModal({
 
           <div className="mt-4 max-h-[50vh] space-y-5 overflow-y-auto">
             {error && (
-              <div className="rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-sm text-red-400">
+              <div
+                role="alert"
+                className="rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-sm text-red-400"
+              >
                 {error}
               </div>
             )}

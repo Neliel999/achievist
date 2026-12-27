@@ -85,7 +85,7 @@ export function GroupingSuggestionsModal({ onClose }: { onClose: () => void }) {
               {error}
             </div>
           ) : suggestionsQuery.isPending ? (
-            <p className="text-sm text-muted">Loading suggestions…</p>
+            <p role="status" className="text-sm text-muted">Loading suggestions…</p>
           ) : suggestions.length === 0 ? (
             <p className="text-sm text-muted">No grouping suggestions.</p>
           ) : (

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GroupingSuggestion } from "../../types";
 import { ToastProvider } from "../../lib/toast";
@@ -31,8 +31,13 @@ const suggestion: GroupingSuggestion = {
   ],
 };
 
-function setup(suggestions = [suggestion], error?: Error) {
-  if (error) vi.mocked(api.groupingSuggestions).mockRejectedValue(error);
+function setup(
+  suggestions = [suggestion],
+  error?: Error,
+  request?: Promise<{ suggestions: GroupingSuggestion[] }>,
+) {
+  if (request) vi.mocked(api.groupingSuggestions).mockReturnValue(request);
+  else if (error) vi.mocked(api.groupingSuggestions).mockRejectedValue(error);
   else vi.mocked(api.groupingSuggestions).mockResolvedValue({ suggestions });
   vi.mocked(api.groupGames).mockResolvedValue({ canonical_game_id: 9 });
   vi.mocked(api.dismissGroupingSuggestion).mockResolvedValue({ dismissed: 1 });
@@ -81,5 +86,19 @@ describe("GroupingSuggestionsModal", () => {
   it("shows the server's error message when loading suggestions fails", async () => {
     setup([], new ApiError(500, "Suggestions unavailable"));
     expect(await screen.findByText("Suggestions unavailable")).toBeInTheDocument();
+  });
+
+  it("announces loading suggestions with a status role", async () => {
+    let resolve!: (v: { suggestions: GroupingSuggestion[] }) => void;
+    const request = new Promise<{ suggestions: GroupingSuggestion[] }>((res) => {
+      resolve = res;
+    });
+    setup([], undefined, request);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading suggestions…");
+
+    await act(async () => {
+      resolve({ suggestions: [] });
+    });
+    expect(await screen.findByText("No grouping suggestions.")).toBeInTheDocument();
   });
 });
