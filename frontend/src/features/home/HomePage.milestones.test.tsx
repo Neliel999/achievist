@@ -5,6 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MilestoneEntry, MilestonesResponse, MilestoneTrack } from "../../types";
 
 vi.mock("../../api", () => ({
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
   api: {
     accounts: vi.fn(),
     milestones: vi.fn(),
@@ -15,6 +23,7 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so HomePage picks up the stub
 const { api } = await import("../../api");
+const { createQueryWrapper } = await import("../../lib/queryClient");
 const { HomePage } = await import("./HomePage.tsx");
 
 const entry = (over: Partial<MilestoneEntry>): MilestoneEntry => ({
@@ -85,6 +94,7 @@ function setup() {
       <LocationProbe />
       <HomePage />
     </MemoryRouter>,
+    { wrapper: createQueryWrapper() },
   );
 }
 

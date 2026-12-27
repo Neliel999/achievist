@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Achievement, GameDetail } from "../../types";
@@ -40,7 +41,8 @@ vi.mock("../../lib/auth", () => ({
 }));
 
 // imported after the mocks so the page picks up the stubs
-const { api } = await import("../../api");
+const { api, ApiError } = await import("../../api");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { GameDetailPage } = await import("./GameDetailPage");
 
 const game = (over: Partial<GameDetail> = {}): GameDetail => ({
@@ -100,21 +102,85 @@ const achievements: Achievement[] = [
   },
 ];
 
-function setup({ detail = game(), achs = achievements } = {}) {
-  vi.mocked(api.gameDetail).mockResolvedValue(detail as never);
-  vi.mocked(api.gameAchievements).mockResolvedValue(achs as never);
+function setup({
+  detail = game(),
+  achs = achievements,
+  detailError,
+  achsError,
+  client,
+}: {
+  detail?: GameDetail;
+  achs?: Achievement[];
+  detailError?: Error;
+  achsError?: Error;
+  /** inject to drive the cache (invalidateQueries) from the test */
+  client?: QueryClient;
+} = {}) {
+  if (detailError) vi.mocked(api.gameDetail).mockRejectedValue(detailError);
+  else vi.mocked(api.gameDetail).mockResolvedValue(detail as never);
+  if (achsError) vi.mocked(api.gameAchievements).mockRejectedValue(achsError);
+  else vi.mocked(api.gameAchievements).mockResolvedValue(achs as never);
+  const QueryWrapper = createQueryWrapper(client);
   return render(
-    <MemoryRouter initialEntries={["/games/7"]}>
-      <Routes>
-        <Route path="/games/:id" element={<GameDetailPage />} />
-      </Routes>
-    </MemoryRouter>,
+    <QueryWrapper>
+      <MemoryRouter initialEntries={["/games/7"]}>
+        <Routes>
+          <Route path="/games/:id" element={<GameDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryWrapper>,
   );
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockAuth.isAdmin = false;
+});
+
+describe("game detail error states", () => {
+  it("shows the server's message when loading the game fails", async () => {
+    setup({ detailError: new ApiError(404, "Game not found in this library") });
+
+    expect(await screen.findByText("Game not found in this library")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /back/i })).toBeInTheDocument();
+  });
+
+  it("shows the server's message when loading achievements fails", async () => {
+    setup({ achsError: new ApiError(500, "Achievements unavailable") });
+
+    expect(await screen.findByText("Achievements unavailable")).toBeInTheDocument();
+    expect(await screen.findByText("Playtime")).toBeInTheDocument();
+  });
+
+  it("keeps cached achievements on screen when their background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    setup({ client });
+    expect(await screen.findByText("First Steps")).toBeInTheDocument();
+
+    vi.mocked(api.gameAchievements).mockRejectedValueOnce(new ApiError(500, "achievements down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["game", 7, "achievements"] });
+    });
+
+    expect(screen.getByText("First Steps")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("achievements down")).not.toBeInTheDocument();
+  });
+
+  it("warns above the game when its background refetch fails, keeping the detail", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    setup({ client });
+    expect(await screen.findByText("Some Game")).toBeInTheDocument();
+
+    vi.mocked(api.gameDetail).mockRejectedValueOnce(new ApiError(500, "detail down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["game", 7], exact: true });
+    });
+
+    expect(screen.getByText("Some Game")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("detail down")).not.toBeInTheDocument();
+  });
 });
 
 describe("game detail stat hero", () => {
@@ -236,7 +302,6 @@ describe("Exophase catalog import", () => {
   });
 
   it("prompts for an alt title on a 404 no-match and reports the retry result", async () => {
-    const { ApiError } = await import("../../api");
     setup({ detail: game({ platform: "xbox" }) });
     await screen.findByText("Playtime");
     vi.mocked(api.importExophaseCatalog)
@@ -252,7 +317,6 @@ describe("Exophase catalog import", () => {
   });
 
   it("alerts other failures directly without prompting for an alt title", async () => {
-    const { ApiError } = await import("../../api");
     setup({ detail: game({ platform: "xbox" }) });
     await screen.findByText("Playtime");
     vi.mocked(api.importExophaseCatalog).mockRejectedValueOnce(new ApiError(500, "boom"));

@@ -2,11 +2,8 @@ import asyncio
 import logging
 
 from app import config
-from app.db.repositories.accounts import upsert_linked_account
-from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from app.http import make_client
-from app.platforms.base import Platform
+from app.platforms.base import Platform, ProgressReporter, SyncedAchievement, SyncedGame, SyncResult
 
 log = logging.getLogger(__name__)
 
@@ -25,7 +22,8 @@ class GuildWars2Platform(Platform):
          "help": "Generate at account.arena.net/applications with the 'progression' scope."},
     ]
 
-    async def sync(self, account: dict, conn) -> None:
+    async def fetch(self, account: dict, known: dict[str, dict],
+                    progress: ProgressReporter) -> SyncResult:
         api_key = self.cred(account, "api_key", config.GW2_API_KEY)
         delay = config.REQUEST_DELAY_SECONDS
 
@@ -33,8 +31,6 @@ class GuildWars2Platform(Platform):
             raise RuntimeError("Guild Wars 2 not configured — set GW2_API_KEY")
 
         headers = {"Authorization": f"Bearer {api_key}"}
-        linked_id = await upsert_linked_account(conn, account["user_id"], "guildwars2", account["external_id"])
-        earned_cache = await get_earned_counts(conn, linked_id)
 
         async with make_client() as client:
             # Fetch total achievement count
@@ -54,15 +50,17 @@ class GuildWars2Platform(Platform):
             earned = sum(1 for a in account_achievements if a.get("done"))
             progressed_ids = [a["id"] for a in account_achievements]
 
-            pg_id = await upsert_platform_game(
-                conn, "guildwars2", _GAME_ID, _GAME_NAME, _GAME_ICON, total,
+            game = SyncedGame(
+                platform_app_id=_GAME_ID, name=_GAME_NAME, icon_url=_GAME_ICON,
+                total_achievements=total, earned=earned,
             )
-            await upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
-            self._inc("games_seen")
+            result = SyncResult(games=[game])
+            progress.inc("games_seen")
 
-            cached = earned_cache.get(_GAME_ID)
+            cached = known.get(_GAME_ID)
             if cached and cached["earned"] == earned and cached["stored"] >= earned > 0:
-                return
+                # Nothing changed since last sync — leave stored achievements alone
+                return result
 
             # Fetch details for achievements the user has touched, in batches of 200
             detail_map: dict[int, dict] = {}
@@ -79,12 +77,8 @@ class GuildWars2Platform(Platform):
                     for item in det_resp.json():
                         detail_map[item["id"]] = item
 
-            # Build a global percentage map — GW2 doesn't provide this natively,
-            # so we skip it (None)
-            acc_map = {a["id"]: a for a in account_achievements}
-
             for acc_ach in account_achievements:
-                self._inc("achievements_synced")
+                progress.inc("achievements_synced")
                 ach_id_gw2 = acc_ach["id"]
                 detail = detail_map.get(ach_id_gw2, {})
                 name = detail.get("name") or f"Achievement {ach_id_gw2}"
@@ -92,14 +86,12 @@ class GuildWars2Platform(Platform):
                 icon = detail.get("icon") or None
                 done = bool(acc_ach.get("done"))
 
-                ach_id = await upsert_achievement(
-                    conn,
-                    pg_id,
-                    str(ach_id_gw2),
-                    name,
-                    description,
-                    icon,
-                    None,
-                    None,
-                )
-                await upsert_user_achievement(conn, linked_id, ach_id, done, None)
+                game.achievements.append(SyncedAchievement(
+                    platform_ach_id=str(ach_id_gw2),
+                    name=name,
+                    description=description,
+                    icon_url=icon,
+                    unlocked=done,
+                ))
+
+        return result

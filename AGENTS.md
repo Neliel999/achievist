@@ -10,7 +10,8 @@ synced in via the rebase-stable procedure when they are relevant.
 
 - `main` = fast-forward-only mirror of upstream main. NEVER commit here.
 - `dev` = integration branch (repo default branch) = upstream main + all patch
-  PRs. Every topic PR targets dev (base dev).
+  PRs. Every topic PR targets dev (base dev) — except stacked PRs, which
+  target their parent PR's head branch (see Workflow rules).
 - `stable` = validated releases only: it advances exclusively via the promotion
   PR from dev (head=dev only, enforced by the stable-pr-guard check) after a
   beta round passes.
@@ -59,6 +60,14 @@ synced in via the rebase-stable procedure when they are relevant.
 - dev is PR-ONLY: every change lands via a pull request (base dev) with green
   required checks (backend, frontend, e2e, lockfiles) — never merge into dev
   locally. Enforced by branch protection on origin/dev.
+- PR stacks: a PR whose work depends on another open PR must NOT target dev
+  directly — it targets the parent PR's head branch (a GitHub stack), so its
+  diff shows only its own commit and the review stays scoped. Merge
+  bottom-up; when the parent merges and its branch is deleted, GitHub
+  auto-retargets the child PR to dev — then force a fresh CI run
+  (close+reopen or rerun), because a base retarget does not reliably
+  retrigger the pull_request event. Independent PRs still target dev.
+  (Verified on #220 stacked on #217.)
 - stable is PR-ONLY and accepts ONLY the promotion PR from dev: green checks
   enforced on origin/stable (backend, frontend, e2e, lockfiles,
   stable-pr-guard), and the stable-pr-guard check rejects any other head

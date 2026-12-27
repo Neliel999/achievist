@@ -1,4 +1,69 @@
-from abc import ABC, abstractmethod
+from abc import ABC
+from dataclasses import dataclass, field
+from datetime import datetime
+
+
+@dataclass
+class SyncedAchievement:
+    """One achievement as fetched from the platform, plus this account's unlock.
+
+    Pure data: no SQL, no ids from our database — persistence turns these into
+    `achievements` / `user_achievements` rows (app/db/repositories/sync.py).
+    """
+    platform_ach_id: str
+    name: str
+    description: str | None = None
+    icon_url: str | None = None
+    points: int | None = None
+    rarity_pct: float | None = None
+    unlocked: bool = False
+    unlocked_at: datetime | None = None
+
+
+@dataclass
+class SyncedGame:
+    """One game as fetched from the platform, plus this account's progress.
+
+    `achievements` empty means "don't touch stored achievements for this
+    game" — the fetch skipped the per-achievement detail round-trip because
+    the earned count is unchanged since last sync, so re-upserting would
+    add nothing and the platform's detail endpoint gets a rest.
+    """
+    platform_app_id: str
+    name: str
+    icon_url: str | None = None
+    total_achievements: int = 0
+    earned: int = 0
+    playtime_minutes: int | None = None
+    last_played_at: datetime | None = None
+    # Platform-specific platform_games columns, only set by the platforms that
+    # have them (store_id: epic/gog; xbox_pfn/is_360: xbox; psn_console: psn).
+    store_id: str | None = None
+    xbox_pfn: str | None = None
+    is_360: bool | None = None
+    psn_console: str | None = None
+    achievements: list[SyncedAchievement] = field(default_factory=list)
+
+
+@dataclass
+class SyncResult:
+    """Everything one platform fetch produced for one account (issue #102)."""
+    games: list[SyncedGame] = field(default_factory=list)
+
+
+class ProgressReporter:
+    """The progress handle fetch() gets instead of the private `_progress` dict.
+
+    Wraps the sync service's per-account progress entry; `inc` bumps a counter
+    ("games_seen", "achievements_synced") that the frontend polls live.
+    """
+
+    def __init__(self, sink: dict | None) -> None:
+        self._sink = sink
+
+    def inc(self, key: str, amount: int = 1) -> None:
+        if self._sink is not None:
+            self._sink[key] = self._sink.get(key, 0) + amount
 
 
 class Platform(ABC):
@@ -53,6 +118,51 @@ class Platform(ABC):
             "fields": cls.CONNECT_FIELDS,
         }
 
-    @abstractmethod
+    # ── Sync contract (issue #102) ────────────────────────────────────────────
+    # Migrated platforms implement fetch() and inherit sync() below, which
+    # persists the SyncResult through the repositories. Platforms still on the
+    # old contract override sync() directly and never see fetch(). Once every
+    # platform is migrated, sync() is removed and the sync service calls
+    # fetch() and persists the result in its own transaction.
+
+    def external_id_for(self, account: dict) -> str:
+        """The linked-account identity for `account`.
+
+        Pure credential lookup, no HTTP: the sync service resolves this before
+        fetching so the earned-count snapshot ("known") passed to fetch() is
+        keyed to the account that will actually be persisted. Fixed-identity
+        platforms and most form platforms just use the stored external_id;
+        RetroAchievements falls back to the API-key owner's username.
+        """
+        return account["external_id"]
+
+    async def fetch(self, account: dict, known: dict[str, dict],
+                    progress: ProgressReporter) -> SyncResult:
+        """Pull data for `account` from the platform. No DB, no SQL.
+
+        `known` is the account's stored earned-count snapshot
+        ({platform_app_id: {earned, stored}}, app/db/achievements.get_earned_counts)
+        — the input to the skip-unchanged-games optimization, so the fetch can
+        skip per-game detail round-trips without touching the database.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} implements the legacy sync() contract; "
+            "migrate it to fetch() (issue #102)"
+        )
+
     async def sync(self, account: dict, conn) -> None:
-        """Pull data for `account` and upsert into DB via `conn`."""
+        """Legacy entry point kept working during the #102 migration.
+
+        fetch() + persist through the repositories, inside the caller's
+        transaction (the sync service's). Unchanged from the pre-#102 behavior
+        except that the platform module itself no longer writes SQL.
+        """
+        from app.db.repositories.achievements import get_earned_counts
+        from app.db.repositories.accounts import upsert_linked_account
+        from app.db.repositories.sync import persist_sync_result
+
+        external_id = self.external_id_for(account)
+        linked_id = await upsert_linked_account(conn, account["user_id"], self.KEY, external_id)
+        known = await get_earned_counts(conn, linked_id)
+        result = await self.fetch(account, known, ProgressReporter(self._progress))
+        await persist_sync_result(conn, self.KEY, linked_id, result)

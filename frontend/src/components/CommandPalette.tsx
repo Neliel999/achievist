@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Gamepad2, Search, Trophy, X } from "lucide-react";
 import { api } from "../api";
@@ -6,7 +7,9 @@ import { platformLabel } from "../lib/platforms";
 import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
 import { imgUrl, imgUrlFallback } from "../lib/imgUrl";
 import { useModal } from "../lib/useModal";
+import { useDebounce } from "../hooks/useDebounce";
 import type { AchievementSearchResult, Game } from "../types";
+import { CachedDataWarning, QueryError } from "./QueryState";
 import { Surface } from "./ui";
 
 /**
@@ -81,13 +84,8 @@ function isTypingTarget(el: EventTarget | null): boolean {
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<Result[]>([]);
-  const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(0);
   const navigate = useNavigate();
-  // Bumped per keystroke so a slow early request can't overwrite the results
-  // of a later, more specific one.
-  const seq = useRef(0);
   const close = useCallback(() => setOpen(false), []);
 
   useEffect(() => {
@@ -108,36 +106,41 @@ export function CommandPalette() {
   // Ctrl+K again or picking a result. Focus restore is useModal's job: it
   // hands focus back to whatever had it before the dialog opened.
   useEffect(() => {
-    if (!open) {
-      setQ("");
-      setResults([]);
-      setActive(0);
-    }
+    if (!open) setQ("");
   }, [open]);
 
   useEffect(() => {
-    const term = q.trim();
-    if (term.length < 2) {
-      setResults([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    const mine = ++seq.current;
-    const timer = window.setTimeout(async () => {
-      const [games, achievements] = await Promise.all([
-        api.games({ search: term, page_size: PER_KIND, sort: "name" }).catch(() => null),
-        api.searchAchievements({ q: term, page_size: PER_KIND, sort: "rarity" }).catch(() => null),
+    setActive(0);
+  }, [open, q]);
+
+  const rawTerm = open ? q.trim() : "";
+  const term = useDebounce(rawTerm, DEBOUNCE_MS);
+  const searchQuery = useQuery({
+    queryKey: ["command-search", term],
+    queryFn: async () => {
+      const [games, achievements] = await Promise.allSettled([
+        api.games({ search: term, page_size: PER_KIND, sort: "name" }),
+        api.searchAchievements({ q: term, page_size: PER_KIND, sort: "rarity" }),
       ]);
-      if (mine !== seq.current) return;
+      // Only fail the search when both endpoints failed; a single working one
+      // still lists its results, matching the old per-request fallback.
+      if (games.status === "rejected" && achievements.status === "rejected") {
+        throw games.reason;
+      }
       // deck items fan out to their member games for search results
-      const items = (games?.games ?? []).flatMap((g) => (g.type === "deck" ? g.members : [g]));
-      setResults(toResults(items, achievements?.achievements ?? []));
-      setActive(0);
-      setLoading(false);
-    }, DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [q]);
+      const items =
+        games.status === "fulfilled"
+          ? (games.value.games ?? []).flatMap((g) => (g.type === "deck" ? g.members : [g]))
+          : [];
+      return toResults(items, achievements.status === "fulfilled" ? achievements.value.achievements ?? [] : []);
+    },
+    enabled: open && rawTerm.length >= 2 && term.length >= 2,
+  });
+  const searching = rawTerm.length >= 2;
+  const results = searching ? (searchQuery.data ?? []) : [];
+  const loading = searching && (term !== rawTerm || searchQuery.isFetching);
+  const hasData = searching && searchQuery.data !== undefined;
+  const error = searching && term === rawTerm && searchQuery.isError ? searchQuery.error : null;
 
   const choose = useCallback(
     (r: Result) => {
@@ -167,6 +170,8 @@ export function CommandPalette() {
           setQ={setQ}
           results={results}
           loading={loading}
+          error={error}
+          hasData={hasData}
           active={active}
           setActive={setActive}
           onChoose={choose}
@@ -187,6 +192,8 @@ function PaletteDialog({
   setQ,
   results,
   loading,
+  error,
+  hasData,
   active,
   setActive,
   onChoose,
@@ -196,6 +203,8 @@ function PaletteDialog({
   setQ: (v: string) => void;
   results: Result[];
   loading: boolean;
+  error: unknown;
+  hasData: boolean;
   active: number;
   setActive: React.Dispatch<React.SetStateAction<number>>;
   onChoose: (r: Result) => void;
@@ -276,12 +285,21 @@ function PaletteDialog({
             </div>
           ) : loading ? (
             <div className="px-4 py-6 text-center text-sm text-faint">Searching…</div>
-          ) : results.length === 0 ? (
-            <div className="px-4 py-6 text-center text-sm text-muted">
-              Nothing matching “{term}”.
-            </div>
+          ) : error && !hasData ? (
+            <QueryError
+              error={error}
+              fallback="Could not search games and achievements"
+              className="px-4 py-6 text-center"
+            />
           ) : (
-            <ul role="listbox" id={listboxId} aria-label="Search results" className="p-2">
+            <>
+              {error && <CachedDataWarning className="px-4 pt-3" />}
+              {results.length === 0 ? (
+                <div className="px-4 py-6 text-center text-sm text-muted">
+                  Nothing matching “{term}”.
+                </div>
+              ) : (
+                <ul role="listbox" id={listboxId} aria-label="Search results" className="p-2">
               {results.map((r, i) => (
                 <li key={`${r.kind}-${r.id}`}>
                   <button
@@ -320,7 +338,9 @@ function PaletteDialog({
                   </button>
                 </li>
               ))}
-            </ul>
+                </ul>
+              )}
+            </>
           )}
         </div>
 

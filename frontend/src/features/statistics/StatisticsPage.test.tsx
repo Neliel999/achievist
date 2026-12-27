@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Stats } from "../../types";
@@ -15,13 +16,24 @@ beforeAll(() => {
 });
 
 vi.mock("../../api", () => ({
+  // The page checks `instanceof ApiError` to decide whether to show the
+  // server's message, so the mock must export the same class the page imports.
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
   api: {
     statistics: vi.fn(),
   },
 }));
 
 // imported after the mock so StatisticsPage picks up the stub
-const { api } = await import("../../api");
+const { api, ApiError } = await import("../../api");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { StatisticsPage } = await import("./StatisticsPage.tsx");
 
 // A complete-but-empty payload: every array is present so the page can render
@@ -60,6 +72,7 @@ function setup() {
     <MemoryRouter>
       <StatisticsPage />
     </MemoryRouter>,
+    { wrapper: createQueryWrapper() },
   );
 }
 
@@ -67,8 +80,8 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("StatisticsPage load states", () => {
   it("shows an error with a retry button instead of loading forever when the request fails", async () => {
-    // api.get throws on a non-2xx response, so the mocked client rejects on a 500
-    vi.mocked(api.statistics).mockRejectedValue(new Error("500 Internal Server Error"));
+    // api.get throws an ApiError on a non-2xx response, carrying the server detail
+    vi.mocked(api.statistics).mockRejectedValue(new ApiError(500, "500 Internal Server Error"));
 
     setup();
 
@@ -90,7 +103,7 @@ describe("StatisticsPage load states", () => {
   });
 
   it("recovers when Retry is clicked after a failed first load", async () => {
-    vi.mocked(api.statistics).mockRejectedValueOnce(new Error("502 Bad Gateway")).mockResolvedValue(stats);
+    vi.mocked(api.statistics).mockRejectedValueOnce(new ApiError(502, "502 Bad Gateway")).mockResolvedValue(stats);
 
     setup();
 
@@ -103,5 +116,35 @@ describe("StatisticsPage load states", () => {
     expect(api.statistics).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Backlog")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("falls back to the generic error message when the failure is not an ApiError", async () => {
+    vi.mocked(api.statistics).mockRejectedValue(new Error("socket hang up"));
+
+    setup();
+
+    expect(await screen.findByText("Could not load statistics", { selector: "p" })).toBeInTheDocument();
+    expect(screen.queryByText("socket hang up")).not.toBeInTheDocument();
+  });
+
+  it("keeps the cached statistics on screen when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    vi.mocked(api.statistics).mockResolvedValue(stats);
+    render(
+      <MemoryRouter>
+        <StatisticsPage />
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper(client) },
+    );
+    expect(await screen.findByText("Unlocked")).toBeInTheDocument();
+
+    vi.mocked(api.statistics).mockRejectedValueOnce(new ApiError(500, "stats down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["statistics"] });
+    });
+
+    expect(screen.getByText("Unlocked")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("stats down")).not.toBeInTheDocument();
   });
 });

@@ -1,16 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Crown, Medal, Trophy, Gamepad2, CheckCircle2, Swords, Activity, Search } from "lucide-react";
-import { api } from "../../api";
-import type {
-  FamilyActivityResponse, FamilyUnlockEvent, LeaderboardEntry, LeaderboardResponse, SharedGame, SharedGamesResponse,
-} from "../../types";
+import { QueryBoundary } from "../../components/QueryBoundary";
+import type { FamilyUnlockEvent, LeaderboardEntry, SharedGame } from "../../types";
 import { fmtNum, fmtRelative } from "../../lib/format";
 import { platformLabel } from "../../lib/platforms";
 import { Surface } from "../../components/ui";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
-
-const FAMILY_ACTIVITY_POLL_MS = 45_000;
+import { useFamilyActivityFeed } from "../activity/hooks";
+import { useLeaderboard, useSharedGames } from "./hooks";
 
 type LeaderboardSort =
   | "achievist_points"
@@ -188,11 +186,6 @@ function SharedGameRow({ game, onCompare }: { game: SharedGame; onCompare: () =>
 
 export function LeaderboardPage() {
   const navigate = useNavigate();
-  const [data, setData] = useState<LeaderboardResponse | null>(null);
-  const [gamesData, setGamesData] = useState<SharedGamesResponse | null>(null);
-  const [activityEvents, setActivityEvents] = useState<FamilyUnlockEvent[]>([]);
-  const [activityLoaded, setActivityLoaded] = useState(false);
-
   const [lbPlatform, setLbPlatform] = useState("");
   const [lbWindow, setLbWindow] = useState<LeaderboardWindow>("all");
   const [lbSort, setLbSort] = useState<LeaderboardSort>("achievist_points");
@@ -201,40 +194,30 @@ export function LeaderboardPage() {
   const [sgSort, setSgSort] = useState<SharedGamesSort>("gap");
   const [sgSearch, setSgSearch] = useState("");
 
-  useEffect(() => {
-    setData(null);
-    api.leaderboard({ platform: lbPlatform || undefined, window: lbWindow === "all" ? undefined : lbWindow })
-      .then(setData)
-      .catch(() => setData(null));
-  }, [lbPlatform, lbWindow]);
-
-  useEffect(() => {
-    api.sharedGames().then(setGamesData).catch(() => setGamesData(null));
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    let cursor = "";
-    const poll = async () => {
-      try {
-        const res: FamilyActivityResponse = await api.familyActivity(cursor);
-        if (cancelled) return;
-        if (res.events.length > 0) {
-          cursor = res.events[res.events.length - 1].unlocked_at;
-          setActivityEvents((prev) => [...res.events].reverse().concat(prev).slice(0, 50));
-        }
-        setActivityLoaded(true);
-      } catch {
-        /* ignore */
-      }
-    };
-    poll();
-    const id = window.setInterval(poll, FAMILY_ACTIVITY_POLL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, []);
+  const lbParams = useMemo(
+    () => ({ platform: lbPlatform || undefined, window: lbWindow === "all" ? undefined : lbWindow }),
+    [lbPlatform, lbWindow],
+  );
+  const {
+    data,
+    error: leaderboardError,
+    isError: leaderboardFailed,
+    isPending: leaderboardPending,
+  } = useLeaderboard(lbParams);
+  const {
+    data: gamesData,
+    error: sharedGamesError,
+    isError: sharedGamesFailed,
+    isPending: sharedGamesPending,
+  } = useSharedGames();
+  // false: the app shell owns the feed's poller — a second interval here
+  // would run an offset timer (refetchInterval is per-observer).
+  const {
+    data: activityFeed,
+    isPending: activityPending,
+    isError: activityFailed,
+    error: activityError,
+  } = useFamilyActivityFeed(false);
 
   const availablePlatforms = useMemo(
     () => Array.from(new Set((gamesData?.games ?? []).map((g) => g.platform))).sort(),
@@ -275,24 +258,44 @@ export function LeaderboardPage() {
 
   return (
     <div>
-      {activityLoaded && (
-        <Surface className="mb-8 p-4">
-          <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
-            <Activity size={15} className="text-faint" /> Family Activity
-          </div>
-          {activityEvents.length === 0 ? (
-            <div className="py-6 text-center text-sm text-muted">
-              No recent activity yet — achievements will show up here as they're unlocked.
+      <QueryBoundary
+        isPending={activityPending}
+        isError={activityFailed}
+        error={activityError}
+        data={activityFeed}
+        fallback="Couldn't load recent activity."
+        loading={null}
+        warningClassName="py-1"
+        renderError={(message) => (
+          <Surface className="mb-8 p-4">
+            <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
+              <Activity size={15} className="text-faint" /> Family Activity
             </div>
-          ) : (
-            <div className="max-h-80 space-y-2 overflow-y-auto">
-              {activityEvents.map((e, i) => (
-                <ActivityRow key={`${e.unlocked_at}-${e.username}-${i}`} event={e} />
-              ))}
+            <div role="alert" className="py-6 text-center text-sm text-red-400">
+              {message}
             </div>
-          )}
-        </Surface>
-      )}
+          </Surface>
+        )}
+      >
+        {(events) => (
+          <Surface className="mb-8 p-4">
+            <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
+              <Activity size={15} className="text-faint" /> Family Activity
+            </div>
+            {events.length === 0 ? (
+              <div className="py-6 text-center text-sm text-muted">
+                No recent activity yet — achievements will show up here as they're unlocked.
+              </div>
+            ) : (
+              <div className="max-h-80 space-y-2 overflow-y-auto">
+                {events.map((e, i) => (
+                  <ActivityRow key={`${e.unlocked_at}-${e.username}-${i}`} event={e} />
+                ))}
+              </div>
+            )}
+          </Surface>
+        )}
+      </QueryBoundary>
 
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="text-lg font-semibold text-slate-100">Leaderboard</div>
@@ -326,28 +329,38 @@ export function LeaderboardPage() {
             " only the unlocks earned inside it, so milestone awards sit that one out."}
       </p>
 
-      {!data ? (
-        <div className="py-8 text-center text-muted">Loading…</div>
-      ) : !data.you_share ? (
-        <Surface variant="accent" className="mb-5 px-4 py-3 text-sm text-slate-200">
-          You're not sharing your stats yet — turn on <strong>Compare achievements with family</strong>{" "}
-          from your profile (click your avatar above) so you show up for everyone else too.
-        </Surface>
-      ) : null}
-
-      {data && (
-        sortedEntries.length === 0 ? (
-          <Surface className="p-6 text-center text-sm text-muted">
-            No data yet — connect and sync a platform to get on the board.
-          </Surface>
-        ) : (
-          <div className="space-y-2.5">
-            {sortedEntries.map((e, i) => (
-              <Row key={e.user_id} entry={e} rank={i} highlight={lbSort} />
-            ))}
-          </div>
-        )
-      )}
+      <QueryBoundary
+        isPending={leaderboardPending}
+        isError={leaderboardFailed}
+        error={leaderboardError}
+        data={data}
+        fallback="Couldn't load the leaderboard."
+        className="py-8 text-center"
+        loading={<div className="py-8 text-center text-muted">Loading…</div>}
+        warningClassName="mb-3"
+      >
+        {(board) => (
+          <>
+            {!board.you_share ? (
+              <Surface variant="accent" className="mb-5 px-4 py-3 text-sm text-slate-200">
+                You're not sharing your stats yet — turn on <strong>Compare achievements with family</strong>{" "}
+                from your profile (click your avatar above) so you show up for everyone else too.
+              </Surface>
+            ) : null}
+            {sortedEntries.length === 0 ? (
+              <Surface className="p-6 text-center text-sm text-muted">
+                No data yet — connect and sync a platform to get on the board.
+              </Surface>
+            ) : (
+              <div className="space-y-2.5">
+                {sortedEntries.map((e, i) => (
+                  <Row key={e.user_id} entry={e} rank={i} highlight={lbSort} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </QueryBoundary>
 
       <div className="mb-2 mt-8 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-lg font-semibold text-slate-100">
@@ -381,25 +394,36 @@ export function LeaderboardPage() {
         Games two or more of you own, with who's furthest ahead on each.
       </p>
 
-      {!gamesData ? (
-        <div className="py-8 text-center text-muted">Loading…</div>
-      ) : filteredSharedGames.length === 0 ? (
-        <Surface className="p-6 text-center text-sm text-muted">
-          {gamesData.games.length === 0
-            ? "No shared games yet — once two of you own the same game, it'll show up here."
-            : "No shared games match your search/filter."}
-        </Surface>
-      ) : (
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          {filteredSharedGames.map((g) => (
-            <SharedGameRow
-              key={g.platform_game_id}
-              game={g}
-              onCompare={() => navigate(`/leaderboard/games/${g.platform_game_id}`)}
-            />
-          ))}
-        </div>
-      )}
+      <QueryBoundary
+        isPending={sharedGamesPending}
+        isError={sharedGamesFailed}
+        error={sharedGamesError}
+        data={gamesData}
+        fallback="Couldn't load shared games."
+        className="py-8 text-center"
+        loading={<div className="py-8 text-center text-muted">Loading…</div>}
+        warningClassName="mb-3"
+      >
+        {(shared) =>
+          filteredSharedGames.length === 0 ? (
+            <Surface className="p-6 text-center text-sm text-muted">
+              {shared.games.length === 0
+                ? "No shared games yet — once two of you own the same game, it'll show up here."
+                : "No shared games match your search/filter."}
+            </Surface>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {filteredSharedGames.map((g) => (
+                <SharedGameRow
+                  key={g.platform_game_id}
+                  game={g}
+                  onCompare={() => navigate(`/leaderboard/games/${g.platform_game_id}`)}
+                />
+              ))}
+            </div>
+          )
+        }
+      </QueryBoundary>
     </div>
   );
 }

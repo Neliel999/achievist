@@ -1,16 +1,18 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import { ChevronDown, Crown, Gamepad2, History, Medal, Target, Trophy, Zap } from "lucide-react";
-import { api } from "../../api";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import { platformLabel } from "../../lib/platforms";
 import { fmtDate, fmtRelative } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
 import { milestoneTier } from "../../lib/milestoneTier";
 import { FADE_UP, usePageTransition } from "../../lib/motion";
-import { ProgressBar, ProgressRing, SectionHeading, Surface } from "../../components/ui";
+import { Button, ProgressBar, ProgressRing, SectionHeading, Surface } from "../../components/ui";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
-import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../../types";
+import type { MilestoneTrack } from "../../types";
+import { useAccounts } from "../accounts/hooks";
+import { useChaseList, useMilestones, useQuickWins } from "./hooks";
 
 /**
  * The forward-looking half of the app: what to play next, what's nearly done,
@@ -18,17 +20,6 @@ import type { ChaseListItem, MilestoneTrack, MilestonesResponse } from "../../ty
  * the Statistics page, which turned out to be the wrong home for them —
  * Statistics is where you go to look back, not to decide what to do next.
  */
-
-interface QuickWinItem {
-  platform_game_id: number;
-  name: string;
-  platform: string;
-  icon_url: string | null;
-  earned_achievements: number;
-  total_achievements: number;
-  completion_pct: number;
-  remaining: number;
-}
 
 // A milestone crossed within this many days still reads as "just happened",
 // and gets the celebratory treatment rather than being filed away as history.
@@ -218,67 +209,56 @@ function MilestoneTrackCard({
 
 export function HomePage() {
   const pageTrans = usePageTransition();
-  const [milestones, setMilestones] = useState<MilestonesResponse | null>(null);
-  const [quickWins, setQuickWins] = useState<QuickWinItem[]>([]);
-  const [chaseList, setChaseList] = useState<ChaseListItem[]>([]);
-  const [hasAnyAccount, setHasAnyAccount] = useState<boolean | null>(null);
-  const [loading, setLoading] = useState(true);
+  const accountsQuery = useAccounts();
+  const milestonesQuery = useMilestones();
+  const quickWinsQuery = useQuickWins();
+  const chaseQuery = useChaseList();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    const accounts = api
-      .accounts()
-      .then((a) => setHasAnyAccount(a.length > 0))
-      .catch(() => setHasAnyAccount(null));
-
-    const milestonesReq = api.milestones().then(setMilestones).catch(() => setMilestones(null));
-
-    const wins = api
-      .games({ sort: "completion", completion: "in_progress", page_size: 200 })
-      .then((r) => {
-        setQuickWins(
-          r.games
-            .flatMap((g) => (g.type === "deck" ? g.members : [g]))
-            .map((g) => ({
-              platform_game_id: g.platform_game_id,
-              name: g.name,
-              platform: g.platform,
-              icon_url: g.icon_url,
-              earned_achievements: g.earned_achievements,
-              total_achievements: g.total_achievements,
-              completion_pct: g.completion_pct,
-              remaining: g.total_achievements - g.earned_achievements,
-            }))
-            .sort((a, b) => a.remaining - b.remaining)
-            .slice(0, 8),
-        );
-      })
-      .catch(() => setQuickWins([]));
-
-    const chase = api.chaseList().then(setChaseList).catch(() => setChaseList([]));
-
-    Promise.allSettled([accounts, milestonesReq, wins, chase]).finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <div className="py-16 text-center text-muted">Loading…</div>;
-
-  if (hasAnyAccount === false) {
-    return (
-      <div className="py-16 text-center">
-        <Gamepad2 size={32} className="mx-auto mb-3 text-faint" />
-        <div className="text-muted">No accounts connected yet.</div>
-        <div className="mt-1 text-sm text-faint">Head to the Accounts tab to connect a platform.</div>
-      </div>
-    );
-  }
-
+  const accounts = accountsQuery.data;
+  const milestones = milestonesQuery.data;
+  const quickWins = quickWinsQuery.data;
+  const chaseList = chaseQuery.data;
   const nothingTracked =
-    quickWins.length === 0 &&
-    chaseList.length === 0 &&
+    milestonesQuery.isSuccess &&
+    quickWinsQuery.isSuccess &&
+    chaseQuery.isSuccess &&
+    (quickWins?.length ?? 0) === 0 &&
+    (chaseList?.length ?? 0) === 0 &&
     !milestones?.achievements.reached.length &&
     !milestones?.mastered.reached.length;
 
   return (
+    <QueryBoundary
+      isPending={
+        accountsQuery.isPending ||
+        milestonesQuery.isPending ||
+        quickWinsQuery.isPending ||
+        chaseQuery.isPending
+      }
+      isError={accountsQuery.isError}
+      error={accountsQuery.error}
+      data={accounts}
+      fallback="Could not load accounts"
+      loading={<div className="py-16 text-center text-muted">Loading…</div>}
+      renderError={(message) => (
+        <Surface role="alert" className="p-6 text-center">
+          <div className="text-sm font-semibold text-slate-200">Could not load accounts</div>
+          <p className="mt-1 break-words text-xs text-muted">{message}</p>
+          <Button variant="ghost" className="mt-4" onClick={() => void accountsQuery.refetch()}>
+            Retry
+          </Button>
+        </Surface>
+      )}
+    >
+      {(accountList) =>
+        accountList.length === 0 ? (
+          <div className="py-16 text-center">
+            <Gamepad2 size={32} className="mx-auto mb-3 text-faint" />
+            <div className="text-muted">No accounts connected yet.</div>
+            <div className="mt-1 text-sm text-faint">Head to the Accounts tab to connect a platform.</div>
+          </div>
+        ) : (
     <div className="space-y-6">
       <motion.div {...FADE_UP} transition={pageTrans}>
         <SectionHeading as="h1" size="lg" gradient>
@@ -289,22 +269,32 @@ export function HomePage() {
         </p>
       </motion.div>
 
-      {milestones && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <MilestoneTrackCard
-            label="Achievement milestones"
-            unit={(n) => (n === 1 ? "achievement" : "achievements")}
-            icon={<Medal size={13} />}
-            track={milestones.achievements}
-          />
-          <MilestoneTrackCard
-            label="Mastered-game milestones"
-            unit={(n) => (n === 1 ? "game mastered" : "games mastered")}
-            icon={<Crown size={13} />}
-            track={milestones.mastered}
-          />
-        </div>
-      )}
+      <QueryBoundary
+        isPending={milestonesQuery.isPending}
+        isError={milestonesQuery.isError}
+        error={milestonesQuery.error}
+        data={milestones}
+        fallback="Could not load milestones"
+        className="p-4"
+        warningClassName="mb-3"
+      >
+        {(milestonesData) => (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <MilestoneTrackCard
+              label="Achievement milestones"
+              unit={(n) => (n === 1 ? "achievement" : "achievements")}
+              icon={<Medal size={13} />}
+              track={milestonesData.achievements}
+            />
+            <MilestoneTrackCard
+              label="Mastered-game milestones"
+              unit={(n) => (n === 1 ? "game mastered" : "games mastered")}
+              icon={<Crown size={13} />}
+              track={milestonesData.mastered}
+            />
+          </div>
+        )}
+      </QueryBoundary>
 
       {nothingTracked && (
         <Surface className="p-4 text-sm text-muted">
@@ -313,14 +303,24 @@ export function HomePage() {
         </Surface>
       )}
 
-      {quickWins.length > 0 && (
+      <QueryBoundary
+        isPending={quickWinsQuery.isPending}
+        isError={quickWinsQuery.isError}
+        error={quickWinsQuery.error}
+        data={quickWins}
+        fallback="Could not load quick wins"
+        className="p-4"
+        warningClassName="mb-3"
+      >
+        {(quickWinItems) =>
+          quickWinItems.length > 0 ? (
         <Surface className="p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Zap size={15} className="text-faint" /> Quick wins
             <span className="font-normal text-faint">— closest to done</span>
           </div>
           <div className="space-y-2">
-            {quickWins.map((g) => (
+            {quickWinItems.map((g) => (
               <button
                 key={g.platform_game_id}
                 onClick={() => navigate(`/games/${g.platform_game_id}`)}
@@ -345,10 +345,22 @@ export function HomePage() {
               </button>
             ))}
           </div>
-        </Surface>
-      )}
+          </Surface>
+          ) : null
+        }
+      </QueryBoundary>
 
-      {chaseList.length > 0 && (
+      <QueryBoundary
+        isPending={chaseQuery.isPending}
+        isError={chaseQuery.isError}
+        error={chaseQuery.error}
+        data={chaseList}
+        fallback="Could not load chase list"
+        className="p-4"
+        warningClassName="mb-3"
+      >
+        {(chaseItems) =>
+          chaseItems.length > 0 ? (
         <Surface className="p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
@@ -363,7 +375,7 @@ export function HomePage() {
             </button>
           </div>
           <div className="space-y-2">
-            {chaseList.map((a) => (
+            {chaseItems.map((a) => (
               <button
                 key={`${a.platform_game_id}-${a.platform_ach_id}`}
                 onClick={() => navigate(`/games/${a.platform_game_id}`)}
@@ -386,8 +398,13 @@ export function HomePage() {
               </button>
             ))}
           </div>
-        </Surface>
-      )}
+          </Surface>
+          ) : null
+        }
+      </QueryBoundary>
     </div>
+        )
+      }
+    </QueryBoundary>
   );
 }

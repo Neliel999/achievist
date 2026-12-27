@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Search, Trophy, Lock, Gamepad2 } from "lucide-react";
-import { api } from "../../api";
+import { QueryBoundary } from "../../components/QueryBoundary";
+import { useAchievementSearch } from "./hooks";
+import { Button, Surface } from "../../components/ui";
 import { useDebounce } from "../../hooks/useDebounce";
 import type { AchievementSearchResult } from "../../types";
 import { fmtDate } from "../../lib/format";
@@ -42,66 +44,47 @@ export function AchievementsPage() {
     );
   }
 
-  const [results, setResults] = useState<AchievementSearchResult[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
+  const params = {
+    q: qDebounced || undefined,
+    rarity: rarity || undefined,
+    platform: platform || undefined,
+    unlocked: unlocked || undefined,
+    sort,
+    page_size: PAGE_SIZE,
+  };
+  const { data, error, isError, isPending, isFetching, hasNextPage, fetchNextPage, refetch } =
+    useAchievementSearch(params);
 
-  const load = useCallback(
-    async (pageToLoad: number, replace: boolean) => {
-      setLoading(true);
-      try {
-        const res = await api.searchAchievements({
-          q: qDebounced || undefined,
-          rarity: rarity || undefined,
-          platform: platform || undefined,
-          unlocked: unlocked || undefined,
-          sort,
-          page: pageToLoad,
-          page_size: PAGE_SIZE,
-        });
-        setTotal(res.total);
-        setPage(res.page);
-        setResults((prev) => {
-          const base = replace ? [] : prev;
-          const seen = new Set(base.map((a) => `${a.platform_game_id}-${a.platform_ach_id}`));
-          const merged = [...base];
-          for (const a of res.achievements) {
-            const key = `${a.platform_game_id}-${a.platform_ach_id}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            merged.push(a);
-          }
-          return merged;
-        });
-      } finally {
-        setLoading(false);
-        setInitialLoading(false);
+  const results = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: AchievementSearchResult[] = [];
+    for (const page of data?.pages ?? []) {
+      for (const a of page.achievements) {
+        const key = `${a.platform_game_id}-${a.platform_ach_id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(a);
       }
-    },
-    [qDebounced, rarity, platform, unlocked, sort],
-  );
-
-  useEffect(() => {
-    load(1, true);
-  }, [load]);
-
-  const hasMore = results.length < total;
+    }
+    return merged;
+  }, [data]);
+  const total = data?.pages[0]?.total ?? 0;
+  const initialLoading = isPending;
+  const loading = isFetching;
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !hasMore) return;
+    if (!el || !hasNextPage || isError) return;
     const obs = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !loading) load(page + 1, false);
+        if (entries[0].isIntersecting && !isFetching) void fetchNextPage();
       },
       { rootMargin: "600px" },
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [hasMore, loading, page, load]);
+  }, [hasNextPage, isError, isFetching, fetchNextPage]);
 
   return (
     <div>
@@ -152,13 +135,31 @@ export function AchievementsPage() {
         {total.toLocaleString()} {total === 1 ? "achievement" : "achievements"}
       </div>
 
-      {initialLoading ? (
-        <div className="flex flex-col gap-1.5">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="h-16 animate-pulse rounded-lg bg-ink-850" />
-          ))}
-        </div>
-      ) : results.length === 0 ? (
+      <QueryBoundary
+        isPending={isPending}
+        isError={isError}
+        error={error}
+        data={data}
+        fallback="Could not load achievements"
+        loading={
+          <div className="flex flex-col gap-1.5">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-16 animate-pulse rounded-lg bg-ink-850" />
+            ))}
+          </div>
+        }
+        renderError={(message) => (
+          <Surface role="alert" className="p-6 text-center">
+            <div className="text-sm font-semibold text-slate-200">Could not load achievements</div>
+            <p className="mt-1 break-words text-xs text-muted">{message}</p>
+            <Button variant="ghost" className="mt-4" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </Surface>
+        )}
+      >
+        {() =>
+          results.length === 0 ? (
         <div className="py-16 text-center">
           <Trophy size={32} className="mx-auto mb-3 text-faint" />
           <div className="text-muted">No achievements match your filters.</div>
@@ -242,9 +243,11 @@ export function AchievementsPage() {
             );
           })}
         </ul>
-      )}
+      )
+        }
+      </QueryBoundary>
 
-      {hasMore && <div ref={sentinelRef} className="h-1" />}
+      {hasNextPage && !isError && <div ref={sentinelRef} className="h-1" />}
       {loading && !initialLoading && results.length > 0 && (
         <div className="mt-6 text-center text-sm text-muted">Loading…</div>
       )}

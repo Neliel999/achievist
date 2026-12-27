@@ -1,6 +1,6 @@
 ---
 name: workflow
-description: In-worktree workflow for Achievist agent sessions (Vibe and omp). Run from a user-created git worktree (manual `git worktree add`, Zed create-worktree, or `vibe --worktree`), given a GitHub issue number or a task description. One conventional commit per fix, PRs base dev, branch pushes/PRs ask-gated and lead-executed (user judges PRs), tag creation lead-executed (allowlisted for the lead only), tag push ask-gated (user approves).
+description: In-worktree workflow for Achievist agent sessions (Vibe and omp). Run from a user-created git worktree (manual `git worktree add`, Zed create-worktree, or `vibe --worktree`), given a GitHub issue number or a task description. One conventional commit per fix, PRs base dev (dependent PRs stack on their parent PR's branch), branch pushes/PRs ask-gated and lead-executed (user judges PRs), tag creation lead-executed (allowlisted for the lead only), tag push ask-gated (user approves).
 ---
 
 From AGENTS.md (canonical). AGENTS.md is deliberately agnostic about where
@@ -39,8 +39,14 @@ starts the session from the worktree root.
 - One fix = one small conventional-commit (`fix(psn): ...`, `feat(...):`,
   `ci(...):`, `docs(...):`). Never squash divergent changes into one commit.
 - Branch pushes and PR creation are ask-gated (one prompt each; the lead
-  executes them): the PR targets dev (base dev — the repo default branch); the
-  user reviews and merges on GitHub. The PR body must follow
+  executes them): the PR targets dev (base dev — the repo default branch) —
+  UNLESS it depends on another open PR, in which case it targets that parent
+  PR's head branch instead (a GitHub stack, per AGENTS.md "PR stacks": the
+  diff shows only its own commit, review stays scoped, merge bottom-up; when
+  the parent merges and its branch is deleted, GitHub auto-retargets the
+  child to dev — then force a fresh CI run, close+reopen or rerun, because a
+  base retarget does not reliably retrigger the pull_request event; verified
+  on #220 stacked on #217); the user reviews and merges on GitHub. The PR body must follow
   `.github/pull_request_template.md` — in particular a filled
   `## Reviewer verdict` section with `Reviewer pass completed: [x]` once the
   reviewer pass has no unresolved blocking findings; the `review-verdict-guard`

@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Flame, Clock, Trophy } from "lucide-react";
-import { api } from "../../api";
-import type { Activity } from "../../types";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import { fmtPlaytime, fmtDate, fmtRelative } from "../../lib/format";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { PlatformBadge } from "../../components/PlatformBadge";
 import { Surface } from "../../components/ui";
+import { useActivity } from "./hooks";
 
 function Heatmap({ data }: { data: { day: string; count: number }[] }) {
   const counts = useMemo(() => new Map(data.map((d) => [d.day, d.count])), [data]);
@@ -100,16 +100,25 @@ function StatCard({ icon, value, label, sub }: { icon: React.ReactNode; value: s
 }
 
 export function ActivityPage() {
-  const [data, setData] = useState<Activity | null>(null);
+  const query = useActivity();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    api.activity().then(setData).catch(() => setData(null));
-  }, []);
-
-  if (!data) return <div className="py-16 text-center text-muted">Loading activity…</div>;
-
   return (
+    <QueryBoundary
+      isPending={query.isPending}
+      isError={query.isError}
+      error={query.error}
+      data={query.data}
+      fallback="Could not load activity"
+      loading={<div className="py-16 text-center text-muted">Loading activity…</div>}
+      renderError={(message) => (
+        <Surface role="alert" className="p-6 text-center">
+          <div className="text-sm font-semibold text-slate-200">Could not load activity</div>
+          <p className="mt-1 break-words text-xs text-muted">{message}</p>
+        </Surface>
+      )}
+    >
+      {(data) => (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard icon={<Flame size={18} />} value={`${data.current_streak}`} label="Current streak (days)" />
@@ -170,5 +179,7 @@ export function ActivityPage() {
         )}
       </div>
     </div>
+      )}
+    </QueryBoundary>
   );
 }
