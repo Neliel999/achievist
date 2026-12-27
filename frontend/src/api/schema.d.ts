@@ -1484,12 +1484,12 @@ export interface components {
              * Required
              * @default false
              */
-            required: boolean;
+            required?: boolean;
             /**
              * Secret
              * @default false
              */
-            secret: boolean;
+            secret?: boolean;
             /** Type */
             type: string;
         };
