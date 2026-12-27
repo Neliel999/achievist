@@ -9,7 +9,7 @@ import { fmtDate, fmtRelative } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
 import { milestoneTier } from "../../lib/milestoneTier";
 import { FADE_UP, usePageTransition } from "../../lib/motion";
-import { ProgressBar, ProgressRing, SectionHeading, Surface } from "../../components/ui";
+import { Button, ProgressBar, ProgressRing, SectionHeading, Surface } from "../../components/ui";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import type { MilestoneTrack } from "../../types";
 import { useAccounts } from "../accounts/hooks";
@@ -232,6 +232,9 @@ export function HomePage() {
         <p className="mt-1 break-words text-xs text-muted">
           {accountsQuery.error instanceof ApiError ? accountsQuery.error.message : "Could not load accounts"}
         </p>
+        <Button variant="ghost" className="mt-4" onClick={() => void accountsQuery.refetch()}>
+          Retry
+        </Button>
       </Surface>
     );
   }

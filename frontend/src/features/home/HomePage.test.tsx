@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChaseListItem, MilestonesResponse, MilestoneTrack } from "../../types";
@@ -280,5 +280,26 @@ describe("error states", () => {
 
     expect(await screen.findByText("Could not load accounts")).toBeInTheDocument();
     expect(screen.getByText("Session expired")).toBeInTheDocument();
+  });
+
+  it("offers Retry when the accounts request fails on first load", async () => {
+    vi.mocked(api.accounts).mockRejectedValueOnce(new ApiError(500, "Accounts unavailable"));
+    vi.mocked(api.milestones).mockResolvedValue(milestones() as never);
+    vi.mocked(api.games).mockResolvedValue({ games: [] } as never);
+    vi.mocked(api.chaseList).mockResolvedValue([] as never);
+
+    render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper() },
+    );
+
+    expect(await screen.findByText("Could not load accounts")).toBeInTheDocument();
+    expect(screen.getByText("Accounts unavailable")).toBeInTheDocument();
+
+    vi.mocked(api.accounts).mockResolvedValue([{ id: 1 }] as never);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/Nothing synced yet/)).toBeInTheDocument();
   });
 });
