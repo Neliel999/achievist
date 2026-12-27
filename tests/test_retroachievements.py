@@ -17,7 +17,7 @@ from app import config
 from app.db import fetch, fetchrow
 from app.db.repositories.users import create_user
 from app.platforms import retroachievements as ra
-from app.platforms.base import ProgressReporter
+from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.retroachievements import RetroAchievementsPlatform
 from tests.conftest import requires_db
 
@@ -77,7 +77,7 @@ async def test_fetch_maps_games_and_achievements(monkeypatch):
     _patch_http(monkeypatch, handler)
     sink = {}
 
-    result = await RetroAchievementsPlatform().fetch(_ACCOUNT, {}, ProgressReporter(sink))
+    result = await RetroAchievementsPlatform().fetch(_ACCOUNT, KnownSyncState(), ProgressReporter(sink))
 
     assert len(result.games) == 1
     game = result.games[0]
@@ -110,7 +110,7 @@ async def test_fetch_maps_games_and_achievements(monkeypatch):
 async def test_fetch_skips_detail_for_unchanged_games(monkeypatch):
     handler, calls = _routes()
     _patch_http(monkeypatch, handler)
-    known = {"123": {"earned": 2, "stored": 2}}
+    known = KnownSyncState(earned_counts={"123": {"earned": 2, "stored": 2}})
     sink = {}
 
     result = await RetroAchievementsPlatform().fetch(_ACCOUNT, known, ProgressReporter(sink))
@@ -125,7 +125,7 @@ async def test_fetch_keeps_game_when_detail_request_fails(monkeypatch):
     handler, _ = _routes(detail_status=500)
     _patch_http(monkeypatch, handler)
 
-    result = await RetroAchievementsPlatform().fetch(_ACCOUNT, {}, ProgressReporter({}))
+    result = await RetroAchievementsPlatform().fetch(_ACCOUNT, KnownSyncState(), ProgressReporter({}))
 
     assert len(result.games) == 1
     assert result.games[0].achievements == []
@@ -138,7 +138,7 @@ async def test_fetch_falls_back_to_key_owner_as_target(monkeypatch):
 
     platform = RetroAchievementsPlatform()
     assert platform.external_id_for(account) == "owner"
-    await platform.fetch(account, {}, ProgressReporter({}))
+    await platform.fetch(account, KnownSyncState(), ProgressReporter({}))
 
     assert all(p["u"] == "owner" for _, p in calls)
 

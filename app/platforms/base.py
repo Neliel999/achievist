@@ -37,18 +37,46 @@ class SyncedGame:
     playtime_minutes: int | None = None
     last_played_at: datetime | None = None
     # Platform-specific platform_games columns, only set by the platforms that
-    # have them (store_id: epic/gog; xbox_pfn/is_360: xbox; psn_console: psn).
+    # have them (store_id: epic/gog; xbox_pfn/is_360: xbox; psn_console: psn;
+    # gog_client_id: gog, from gogdb build data or the stored row).
     store_id: str | None = None
     xbox_pfn: str | None = None
     is_360: bool | None = None
     psn_console: str | None = None
+    gog_client_id: str | None = None
     achievements: list[SyncedAchievement] = field(default_factory=list)
+
+
+@dataclass
+class KnownSyncState:
+    """The DB-known state a fetch() needs before it can decide what to re-read.
+
+    Built by the sync layer (app/db/repositories/sync.py::build_fetch_known)
+    so platform modules never touch the database. earned_counts is standard
+    for every platform; the two extras are filled in only for the platform
+    whose repositories own them (psn, gog) — a fetch() never reads a key its
+    platform didn't populate.
+    """
+    # {platform_app_id: {earned, stored}} — last sync's per-game progress
+    earned_counts: dict[str, dict] = field(default_factory=dict)
+    # psn: platform_app_ids whose stored achievements still carry placeholder
+    # names — those games are re-fetched even when nothing new was earned.
+    psn_games_missing_trophy_details: set[str] = field(default_factory=set)
+    # gog: {app_id: {gog_client_id, name, icon_url}} for every stored gog
+    # platform_game — lets the fetch skip the gogdb round-trips it already did.
+    gog_catalog: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
 class SyncResult:
     """Everything one platform fetch produced for one account (issue #102)."""
     games: list[SyncedGame] = field(default_factory=list)
+    # Games that left the account's library since last sync (wargaming):
+    # persist removes their user_games rows.
+    removed_platform_app_ids: list[str] = field(default_factory=list)
+    # Rotated OAuth credentials (gog's refresh-token flow): the sync layer
+    # persists them onto the account row. None = nothing rotated.
+    credentials: dict | None = None
 
 
 class ProgressReporter:
@@ -93,6 +121,19 @@ class Platform(ABC):
     # IGDB platform ids used to filter cover search for this platform.
     # Empty = don't filter (multi-platform catalogs like RetroAchievements).
     IGDB_PLATFORM_IDS: tuple[int, ...] = ()
+    # Maintenance the sync layer runs around this platform's fetch/persist
+    # cycle (issue #102). Named actions, mapped to repository calls — SQL
+    # never lives in platform modules. Declared as a class attribute per the
+    # #101 platform-facts rule, so adding a platform never edits shared code
+    # paths.
+    SYNC_MAINTENANCE: tuple[str, ...] = ()
+    #   "replace_other_accounts" — delete this user's other linked accounts
+    #       for the platform (stale rows from an older account keying);
+    #       keeps the current external_id. gog, ea, ubisoft, googleplay.
+    #   "repair_legacy_gog_rows" — one-time repair of pre-Exophase gog rows.
+    #   "dedupe_achievements" — collapse duplicate achievement rows per
+    #       persisted game (leftovers from before dedupe_awards() existed).
+    #       exophase-backed platforms.
 
     def __init__(self):
         self._progress: dict | None = None
@@ -136,14 +177,14 @@ class Platform(ABC):
         """
         return account["external_id"]
 
-    async def fetch(self, account: dict, known: dict[str, dict],
+    async def fetch(self, account: dict, known: KnownSyncState,
                     progress: ProgressReporter) -> SyncResult:
         """Pull data for `account` from the platform. No DB, no SQL.
 
-        `known` is the account's stored earned-count snapshot
-        ({platform_app_id: {earned, stored}}, app/db/achievements.get_earned_counts)
-        — the input to the skip-unchanged-games optimization, so the fetch can
-        skip per-game detail round-trips without touching the database.
+        `known` is the DB-known state (KnownSyncState, built by
+        app/db/repositories/sync.py::build_fetch_known) — the input to the
+        skip-unchanged-games optimization, so the fetch can skip per-game
+        detail round-trips without touching the database.
         """
         raise NotImplementedError(
             f"{type(self).__name__} implements the legacy sync() contract; "
@@ -157,12 +198,29 @@ class Platform(ABC):
         transaction (the sync service's). Unchanged from the pre-#102 behavior
         except that the platform module itself no longer writes SQL.
         """
-        from app.db.repositories.achievements import get_earned_counts
-        from app.db.repositories.accounts import upsert_linked_account
-        from app.db.repositories.sync import persist_sync_result
+        from app.db.repositories.accounts import (
+            delete_other_accounts_for_platform,
+            set_account_credentials,
+            upsert_linked_account,
+        )
+        from app.db.repositories.repair import repair_legacy_gog_exophase_rows
+        from app.db.repositories.sync import build_fetch_known, persist_sync_result
 
         external_id = self.external_id_for(account)
         linked_id = await upsert_linked_account(conn, account["user_id"], self.KEY, external_id)
-        known = await get_earned_counts(conn, linked_id)
+        # Maintenance actions, in the order the pre-#102 platform bodies ran
+        # them (gog: account cleanup then legacy repair). Everything below
+        # shares the caller's transaction, so placement within it cannot
+        # change the outcome.
+        if "replace_other_accounts" in self.SYNC_MAINTENANCE:
+            await delete_other_accounts_for_platform(conn, account["user_id"], self.KEY, external_id)
+        if "repair_legacy_gog_rows" in self.SYNC_MAINTENANCE:
+            await repair_legacy_gog_exophase_rows(conn, linked_id)
+        known = await build_fetch_known(conn, self.KEY, linked_id)
         result = await self.fetch(account, known, ProgressReporter(self._progress))
-        await persist_sync_result(conn, self.KEY, linked_id, result)
+        if result.credentials and account.get("id"):
+            await set_account_credentials(conn, account["id"], result.credentials)
+        await persist_sync_result(
+            conn, self.KEY, linked_id, result,
+            dedupe="dedupe_achievements" in self.SYNC_MAINTENANCE,
+        )
