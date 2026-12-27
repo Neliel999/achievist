@@ -30,7 +30,9 @@ import * as ts from "typescript";
  *
  * Known limitations (documented, not enforced): rules 1 and 5 track direct
  * call sites only — an aliased or renamed reference (`const f = window.fetch`)
- * is not followed. Rule 3 covers .tsx only; the .ts palettes (lib/rarity.ts,
+ * is not followed, and rule 5 only scans a useEffect callback written inline;
+ * a fetch moved into a named function passed to the effect escapes the scan.
+ * Rule 3 covers .tsx only; the .ts palettes (lib/rarity.ts,
  * store/settingsStore.ts) are phase-4 chartTheme material, out of scope here.
  */
 
