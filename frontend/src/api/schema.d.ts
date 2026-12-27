@@ -1490,8 +1490,11 @@ export interface components {
              * @default false
              */
             secret?: boolean;
-            /** Type */
-            type: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "text" | "password" | "select";
         };
         /** CreateBackupResponse */
         CreateBackupResponse: {
@@ -2147,8 +2150,11 @@ export interface components {
         };
         /** PlatformSchema */
         PlatformSchema: {
-            /** Auth Type */
-            auth_type: string;
+            /**
+             * Auth Type
+             * @enum {string}
+             */
+            auth_type: "form" | "oauth";
             /** Fields */
             fields: components["schemas"]["ConnectField"][];
             /** Key */

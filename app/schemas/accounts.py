@@ -23,7 +23,7 @@ from pydantic import BaseModel
 class ConnectField(BaseModel):
     name: str
     label: str
-    type: str  # "text" | "password" | "select"
+    type: Literal["text", "password", "select"]
     required: bool = False
     secret: bool = False
     help: str | None = None
@@ -33,7 +33,7 @@ class ConnectField(BaseModel):
 class PlatformSchema(BaseModel):
     key: str
     label: str
-    auth_type: str  # "form" | "oauth"
+    auth_type: Literal["form", "oauth"]
     fields: list[ConnectField]
 
 

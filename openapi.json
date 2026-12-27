@@ -757,6 +757,11 @@
             "type": "boolean"
           },
           "type": {
+            "enum": [
+              "text",
+              "password",
+              "select"
+            ],
             "title": "Type",
             "type": "string"
           }
@@ -3068,6 +3073,10 @@
       "PlatformSchema": {
         "properties": {
           "auth_type": {
+            "enum": [
+              "form",
+              "oauth"
+            ],
             "title": "Auth Type",
             "type": "string"
           },
