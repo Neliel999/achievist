@@ -2,13 +2,14 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Gamepad2, Search, Trophy, X } from "lucide-react";
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { platformLabel } from "../lib/platforms";
 import { RARITY_TIER_CLASS, rarityTier } from "../lib/rarity";
 import { imgUrl, imgUrlFallback } from "../lib/imgUrl";
 import { useModal } from "../lib/useModal";
 import { useDebounce } from "../hooks/useDebounce";
 import type { AchievementSearchResult, Game } from "../types";
+import { CachedDataWarning, QueryError } from "./QueryState";
 import { Surface } from "./ui";
 
 /**
@@ -138,12 +139,8 @@ export function CommandPalette() {
   const searching = rawTerm.length >= 2;
   const results = searching ? (searchQuery.data ?? []) : [];
   const loading = searching && (term !== rawTerm || searchQuery.isFetching);
-  const errorMessage =
-    searching && term === rawTerm && searchQuery.isError
-      ? searchQuery.error instanceof ApiError
-        ? searchQuery.error.message
-        : "Could not search games and achievements"
-      : null;
+  const hasData = searching && searchQuery.data !== undefined;
+  const error = searching && term === rawTerm && searchQuery.isError ? searchQuery.error : null;
 
   const choose = useCallback(
     (r: Result) => {
@@ -173,7 +170,8 @@ export function CommandPalette() {
           setQ={setQ}
           results={results}
           loading={loading}
-          error={errorMessage}
+          error={error}
+          hasData={hasData}
           active={active}
           setActive={setActive}
           onChoose={choose}
@@ -195,6 +193,7 @@ function PaletteDialog({
   results,
   loading,
   error,
+  hasData,
   active,
   setActive,
   onChoose,
@@ -204,7 +203,8 @@ function PaletteDialog({
   setQ: (v: string) => void;
   results: Result[];
   loading: boolean;
-  error: string | null;
+  error: unknown;
+  hasData: boolean;
   active: number;
   setActive: React.Dispatch<React.SetStateAction<number>>;
   onChoose: (r: Result) => void;
@@ -285,14 +285,21 @@ function PaletteDialog({
             </div>
           ) : loading ? (
             <div className="px-4 py-6 text-center text-sm text-faint">Searching…</div>
-          ) : error ? (
-            <div role="alert" className="px-4 py-6 text-center text-sm text-red-300">{error}</div>
-          ) : results.length === 0 ? (
-            <div className="px-4 py-6 text-center text-sm text-muted">
-              Nothing matching “{term}”.
-            </div>
+          ) : error && !hasData ? (
+            <QueryError
+              error={error}
+              fallback="Could not search games and achievements"
+              className="px-4 py-6 text-center"
+            />
           ) : (
-            <ul role="listbox" id={listboxId} aria-label="Search results" className="p-2">
+            <>
+              {error && <CachedDataWarning className="px-4 pt-3" />}
+              {results.length === 0 ? (
+                <div className="px-4 py-6 text-center text-sm text-muted">
+                  Nothing matching “{term}”.
+                </div>
+              ) : (
+                <ul role="listbox" id={listboxId} aria-label="Search results" className="p-2">
               {results.map((r, i) => (
                 <li key={`${r.kind}-${r.id}`}>
                   <button
@@ -331,7 +338,9 @@ function PaletteDialog({
                   </button>
                 </li>
               ))}
-            </ul>
+                </ul>
+              )}
+            </>
           )}
         </div>
 

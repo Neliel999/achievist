@@ -4,9 +4,9 @@ import type { Summary } from "../types";
 import { fmtNum, fmtPlaytime } from "../lib/format";
 import { platformLabel } from "../lib/platforms";
 import { imgUrl, imgUrlFallback } from "../lib/imgUrl";
-import { ApiError } from "../api";
 import { useProfile } from "../hooks/useSummary";
 import { ProfileEditModal } from "./ProfileEditModal";
+import { CachedDataWarning, QueryError } from "./QueryState";
 import { ProgressBar, StatTile, Surface, Tag } from "./ui";
 
 /**
@@ -33,15 +33,12 @@ export function SummaryBar({ summary }: { summary: Summary }) {
   return (
     <>
       <Surface variant="glass" className="p-3 sm:p-4">
-        <div className="flex items-center gap-3 sm:gap-4">
-          {profileQuery.isError ? (
-            <div role="alert" className="text-sm text-red-300">
-              {profileQuery.error instanceof ApiError
-                ? profileQuery.error.message
-                : "Could not load profile"}
-            </div>
-          ) : (
-            <>
+        {profileQuery.isError && !profile ? (
+          <QueryError error={profileQuery.error} fallback="Could not load profile" />
+        ) : (
+          <>
+            {profileQuery.isError && <CachedDataWarning className="mb-2" />}
+            <div className="flex items-center gap-3 sm:gap-4">
               <button
                 onClick={() => setEditing(true)}
                 className="group relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-accent-violet p-[2px] text-muted shadow-glow sm:h-16 sm:w-16"
@@ -68,9 +65,9 @@ export function SummaryBar({ summary }: { summary: Summary }) {
                   <Pencil size={13} className="text-faint opacity-0 transition group-hover:opacity-100" />
                 </button>
               </div>
-            </>
-          )}
-        </div>
+            </div>
+          </>
+        )}
 
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
           <StatTile

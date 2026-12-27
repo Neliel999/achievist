@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { PlatformSummary, Summary } from "../types";
 
@@ -15,7 +16,7 @@ vi.mock("../api", () => ({
 }));
 
 const { api, ApiError } = await import("../api");
-const { createQueryWrapper } = await import("../lib/queryClient");
+const { appQueryDefaults, createQueryWrapper } = await import("../lib/queryClient");
 const { SummaryBar } = await import("./SummaryBar");
 
 const platform = (over: Partial<PlatformSummary> = {}): PlatformSummary => ({
@@ -112,5 +113,30 @@ describe("SummaryBar", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Profile unavailable");
     expect(screen.getByText("50%")).toBeInTheDocument();
+  });
+
+  it("keeps the cached profile and warns when a refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    vi.mocked(api.profile).mockResolvedValue({
+      display_name: "Player",
+      avatar_url: null,
+      background_url: null,
+      share_stats: false,
+      home_layout: null,
+    } as never);
+    render(<SummaryBar summary={summary()} />, { wrapper: createQueryWrapper(client) });
+    expect(await screen.findByText("Player")).toBeInTheDocument();
+
+    vi.mocked(api.profile).mockRejectedValue(new ApiError(500, "Profile unavailable"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["profile"] });
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Couldn't refresh — showing cached data.",
+    );
+    expect(screen.getByText("Player")).toBeInTheDocument();
+    expect(screen.getByText("50%")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

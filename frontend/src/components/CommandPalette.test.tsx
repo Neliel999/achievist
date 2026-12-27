@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import type { AchievementSearchResult, Game } from "../types";
@@ -29,7 +30,7 @@ vi.mock("../api", () => ({
 
 // imported after the mock so the modules under test pick up the stub
 const { ApiError } = await import("../api");
-const { createQueryWrapper } = await import("../lib/queryClient");
+const { appQueryDefaults, createQueryWrapper } = await import("../lib/queryClient");
 const { CommandPalette, hrefFor, toResults } = await import("./CommandPalette");
 
 const GAME = {
@@ -51,14 +52,14 @@ const ACH = {
   rarity_pct: 1.2,
 } as unknown as AchievementSearchResult;
 
-function setup() {
+function setup(client = new QueryClient({ defaultOptions: appQueryDefaults })) {
   games.mockResolvedValue({ games: [GAME] });
   searchAchievements.mockResolvedValue({ achievements: [ACH] });
   return render(
     <MemoryRouter>
       <CommandPalette />
     </MemoryRouter>,
-    { wrapper: createQueryWrapper() },
+    { wrapper: createQueryWrapper(client) },
   );
 }
 
@@ -129,6 +130,28 @@ describe("CommandPalette", () => {
     await user.type(screen.getByRole("combobox"), "hollow");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Search unavailable");
+  });
+
+  it("keeps cached results and warns when a same-term refetch fails", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    setup(client);
+
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(screen.getByRole("combobox"), "hollow");
+    await waitFor(() => expect(screen.getByText("Hollow Knight")).toBeTruthy());
+
+    games.mockRejectedValueOnce(new ApiError(500, "Search unavailable"));
+    searchAchievements.mockRejectedValueOnce(new ApiError(500, "Search unavailable"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["command-search", "hollow"] });
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Couldn't refresh — showing cached data.",
+    );
+    expect(screen.getByText("Hollow Knight")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("does not search on a single character", async () => {
