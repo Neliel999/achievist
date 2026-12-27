@@ -33,22 +33,16 @@ from datetime import datetime
 import httpx
 
 from app import config
-from app.platforms import gog_auth
-from app.db.repositories.accounts import (
-    delete_other_accounts_for_platform,
-    set_account_credentials,
-    upsert_linked_account,
-)
-from app.db.repositories.achievements import upsert_achievement, upsert_user_achievement
-from app.db.repositories.games import (
-    get_platform_game_by_key,
-    set_gog_client_id,
-    upsert_platform_game,
-    upsert_user_game,
-)
-from app.db.repositories.repair import repair_legacy_gog_exophase_rows
 from app.http import make_client
-from app.platforms.base import Platform
+from app.platforms import gog_auth
+from app.platforms.base import (
+    KnownSyncState,
+    Platform,
+    ProgressReporter,
+    SyncedAchievement,
+    SyncedGame,
+    SyncResult,
+)
 
 log = logging.getLogger(__name__)
 
@@ -192,20 +186,19 @@ class GOGPlatform(Platform):
     AUTH_TYPE = "oauth"
     CONNECT_FIELDS = []
     SECRET_CRED_KEYS = {"refresh_token", "access_token"}
+    # One account per platform per user: drop the stale fixed-id "gog" row left
+    # by the old Exophase-based connect; repair pre-Exophase gog rows.
+    SYNC_MAINTENANCE = ("replace_other_accounts", "repair_legacy_gog_rows")
 
-    async def sync(self, account: dict, conn) -> None:
+    async def fetch(self, account: dict, known: KnownSyncState,
+                    progress: ProgressReporter) -> SyncResult:
         credentials = account.get("credentials") or {}
         access_token, new_credentials = await gog_auth.get_access_token(credentials)
-        if new_credentials != credentials and account.get("id"):
-            # Persist the (possibly rotated) refresh token / fresh access token.
-            await set_account_credentials(conn, account["id"], new_credentials)
         user_id = str(account["external_id"])
-
-        linked_id = await upsert_linked_account(conn, account["user_id"], "gog", user_id)
-        # One account per platform per user: drop the stale fixed-id "gog" row
-        # left by the old Exophase-based connect (cascades its user_games).
-        await delete_other_accounts_for_platform(conn, account["user_id"], "gog", user_id)
-        await repair_legacy_gog_exophase_rows(conn, linked_id)
+        result = SyncResult(
+            games=[],
+            credentials=new_credentials if new_credentials != credentials else None,
+        )
 
         delay = config.REQUEST_DELAY_SECONDS
         async with make_client() as client:
@@ -223,10 +216,10 @@ class GOGPlatform(Platform):
 
             for product_id in owned:
                 app_id = str(product_id)
-                self._inc("games_seen")
+                progress.inc("games_seen")
 
-                row = await get_platform_game_by_key(conn, "gog", app_id)
-                if row and row["gog_client_id"]:
+                row = known.gog_catalog.get(app_id)
+                if row and row.get("gog_client_id"):
                     client_id, title, cover = row["gog_client_id"], row["name"], row["icon_url"]
                 else:
                     await asyncio.sleep(delay)
@@ -241,29 +234,40 @@ class GOGPlatform(Platform):
                 if not total:
                     continue  # DLCs/extras without achievements
 
-                pg_id = await upsert_platform_game(conn, "gog", app_id, title, cover, total)
-                await set_gog_client_id(conn, pg_id, client_id)
-
                 unlock_times = [t for t in (_parse_unlock_time(it.get("date_unlocked")) for it in items) if t]
                 earned = len(unlock_times)
                 profile = playtime_by_product.get(app_id) or {}
                 minutes = profile.get("playtime_minutes") or 0
                 last_played = profile.get("last_played") or (max(unlock_times) if unlock_times else None)
-                await upsert_user_game(conn, linked_id, pg_id, minutes, earned, total, last_played)
 
+                achievements = []
                 for it in items:
                     ach_id = str(it.get("achievement_id") or it.get("achievement_key") or "")
                     if not ach_id:
                         continue
-                    self._inc("achievements_synced")
+                    progress.inc("achievements_synced")
                     unlocked = bool(it.get("date_unlocked"))
                     icon = it.get("image_url_unlocked") if unlocked else it.get("image_url_locked")
-                    db_ach_id = await upsert_achievement(
-                        conn, pg_id, ach_id,
-                        it.get("name") or ach_id, it.get("description"),
-                        icon, None, _to_float(it.get("rarity")),
-                    )
-                    await upsert_user_achievement(
-                        conn, linked_id, db_ach_id, unlocked,
-                        _parse_unlock_time(it.get("date_unlocked")),
-                    )
+                    achievements.append(SyncedAchievement(
+                        platform_ach_id=ach_id,
+                        name=it.get("name") or ach_id,
+                        description=it.get("description"),
+                        icon_url=icon,
+                        rarity_pct=_to_float(it.get("rarity")),
+                        unlocked=unlocked,
+                        unlocked_at=_parse_unlock_time(it.get("date_unlocked")),
+                    ))
+
+                result.games.append(SyncedGame(
+                    platform_app_id=app_id,
+                    name=title,
+                    icon_url=cover,
+                    total_achievements=total,
+                    earned=earned,
+                    playtime_minutes=minutes,
+                    last_played_at=last_played,
+                    gog_client_id=client_id,
+                    achievements=achievements,
+                ))
+
+        return result
