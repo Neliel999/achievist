@@ -36,7 +36,7 @@ function setup(suggestions = [suggestion], error?: Error) {
   else vi.mocked(api.groupingSuggestions).mockResolvedValue({ suggestions });
   vi.mocked(api.groupGames).mockResolvedValue({ canonical_game_id: 9 });
   vi.mocked(api.dismissGroupingSuggestion).mockResolvedValue({ dismissed: 1 });
-  const handlers = { onClose: vi.fn(), onGrouped: vi.fn() };
+  const handlers = { onClose: vi.fn() };
   const QueryWrapper = createQueryWrapper();
   render(
     <QueryWrapper>
@@ -59,7 +59,6 @@ describe("GroupingSuggestionsModal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Group" }));
     await waitFor(() => expect(api.groupGames).toHaveBeenCalledWith([2, 1]));
-    expect(handlers.onGrouped).toHaveBeenCalledTimes(1);
     expect(handlers.onClose).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Grouped 2 games")).toBeInTheDocument();
   });

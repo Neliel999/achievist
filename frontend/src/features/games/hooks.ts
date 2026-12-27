@@ -1,13 +1,24 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api";
 import type { GamesQuery } from "../../api";
 import type { ArtField } from "./ChangeCoverModal";
 
-/** One page of the games library for the exact request params (key ["games", params]). */
-export function useGames(params: GamesQuery) {
-  return useQuery({
+export type GamesFilterParams = Omit<GamesQuery, "page">;
+
+/**
+ * Paginated games library. The filter params (never the page number) are the
+ * query key, so changing any filter starts a fresh first page; subsequent pages
+ * come from the infinite-query cursor. Previous results stay rendered while a
+ * new filter combination loads.
+ */
+export function useGames(params: GamesFilterParams) {
+  return useInfiniteQuery({
     queryKey: ["games", params],
-    queryFn: () => api.games(params),
+    queryFn: ({ pageParam }) => api.games({ ...params, page: pageParam }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) =>
+      lastPage.page * lastPage.page_size < lastPage.total ? lastPage.page + 1 : undefined,
+    placeholderData: keepPreviousData,
   });
 }
 

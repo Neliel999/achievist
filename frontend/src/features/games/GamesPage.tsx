@@ -52,16 +52,6 @@ function memberIds(item: LibraryItem): number[] {
 }
 
 export function GamesPage({ summary }: { summary: Summary | null }) {
-  const [paging, setPaging] = useState<{ paramsKey: string; page: number }>({
-    paramsKey: "",
-    page: 1,
-  });
-  const [loaded, setLoaded] = useState<{
-    paramsKey: string;
-    pages: LibraryItem[][];
-    total: number;
-  }>({ paramsKey: "", pages: [], total: 0 });
-
   const [view, setView] = useState<ViewMode>(
     () => (localStorage.getItem("pantheon.view") as ViewMode) || "grid",
   );
@@ -92,9 +82,7 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
     completion: completion || undefined,
     search: searchDebounced || undefined,
   };
-  const paramsKey = JSON.stringify(filterParams);
-  const page = paging.paramsKey === paramsKey ? paging.page : 1;
-  const gamesQuery = useGames({ ...filterParams, page, page_size: PAGE_SIZE });
+  const gamesQuery = useGames({ ...filterParams, page_size: PAGE_SIZE });
   const accountsQuery = useAccounts();
   const psnConsolesQuery = usePsnConsoles(platform === "psn");
   const suggestionsQuery = useGroupingSuggestions();
@@ -102,43 +90,25 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   const ungroupGames = useUngroupGames();
   const suggestions = suggestionsQuery.data?.suggestions ?? [];
 
-  useEffect(() => {
-    const data = gamesQuery.data;
-    if (!data) return;
-    setLoaded((prev) => {
-      if (data.page === 1) {
-        return { paramsKey, pages: [data.games], total: data.total };
-      }
-      const pages = prev.paramsKey === paramsKey ? prev.pages.slice(0, data.page - 1) : [];
-      pages[data.page - 1] = data.games;
-      return { paramsKey, pages, total: data.total };
-    });
-  }, [gamesQuery.data, paramsKey]);
-
-  const { games, total } = useMemo(() => {
-    const pages = loaded.paramsKey === paramsKey || gamesQuery.isPending ? [...loaded.pages] : [];
-    let total = loaded.paramsKey === paramsKey || gamesQuery.isPending ? loaded.total : 0;
-    if (gamesQuery.data) {
-      if (gamesQuery.data.page === 1) pages.length = 0;
-      pages[gamesQuery.data.page - 1] = gamesQuery.data.games;
-      total = gamesQuery.data.total;
-    }
+  // useInfiniteQuery owns the ordered, gap-free page list; this only drops an
+  // item that appears on more than one page (e.g. a deck straddling a boundary).
+  const games = useMemo(() => {
     const seen = new Set<string>();
     const merged: LibraryItem[] = [];
-    for (const pageItems of pages) {
-      if (!pageItems) continue;
-      for (const item of pageItems) {
+    for (const page of gamesQuery.data?.pages ?? []) {
+      for (const item of page.games) {
         const key = itemKey(item);
         if (seen.has(key)) continue;
         seen.add(key);
         merged.push(item);
       }
     }
-    return { games: merged, total };
-  }, [loaded, paramsKey, gamesQuery.isPending, gamesQuery.data]);
+    return merged;
+  }, [gamesQuery.data]);
+  const total = gamesQuery.data?.pages[0]?.total ?? 0;
   const loading = gamesQuery.isFetching;
   const initialLoading = gamesQuery.isPending && games.length === 0;
-  const hasMore = games.length < total;
+  const hasMore = gamesQuery.hasNextPage;
   const gamesError = gamesQuery.error
     ? gamesQuery.error instanceof ApiError
       ? gamesQuery.error.message
@@ -213,7 +183,6 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
         toast.success(`Ungrouped ${ids.length} ${ids.length === 1 ? "game" : "games"}`);
       }
       exitSelecting();
-      setPaging({ paramsKey, page: 1 });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
@@ -237,20 +206,21 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
 
   // Infinite scroll: auto-load the next page when the sentinel scrolls into view.
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const { fetchNextPage } = gamesQuery;
   useEffect(() => {
     const el = sentinelRef.current;
     if (!el || !hasMore || gamesQuery.isError) return;
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting && !loading) {
-          setPaging({ paramsKey, page: page + 1 });
+          void fetchNextPage();
         }
       },
       { rootMargin: "600px" },
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [hasMore, loading, page, paramsKey, gamesQuery.isError]);
+  }, [hasMore, loading, fetchNextPage, gamesQuery.isError]);
 
   // Remember scroll position + how many games were loaded, so that coming
   // back via the browser's Back button (from a game detail page) can reload
@@ -281,9 +251,9 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
   }, []);
 
   useEffect(() => {
-    // Wait for the first page to actually land — `total` (and so `hasMore`)
-    // defaults to 0 before that, which would otherwise look like "no more
-    // pages" and abandon the restore before real data has arrived.
+    // Wait for the first page to actually land — `hasNextPage` is false before
+    // that, which would otherwise look like "no more pages" and abandon the
+    // restore before real data has arrived.
     if (initialLoading) return;
     const pending = pendingRestore.current;
     if (!pending || loading || gamesQuery.isError) return;
@@ -292,8 +262,8 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
       pendingRestore.current = null;
       return;
     }
-    setPaging({ paramsKey, page: page + 1 });
-  }, [initialLoading, games.length, loading, hasMore, page, paramsKey, gamesQuery.isError]);
+    void fetchNextPage();
+  }, [initialLoading, games.length, loading, hasMore, fetchNextPage, gamesQuery.isError]);
 
   // Cards navigate via real links now; this only preserves scroll position
   // for the back button (see pendingRestore above).
@@ -435,10 +405,7 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
       )}
 
       {showSuggestions && (
-        <GroupingSuggestionsModal
-          onClose={() => setShowSuggestions(false)}
-          onGrouped={() => setPaging({ paramsKey, page: 1 })}
-        />
+        <GroupingSuggestionsModal onClose={() => setShowSuggestions(false)} />
       )}
 
       {selecting && (

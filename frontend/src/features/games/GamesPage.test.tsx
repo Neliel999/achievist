@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Game, GameDeck, GroupingSuggestion } from "../../types";
+import type { GamesQuery } from "../../api";
+import type { Game, GameDeck, GamesResponse, GroupingSuggestion } from "../../types";
 import { ToastProvider } from "../../lib/toast";
 import { platformLabel } from "../../lib/platforms";
 
@@ -27,7 +29,7 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so GamesPage picks up the stub
 const { api, ApiError } = await import("../../api");
-const { createQueryWrapper } = await import("../../lib/queryClient");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { GamesPage } = await import("./GamesPage.tsx");
 
 const gog: Game = {
@@ -78,16 +80,14 @@ function SearchProbe() {
   return null;
 }
 
-function setup(suggestions: GroupingSuggestion[] = [], gamesError?: Error) {
+function renderGames(suggestions: GroupingSuggestion[] = [], client?: QueryClient) {
   vi.mocked(api.accounts).mockResolvedValue([{ id: 1, platform: "steam" }] as never);
-  if (gamesError) vi.mocked(api.games).mockRejectedValue(gamesError);
-  else vi.mocked(api.games).mockResolvedValue({ total: 2, page: 1, page_size: 24, games: [deckItem, lone] });
   vi.mocked(api.psnConsoles).mockResolvedValue({ consoles: [] });
   vi.mocked(api.groupGames).mockResolvedValue({ canonical_game_id: 9 });
   vi.mocked(api.ungroupGames).mockResolvedValue({ ungrouped: 1 });
   vi.mocked(api.groupingSuggestions).mockResolvedValue({ suggestions });
   vi.mocked(api.dismissGroupingSuggestion).mockResolvedValue({ dismissed: 1 });
-  const QueryWrapper = createQueryWrapper();
+  const QueryWrapper = createQueryWrapper(client);
   return render(
     <QueryWrapper>
       <MemoryRouter>
@@ -100,13 +100,82 @@ function setup(suggestions: GroupingSuggestion[] = [], gamesError?: Error) {
   );
 }
 
+function setup(suggestions: GroupingSuggestion[] = [], gamesError?: Error) {
+  if (gamesError) vi.mocked(api.games).mockRejectedValue(gamesError);
+  else vi.mocked(api.games).mockResolvedValue({ total: 2, page: 1, page_size: 24, games: [deckItem, lone] });
+  return renderGames(suggestions);
+}
+
 const frontCard = () => screen.getAllByRole("heading", { level: 3, name: "Hades Deluxe Edition" })[0];
+
+// jsdom has no IntersectionObserver. Each instance records itself so a test
+// can drive the sentinel's intersection the way a real scroll would.
+type Observed = { callback: IntersectionObserverCallback; el: Element };
+const observers: Observed[] = [];
+class MockIntersectionObserver {
+  root = null;
+  rootMargin = "";
+  thresholds = [];
+  private callback: IntersectionObserverCallback;
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
+  }
+  observe(el: Element) {
+    observers.push({ callback: this.callback, el });
+  }
+  disconnect() {
+    for (let i = observers.length - 1; i >= 0; i--) {
+      if (observers[i].callback === this.callback) observers.splice(i, 1);
+    }
+  }
+  unobserve() {}
+  takeRecords() {
+    return [];
+  }
+}
+
+function intersectSentinel() {
+  const active = observers.filter((o) => o.el.isConnected);
+  act(() => {
+    for (const o of active) {
+      o.callback(
+        [{ isIntersecting: true, target: o.el } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    }
+  });
+}
+
+function gameWithId(id: number, name: string): Game {
+  return {
+    ...gog,
+    platform_game_id: id,
+    platform_app_id: String(id),
+    name,
+    canonical_game_id: null,
+    canonical_name: null,
+  };
+}
+
+function gamesPage(page: number, total: number, prefix: string, idBase: number): GamesResponse {
+  const pageSize = 24;
+  const start = (page - 1) * pageSize;
+  const count = Math.max(0, Math.min(pageSize, total - start));
+  return {
+    total,
+    page,
+    page_size: pageSize,
+    games: Array.from({ length: count }, (_, i) => gameWithId(idBase + start + i, `${prefix} ${start + i + 1}`)),
+  };
+}
 
 // The view mode is persisted to localStorage; clear it so one test's toggle
 // can't leak into the next test's initial render.
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  observers.length = 0;
+  globalThis.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver;
 });
 
 describe("GamesPage decks", () => {
@@ -245,6 +314,102 @@ describe("GamesPage grouping suggestions", () => {
     setup();
     await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
     expect(screen.queryByRole("button", { name: /suggestions?/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("GamesPage infinite loading", () => {
+  it("keeps pages 1-3 in order across a filter round-trip to a single-page filter", async () => {
+    const requested: GamesQuery[] = [];
+    vi.mocked(api.games).mockImplementation(async (q: GamesQuery) => {
+      requested.push(q);
+      if (q.completion === "completed") return gamesPage(q.page ?? 1, 2, "B", 1000);
+      return gamesPage(q.page ?? 1, 49, "A", 1);
+    });
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    renderGames([], client);
+
+    await screen.findByRole("heading", { level: 3, name: "A 1" });
+    await waitFor(() => expect(observers.some((o) => o.el.isConnected)).toBe(true));
+    intersectSentinel();
+    await screen.findByRole("heading", { level: 3, name: "A 25" });
+    await waitFor(() => expect(vi.mocked(api.games)).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(observers.some((o) => o.el.isConnected)).toBe(true));
+    intersectSentinel();
+    await screen.findByRole("heading", { level: 3, name: "A 49" });
+    await waitFor(() => expect(vi.mocked(api.games)).toHaveBeenCalledTimes(3));
+
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(
+      Array.from({ length: 49 }, (_, i) => `A ${i + 1}`),
+    );
+    // all three pages requested exactly once, the sentinel disconnected
+    expect(requested.map((q) => q.page)).toEqual([1, 2, 3]);
+    await waitFor(() => expect(observers.some((o) => o.el.isConnected)).toBe(false));
+
+    // filter A (3 pages) -> filter B (1 page) -> back to A
+    fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "completed" } });
+    await screen.findByRole("heading", { level: 3, name: "B 1" });
+    expect(screen.queryByRole("heading", { level: 3, name: "A 1" })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "" } });
+    await screen.findByRole("heading", { level: 3, name: "A 1" });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(
+      Array.from({ length: 49 }, (_, i) => `A ${i + 1}`),
+    );
+    // never asks for page 4, and filter B never leaves its single page
+    expect(requested.every((q) => (q.completion === "completed" ? q.page === 1 : (q.page ?? 1) <= 3))).toBe(true);
+    expect(screen.queryByRole("heading", { level: 3, name: "B 1" })).not.toBeInTheDocument();
+  });
+
+  it("stops requesting pages once the last page is reached", async () => {
+    vi.mocked(api.games).mockImplementation(async (q: GamesQuery) => gamesPage(q.page ?? 1, 26, "T", 1));
+    renderGames();
+
+    await screen.findByRole("heading", { level: 3, name: "T 1" });
+    await waitFor(() => expect(observers.some((o) => o.el.isConnected)).toBe(true));
+    intersectSentinel();
+    await screen.findByRole("heading", { level: 3, name: "T 26" });
+    await waitFor(() => expect(vi.mocked(api.games)).toHaveBeenCalledTimes(2));
+
+    // total=26 fits in two pages: sentinel unmounts and its observer disconnects
+    await waitFor(() => expect(observers.some((o) => o.el.isConnected)).toBe(false));
+    intersectSentinel();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(vi.mocked(api.games)).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(
+      Array.from({ length: 26 }, (_, i) => `T ${i + 1}`),
+    );
+  });
+
+  it("keeps the previous filter's games visible while the next filter's first page loads", async () => {
+    // Executor form because the tsconfig lib predates Promise.withResolvers.
+    let resolveCompleted!: (value: GamesResponse) => void;
+    const completed = new Promise<GamesResponse>((resolve) => {
+      resolveCompleted = resolve;
+    });
+    vi.mocked(api.games).mockImplementation((q: GamesQuery) => {
+      if (q.completion === "completed") return completed;
+      return Promise.resolve({ total: 2, page: 1, page_size: 24, games: [deckItem, lone] });
+    });
+    renderGames();
+
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
+    fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "completed" } });
+    await waitFor(() =>
+      expect(api.games).toHaveBeenCalledWith(expect.objectContaining({ completion: "completed", page: 1 })),
+    );
+    // old content stays rendered instead of blanking while the new page is in flight
+    expect(screen.getByLabelText(`${platformLabel("gog")!} 80%`)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Long Game" })).toBeInTheDocument();
+
+    resolveCompleted(gamesPage(1, 1, "Completed", 500));
+    expect(await screen.findByRole("heading", { level: 3, name: "Completed 1" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { level: 3, name: "Long Game" })).not.toBeInTheDocument(),
+    );
   });
 });
 

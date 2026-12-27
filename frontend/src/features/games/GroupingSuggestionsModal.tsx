@@ -16,13 +16,7 @@ const BUTTON =
  * one-click Group or a Dismiss (remembered per user). Nothing here groups
  * anything on its own.
  */
-export function GroupingSuggestionsModal({
-  onClose,
-  onGrouped,
-}: {
-  onClose: () => void;
-  onGrouped: () => void;
-}) {
+export function GroupingSuggestionsModal({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const { titleId, dialogProps } = useModal(onClose);
   const suggestionsQuery = useGroupingSuggestions();
@@ -42,7 +36,6 @@ export function GroupingSuggestionsModal({
     try {
       await groupGames.mutateAsync(ids(suggestions[index]));
       toast.success(`Grouped ${suggestions[index].games.length} games`);
-      onGrouped();
       onClose();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
