@@ -169,11 +169,13 @@ function gamesPage(page: number, total: number, prefix: string, idBase: number):
   };
 }
 
-// The view mode is persisted to localStorage; clear it so one test's toggle
-// can't leak into the next test's initial render.
+// The view mode is persisted to localStorage and the scroll-restore marker to
+// sessionStorage; clear both so one test's state can't leak into the next
+// test's initial render (the restore effect reads sessionStorage on mount).
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
   observers.length = 0;
   globalThis.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver;
 });
@@ -450,5 +452,71 @@ describe("GamesPage toolbar toggles", () => {
     fireEvent.click(list);
     expect(within(group).getByRole("button", { name: "List view" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(group).getByRole("button", { name: "Grid view" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  // Back-button restore: a saved scroll marker for the CURRENT filters makes
+  // the page fetch pages until it has the saved item count - and stop early at
+  // the last page instead of requesting forever.
+  it("restores scroll by fetching pages up to the saved item count, then stops at the last page", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    // jsdom has no rAF by default; run the restore callback synchronously.
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 0;
+    });
+    // 3 pages (72 items at page_size 24), a saved count that needs page 3.
+    vi.mocked(api.games).mockImplementation(async (q: GamesQuery) =>
+      gamesPage(q.page ?? 1, 72, "R", 500),
+    );
+    sessionStorage.setItem(
+      "pantheon.gamesScroll",
+      JSON.stringify({ filterKey: "", scrollY: 1234, itemCount: 50 }),
+    );
+    try {
+      renderGames([]);
+
+      // the restore loop pulls page 2 and 3 without any sentinel activity
+      await waitFor(() => expect(vi.mocked(api.games)).toHaveBeenCalledTimes(3));
+      expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(72);
+      expect(scrollTo).toHaveBeenCalledWith(0, 1234);
+      // exactly pages 1..3, then the loop is satisfied and stops
+      expect(vi.mocked(api.games).mock.calls.map((c) => c[0].page)).toEqual([1, 2, 3]);
+    } finally {
+      scrollTo.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("gives up on the saved count once the library is out of pages (no unbounded fetches)", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 0;
+    });
+    // 2 pages (30 items), but the marker claims 99 - the loop must stop at
+    // !hasNextPage, not keep requesting page 3+ (the backend echoes
+    // out-of-range pages as empty, so a non-terminating loop is silent).
+    vi.mocked(api.games).mockImplementation(async (q: GamesQuery) =>
+      gamesPage(q.page ?? 1, 30, "R", 500),
+    );
+    sessionStorage.setItem(
+      "pantheon.gamesScroll",
+      JSON.stringify({ filterKey: "", scrollY: 777, itemCount: 99 }),
+    );
+    try {
+      renderGames([]);
+
+      await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 777));
+      expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(30);
+      expect(vi.mocked(api.games).mock.calls.map((c) => c[0].page)).toEqual([1, 2]);
+      // and it stays terminated
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(vi.mocked(api.games)).toHaveBeenCalledTimes(2);
+    } finally {
+      scrollTo.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });
