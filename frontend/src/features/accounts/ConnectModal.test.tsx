@@ -1,8 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlatformSchema } from "../../types";
-import { api } from "../../api";
-import { ConnectModal } from "./ConnectModal";
 
 // Only what the Xbox sign-in path touches: the modal's other flows have their
 // own coverage, and every one of these would hit the network otherwise.
@@ -12,8 +10,14 @@ vi.mock("../../api", () => ({
     xboxSetup: vi.fn(),
     xboxSetupPoll: vi.fn(),
     connectAccount: vi.fn(),
+    gogSubmitCode: vi.fn(),
   },
 }));
+
+// imported after the mock so the modules under test pick up the stub
+const { api } = await import("../../api");
+const { createQueryWrapper } = await import("../../lib/queryClient");
+const { ConnectModal } = await import("./ConnectModal");
 
 const mocked = vi.mocked(api);
 
@@ -44,7 +48,9 @@ describe("ConnectModal Xbox sign-in", () => {
 
   /** Open the modal, get a device code on screen, leave the poll waiting. */
   async function startSignIn() {
-    render(<ConnectModal schema={SCHEMA} onClose={vi.fn()} onConnected={onConnected} />);
+    render(<ConnectModal schema={SCHEMA} onClose={vi.fn()} onConnected={onConnected} />, {
+      wrapper: createQueryWrapper(),
+    });
     await tick(); // /api/xbox-service-status
     fireEvent.click(screen.getByRole("button", { name: "Sign in with Xbox" }));
     fireEvent.click(screen.getByRole("button", { name: "Start Xbox sign-in" }));

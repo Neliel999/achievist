@@ -1,30 +1,25 @@
-import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Lock, Trophy } from "lucide-react";
-import { api } from "../../api";
-import type { GameComparison } from "../../types";
+import { ApiError } from "../../api";
 import { platformLabel } from "../../lib/platforms";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
 import { GuideLink } from "../../components/GuideLink";
 import { fmtDate } from "../../lib/format";
 import { Surface } from "../../components/ui";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
+import { useCompareGame } from "./hooks";
 
 export function GameComparePage() {
   const { id } = useParams<{ id: string }>();
   const platformGameId = Number(id);
-  const [data, setData] = useState<GameComparison | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { data, error, isError } = useCompareGame(platformGameId);
   const navigate = useNavigate();
   const location = useLocation();
-
-  useEffect(() => {
-    setData(null);
-    setError(null);
-    api.compareGame(platformGameId)
-      .then(setData)
-      .catch((e) => setError(String(e instanceof Error ? e.message : e)));
-  }, [platformGameId]);
+  const errorMessage = isError
+    ? error instanceof ApiError
+      ? error.message
+      : "Couldn't load this comparison."
+    : null;
 
   function back() {
     if (location.key !== "default") navigate(-1);
@@ -43,14 +38,18 @@ export function GameComparePage() {
       <Surface className="">
         <div className="border-b border-line p-4">
           <h2 className="truncate text-base font-semibold text-slate-100">
-            {data ? data.game.name : "Loading…"}
+            {data ? data.game.name : errorMessage ? "Comparison unavailable" : "Loading…"}
           </h2>
           {data && <div className="text-xs text-faint">{platformLabel(data.game.platform)}</div>}
         </div>
 
         <div className="overflow-x-auto">
-          {error && <div className="p-4 text-sm text-red-300">{error}</div>}
-          {!data && !error && <div className="py-16 text-center text-muted">Loading…</div>}
+          {errorMessage && (
+            <div role="alert" className="p-4 text-sm text-red-300">
+              {errorMessage}
+            </div>
+          )}
+          {!data && !errorMessage && <div className="py-16 text-center text-muted">Loading…</div>}
 
           {data && (
             <div style={{ minWidth: 280 + data.owners.length * 88 }}>

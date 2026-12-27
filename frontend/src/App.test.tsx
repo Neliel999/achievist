@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useSearchParams } from "react-router-dom";
 import { useSettings } from "./store/settingsStore";
@@ -17,26 +17,28 @@ const syncProgressState = vi.hoisted(() => ({
   value: { running: false, started_at: null, accounts: {} } as SyncProgress,
 }));
 
+const apiMocks = vi.hoisted(() => ({
+  summary: vi.fn(),
+  accounts: vi.fn(),
+  profile: vi.fn(),
+  syncProgress: vi.fn(),
+  syncAll: vi.fn(),
+  familyActivity: vi.fn(),
+  gameDetail: vi.fn(),
+  games: vi.fn(),
+  searchAchievements: vi.fn(),
+}));
+
 vi.mock("./api", () => ({
-  api: new Proxy(
-    {},
-    {
-      get: (_t, prop) => {
-        if (prop === "summary") return vi.fn().mockResolvedValue(null);
-        if (prop === "syncProgress") return vi.fn(() => Promise.resolve(syncProgressState.value));
-        if (prop === "familyActivity") return vi.fn().mockResolvedValue({ events: [] });
-        if (prop === "gameDetail")
-          return vi.fn().mockResolvedValue({
-            portrait_cover_url: null,
-            sgdb_cover_url: "https://img.example/art.jpg",
-            igdb_cover_url: null,
-            icon_url: null,
-          });
-        return vi.fn().mockResolvedValue([]);
-      },
-    },
-  ),
-  onProfileUpdated: vi.fn(() => () => {}),
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
+  api: apiMocks,
   onUnauthorized: vi.fn(() => () => {}),
 }));
 
@@ -85,6 +87,8 @@ class FakeImage {
 }
 vi.stubGlobal("Image", FakeImage);
 
+const { createQueryWrapper } = await import("./lib/queryClient");
+const { useAppStore } = await import("./store/appStore");
 const { default: App } = await import("./App");
 
 function LocationProbe() {
@@ -107,10 +111,37 @@ function renderApp(initial: string, extra?: ReactNode) {
       <LocationProbe />
       {extra}
     </MemoryRouter>,
+    { wrapper: createQueryWrapper() },
   );
 }
 
 const navLink = (name: string) => within(screen.getByRole("navigation")).getByRole("link", { name });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  useAppStore.setState({ progress: null });
+  syncProgressState.value = { running: false, started_at: null, accounts: {} };
+  apiMocks.summary.mockResolvedValue(null);
+  apiMocks.accounts.mockResolvedValue([]);
+  apiMocks.profile.mockResolvedValue({
+    display_name: "tester",
+    avatar_url: null,
+    background_url: null,
+    share_stats: false,
+  });
+  apiMocks.syncProgress.mockImplementation(() => Promise.resolve(syncProgressState.value));
+  apiMocks.syncAll.mockResolvedValue({ status: "started" });
+  apiMocks.familyActivity.mockResolvedValue({ you_share: false, events: [] });
+  apiMocks.gameDetail.mockResolvedValue({
+    portrait_cover_url: null,
+    sgdb_cover_url: "https://img.example/art.jpg",
+    igdb_cover_url: null,
+    icon_url: null,
+  });
+  apiMocks.games.mockResolvedValue({ games: [], total: 0, page: 1, page_size: 24 });
+  apiMocks.searchAchievements.mockResolvedValue({ achievements: [] });
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -280,5 +311,77 @@ describe("App sync progress", () => {
     } finally {
       syncProgressState.value = { running: false, started_at: null, accounts: {} };
     }
+  });
+
+  it("engages the progress poller when the sync button starts a run (#144)", async () => {
+    try {
+      renderApp("/");
+      // Let the initial idle progress fetch settle so the next one is the
+      // button-triggered refetch.
+      await waitFor(() =>
+        expect(useAppStore.getState().progress).toEqual({ running: false, started_at: null, accounts: {} }),
+      );
+      const before = apiMocks.syncProgress.mock.calls.length;
+
+      syncProgressState.value = {
+        running: true,
+        started_at: "2026-01-02T03:04:05+00:00",
+        accounts: { "21": syncingAccount(21, 2, null) },
+      };
+      fireEvent.click(screen.getByRole("button", { name: /sync all/i }));
+
+      expect(await screen.findByText("steam: running · 2 games")).toBeTruthy();
+      expect(apiMocks.syncAll).toHaveBeenCalledTimes(1);
+      expect(apiMocks.syncProgress.mock.calls.length).toBeGreaterThan(before);
+      expect(screen.getByRole("button", { name: /syncing/i }).hasAttribute("disabled")).toBe(true);
+    } finally {
+      syncProgressState.value = { running: false, started_at: null, accounts: {} };
+    }
+  });
+
+  it("reports the outcome and refreshes server data when a run finishes", async () => {
+    syncProgressState.value = {
+      running: true,
+      started_at: "2026-01-02T03:04:05+00:00",
+      accounts: { "11": syncingAccount(11, 3, "dad") },
+    };
+    try {
+      renderApp("/");
+      expect(await screen.findByText("steam (dad): running · 3 games")).toBeTruthy();
+      const summaryCalls = apiMocks.summary.mock.calls.length;
+      const accountsCalls = apiMocks.accounts.mock.calls.length;
+      const activityCalls = apiMocks.familyActivity.mock.calls.length;
+
+      syncProgressState.value = {
+        running: false,
+        started_at: "2026-01-02T03:04:05+00:00",
+        accounts: {
+          "11": { ...syncingAccount(11, 3, "dad"), status: "error", error: "boom" },
+        },
+      };
+
+      await waitFor(
+        () => expect(toastMock.error).toHaveBeenCalledWith("Sync finished with 1 error: steam"),
+        { timeout: 3500 },
+      );
+      expect(apiMocks.summary.mock.calls.length).toBeGreaterThan(summaryCalls);
+      expect(apiMocks.accounts.mock.calls.length).toBeGreaterThan(accountsCalls);
+      expect(apiMocks.familyActivity.mock.calls.length).toBeGreaterThan(activityCalls);
+    } finally {
+      syncProgressState.value = { running: false, started_at: null, accounts: {} };
+    }
+  });
+});
+
+describe("App shell queries", () => {
+  it("keeps rendering the shell when summary and account-error queries fail", async () => {
+    apiMocks.summary.mockRejectedValue(new Error("summary down"));
+    apiMocks.accounts.mockRejectedValue(new Error("accounts down"));
+    renderApp("/");
+    expect(await screen.findByText("HomePage-stub")).toBeTruthy();
+    // summary/account-error failures degrade silently as before — no invented
+    // error UI in the shell.
+    expect(screen.queryByText("summary down")).toBeNull();
+    expect(screen.queryByText("accounts down")).toBeNull();
   });
 });
