@@ -143,8 +143,14 @@ describe("AuthGate session end", () => {
       renderGate();
       await waitFor(() => expect(screen.getByText("sync")).toBeTruthy());
 
-      // the sync request is in flight when the session ends
+      // the sync request is in flight when the session ends - prove the
+      // click consumed one call, so resolving the deferred below exercises
+      // the real late continuation (absolute counts are brittle across tests)
+      const callsBeforeClick = vi.mocked(api.syncAll).mock.calls.length;
       fireEvent.click(screen.getByText("sync"));
+      await waitFor(() =>
+        expect(vi.mocked(api.syncAll).mock.calls.length).toBe(callsBeforeClick + 1),
+      );
       await endTheSession();
       expect(useAppStore.getState().progress).toBeNull();
 
@@ -163,8 +169,13 @@ describe("AuthGate session end", () => {
     async (_name, endTheSession) => {
       const request = deferred<SyncProgress>();
       vi.mocked(api.syncProgress).mockReturnValueOnce(request.promise);
+      // the mount-time poll must have started (and hold the deferred) before
+      // the session ends - otherwise resolving it below would prove nothing
+      const callsBeforeMount = vi.mocked(api.syncProgress).mock.calls.length;
       renderGate();
-      await waitFor(() => expect(screen.getByText("log out")).toBeTruthy());
+      await waitFor(() =>
+        expect(vi.mocked(api.syncProgress).mock.calls.length).toBe(callsBeforeMount + 1),
+      );
 
       // the mount-time progress poll is in flight when the session ends
       await endTheSession();
