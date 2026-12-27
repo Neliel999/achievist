@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Trophy, Gamepad2, Crown, Clock, Target, User, Pencil } from "lucide-react";
-import type { Profile, Summary } from "../types";
+import type { Summary } from "../types";
 import { fmtNum, fmtPlaytime } from "../lib/format";
 import { platformLabel } from "../lib/platforms";
 import { imgUrl, imgUrlFallback } from "../lib/imgUrl";
-import { api } from "../api";
+import { useProfile } from "../hooks/useSummary";
 import { ProfileEditModal } from "./ProfileEditModal";
+import { CachedDataWarning, QueryError } from "./QueryState";
 import { ProgressBar, StatTile, Surface, Tag } from "./ui";
 
 /**
@@ -19,14 +20,9 @@ import { ProgressBar, StatTile, Surface, Tag } from "./ui";
  * percentage appears.
  */
 export function SummaryBar({ summary }: { summary: Summary }) {
-  const [profile, setProfile] = useState<Profile | null>(null);
   const [editing, setEditing] = useState(false);
-
-  useEffect(() => {
-    api.profile()
-      .then(setProfile)
-      .catch(() => setProfile({ display_name: null, avatar_url: null, background_url: null, share_stats: false }));
-  }, []);
+  const profileQuery = useProfile();
+  const profile = profileQuery.data;
 
   const totalPlaytime = summary.by_platform.reduce((acc, p) => acc + (p.total_playtime_minutes ?? 0), 0);
   const platforms = [...summary.by_platform].sort((a, b) => b.earned - a.earned);
@@ -37,34 +33,41 @@ export function SummaryBar({ summary }: { summary: Summary }) {
   return (
     <>
       <Surface variant="glass" className="p-3 sm:p-4">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <button
-            onClick={() => setEditing(true)}
-            className="group relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-accent-violet p-[2px] text-muted shadow-glow sm:h-16 sm:w-16"
-            title="Edit profile"
-          >
-            {profile?.avatar_url ? (
-              <img src={imgUrl(profile.avatar_url)} onError={imgUrlFallback} alt="" className="h-full w-full rounded-full object-cover" />
-            ) : (
-              <span className="flex h-full w-full items-center justify-center rounded-full bg-ink-800">
-                <User size={24} className="sm:hidden" />
-                <User size={30} className="hidden sm:block" />
-              </span>
-            )}
-            <span className="absolute inset-[2px] hidden items-center justify-center rounded-full bg-black/50 group-hover:flex">
-              <Pencil size={16} className="text-slate-100" />
-            </span>
-          </button>
-          <div className="min-w-0">
-            <button
-              onClick={() => setEditing(true)}
-              className="group inline-flex items-center gap-1.5 text-lg font-bold text-slate-100 hover:text-slate-200"
-            >
-              {profile?.display_name || "Player"}
-              <Pencil size={13} className="text-faint opacity-0 transition group-hover:opacity-100" />
-            </button>
-          </div>
-        </div>
+        {profileQuery.isError && !profile ? (
+          <QueryError error={profileQuery.error} fallback="Could not load profile" />
+        ) : (
+          <>
+            {profileQuery.isError && <CachedDataWarning className="mb-2" />}
+            <div className="flex items-center gap-3 sm:gap-4">
+              <button
+                onClick={() => setEditing(true)}
+                className="group relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-accent-violet p-[2px] text-muted shadow-glow sm:h-16 sm:w-16"
+                title="Edit profile"
+              >
+                {profile?.avatar_url ? (
+                  <img src={imgUrl(profile.avatar_url)} onError={imgUrlFallback} alt="" className="h-full w-full rounded-full object-cover" />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center rounded-full bg-ink-800">
+                    <User size={24} className="sm:hidden" />
+                    <User size={30} className="hidden sm:block" />
+                  </span>
+                )}
+                <span className="absolute inset-[2px] hidden items-center justify-center rounded-full bg-black/50 group-hover:flex">
+                  <Pencil size={16} className="text-slate-100" />
+                </span>
+              </button>
+              <div className="min-w-0">
+                <button
+                  onClick={() => setEditing(true)}
+                  className="group inline-flex items-center gap-1.5 text-lg font-bold text-slate-100 hover:text-slate-200"
+                >
+                  {profile?.display_name || "Player"}
+                  <Pencil size={13} className="text-faint opacity-0 transition group-hover:opacity-100" />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
 
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
           <StatTile
@@ -113,7 +116,7 @@ export function SummaryBar({ summary }: { summary: Summary }) {
       </Surface>
 
       {editing && profile && (
-        <ProfileEditModal profile={profile} onClose={() => setEditing(false)} onSaved={setProfile} />
+        <ProfileEditModal profile={profile} onClose={() => setEditing(false)} />
       )}
     </>
   );

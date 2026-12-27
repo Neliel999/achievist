@@ -1,8 +1,17 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SgdbSearchResponse, SgdbSearchResult } from "../../types";
 
 vi.mock("../../api", () => ({
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
   api: {
     sgdbSearch: vi.fn(),
     artSet: vi.fn(),
@@ -10,7 +19,8 @@ vi.mock("../../api", () => ({
 }));
 
 // imported after the mock so the modal picks up the stub
-const { api } = await import("../../api");
+const { api, ApiError } = await import("../../api");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { ChangeCoverModal } = await import("./ChangeCoverModal.tsx");
 
 const mocked = vi.mocked(api);
@@ -28,20 +38,28 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function setup(initialQuery = "") {
+function setup(initialQuery = "", client?: QueryClient) {
   const handlers = { onClose: vi.fn(), onChanged: vi.fn() };
+  const QueryWrapper = createQueryWrapper(client);
   const utils = render(
-    <ChangeCoverModal gameId={1} initialQuery={initialQuery} {...handlers} />,
+    <QueryWrapper>
+      <ChangeCoverModal gameId={1} initialQuery={initialQuery} {...handlers} />
+    </QueryWrapper>,
   );
   return { ...utils, ...handlers };
 }
 
 // Fake timers drive the 350ms debounce. No waitFor/find*: under Vitest RTL
 // only advances Jest's fake timers, so every step is an explicit act() around
-// advanceTimersByTimeAsync, which also flushes queued microtasks.
+// advanceTimersByTimeAsync, which also flushes queued microtasks. The extra
+// 0ms advance flushes react-query's notification timer scheduled when a
+// request started during the debounce tick settles.
 async function tick(ms = 0) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
   });
 }
 
@@ -121,11 +139,28 @@ describe("ChangeCoverModal search", () => {
 
   it("shows the thrown error message when the search request fails", async () => {
     // The API throws on non-2xx (e.g. 500 "SGDB not configured") instead of
-    // resolving with an {error} body; the catch branch renders the message.
+    // resolving with an {error} body; the query's error state renders it.
     mocked.sgdbSearch.mockRejectedValue(new Error("SGDB not configured"));
     setup();
     fireEvent.change(searchInput(), { target: { value: "hades" } });
     await tick(350);
-    expect(screen.getByText("SGDB not configured")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("SGDB not configured");
+  });
+
+  it("keeps the cached results and warns when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    mocked.sgdbSearch.mockResolvedValueOnce({ games: [game(1, "Hades")] });
+    setup("Hades", client);
+    await tick();
+    expect(screen.getByText("Hades")).toBeInTheDocument();
+
+    mocked.sgdbSearch.mockRejectedValueOnce(new ApiError(500, "sgdb down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["sgdb-search", "Hades"] });
+    });
+    await tick();
+    expect(screen.getByText("Hades")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("sgdb down")).not.toBeInTheDocument();
   });
 });

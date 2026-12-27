@@ -15,7 +15,6 @@ import { syncApi } from "./sync";
 import { usersApi } from "./users";
 
 export { ApiError, onUnauthorized } from "./client";
-export { onProfileUpdated } from "./profile";
 export type { AchievementSearchQuery } from "./achievements";
 export type { GamesQuery } from "./games";
 

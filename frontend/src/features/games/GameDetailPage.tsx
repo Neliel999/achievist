@@ -1,9 +1,11 @@
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Trophy, Clock, Calendar, Coins, ExternalLink, Lock, ImageUp, Search, RefreshCw, DownloadCloud, Timer } from "lucide-react";
-import { api, ApiError } from "../../api";
-import type { Achievement, GameDetail, ImportExophaseCatalogResponse } from "../../types";
+import { ApiError } from "../../api";
+import { QueryBoundary } from "../../components/QueryBoundary";
+import type { ImportExophaseCatalogResponse } from "../../types";
 import { fmtPlaytime, fmtDate, fmtNum, fmtHours } from "../../lib/format";
 import { PlatformBadge } from "../../components/PlatformBadge";
 import { PLATFORM_META } from "../../lib/platforms";
@@ -15,6 +17,12 @@ import { BUTTON_SKINS, Button, RarityBar, StatTile, Surface } from "../../compon
 import { useAuth } from "../../lib/auth";
 import { bannerArt } from "../../lib/art";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
+import {
+  useGameAchievements,
+  useGameDetail,
+  useImportExophaseCatalog,
+  useRefreshGuideLinks,
+} from "./hooks";
 
 type StatusFilter = "all" | "unlocked" | "locked";
 type SortKey = "default" | "name" | "rarity" | "points" | "unlocked_at";
@@ -33,26 +41,23 @@ export function GameDetailPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const [game, setGame] = useState<GameDetail | null>(null);
-  const [achs, setAchs] = useState<Achievement[] | null>(null);
+  const queryClient = useQueryClient();
+  const detailQuery = useGameDetail(gameId);
+  const achsQuery = useGameAchievements(gameId);
+  const refreshGuides = useRefreshGuideLinks(gameId);
+  const importCatalog = useImportExophaseCatalog(gameId);
+  const achsData = achsQuery.data;
   const [changingCover, setChangingCover] = useState(false);
-  const [notFound, setNotFound] = useState(false);
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [sort, setSort] = useState<SortKey>("default");
-  const [refreshingGuides, setRefreshingGuides] = useState(false);
   const [importingCatalog, setImportingCatalog] = useState(false);
 
   useEffect(() => {
-    setGame(null);
-    setAchs(null);
-    setNotFound(false);
     setSearch("");
     setStatus("all");
     setSort("default");
-    api.gameDetail(gameId).then(setGame).catch(() => setNotFound(true));
-    api.gameAchievements(gameId).then(setAchs).catch(() => setAchs([]));
   }, [gameId]);
 
   // The full-page art backdrop is NOT rendered here anymore — it lives in
@@ -61,16 +66,10 @@ export function GameDetailPage() {
   // header thumbnail.
 
   async function refreshGuideLinks() {
-    setRefreshingGuides(true);
     try {
-      await api.refreshGuideLinks(gameId);
-      const [g, a] = await Promise.all([api.gameDetail(gameId), api.gameAchievements(gameId)]);
-      setGame(g);
-      setAchs(a);
+      await refreshGuides.mutateAsync();
     } catch {
       /* best-effort — leave whatever links were already there */
-    } finally {
-      setRefreshingGuides(false);
     }
   }
 
@@ -80,8 +79,8 @@ export function GameDetailPage() {
       // Failures arrive as a thrown ApiError carrying the server's `detail`
       // message, not as an `error` field on a 200 body. Only the 404
       // no-match case prompts for an alt title; anything else alerts below.
-      let result: ImportExophaseCatalogResponse | Error | null = await api
-        .importExophaseCatalog(gameId)
+      let result: ImportExophaseCatalogResponse | Error | null = await importCatalog
+        .mutateAsync(undefined)
         .catch((e: unknown) => e as Error);
       if (result instanceof ApiError && result.status === 404) {
         const altTitle = window.prompt(
@@ -89,9 +88,9 @@ export function GameDetailPage() {
         );
         if (altTitle) {
           // A failed retry throws and lands in the outer catch below.
-          result = await api.importExophaseCatalog(gameId, altTitle);
+          result = await importCatalog.mutateAsync(altTitle);
         } else {
-          result = null; // cancelled — give up quietly, still refresh below
+          result = null; // cancelled — give up quietly
         }
       }
       if (result instanceof Error) throw result;
@@ -102,9 +101,6 @@ export function GameDetailPage() {
             : `Found ${result.awards_found} achievement(s) on Exophase — all already synced, nothing new to add.`,
         );
       }
-      const [g, a] = await Promise.all([api.gameDetail(gameId), api.gameAchievements(gameId)]);
-      setGame(g);
-      setAchs(a);
     } catch (e) {
       window.alert(e instanceof Error ? e.message : "Import failed.");
     } finally {
@@ -122,9 +118,9 @@ export function GameDetailPage() {
   }
 
   const visibleAchs = useMemo(() => {
-    if (!achs) return null;
+    if (!achsData) return [];
     const q = search.trim().toLowerCase();
-    let list = achs.filter((a) => {
+    let list = achsData.filter((a) => {
       if (status === "unlocked" && !a.unlocked) return false;
       if (status === "locked" && a.unlocked) return false;
       if (q && !`${a.name ?? ""} ${a.description ?? ""}`.toLowerCase().includes(q)) return false;
@@ -146,35 +142,7 @@ export function GameDetailPage() {
         break;
     }
     return list;
-  }, [achs, search, status, sort]);
-
-  if (notFound) {
-    return (
-      <div className="py-16 text-center">
-        <div className="text-muted">Game not found.</div>
-        <button
-          onClick={goBack}
-          className="mt-3 inline-flex items-center gap-1.5 text-sm text-accent hover:underline"
-        >
-          <ArrowLeft size={14} /> Back
-        </button>
-      </div>
-    );
-  }
-
-  const art = game ? imgUrl(bannerArt(game)) : null;
-  const pct = Math.round(game?.completion_pct ?? 0);
-  const storeMeta = game ? PLATFORM_META[game.platform] : null;
-  const storeUrl = game && storeMeta?.storeUrl ? storeMeta.storeUrl(game) : null;
-  const storeUrlIsSearch = storeMeta?.storeUrlIsSearch ?? false;
-
-  const hltbParts = game
-    ? [
-        ["Main", fmtHours(game.hltb_main)],
-        ["Main + Extra", fmtHours(game.hltb_extra)],
-        ["Completionist", fmtHours(game.hltb_complete)],
-      ].filter(([, v]) => v)
-    : [];
+  }, [achsData, search, status, sort]);
 
   return (
     <div>
@@ -185,6 +153,31 @@ export function GameDetailPage() {
         <ArrowLeft size={15} /> Back
       </button>
 
+      <QueryBoundary
+        isPending={detailQuery.isPending}
+        isError={detailQuery.isError}
+        error={detailQuery.error}
+        data={detailQuery.data}
+        fallback="Game not found."
+        loading={<div className="py-16 text-center text-muted">Loading…</div>}
+        warningClassName="mb-3"
+        renderError={(message) => (
+          <div role="alert" className="py-16 text-center text-muted">{message}</div>
+        )}
+      >
+        {(game) => {
+          const art = imgUrl(bannerArt(game));
+          const pct = Math.round(game.completion_pct);
+          const storeMeta = PLATFORM_META[game.platform];
+          const storeUrl = storeMeta?.storeUrl ? storeMeta.storeUrl(game) : null;
+          const storeUrlIsSearch = storeMeta?.storeUrlIsSearch ?? false;
+          const hltbParts = [
+            ["Main", fmtHours(game.hltb_main)],
+            ["Main + Extra", fmtHours(game.hltb_extra)],
+            ["Completionist", fmtHours(game.hltb_complete)],
+          ].filter(([, v]) => v);
+          return (
+            <>
       <Surface variant="glass" className="overflow-hidden shadow-2xl">
         {/* header banner */}
         <div className="relative">
@@ -194,16 +187,16 @@ export function GameDetailPage() {
                 src={art}
                 alt=""
                 onError={imgUrlFallback}
-                layoutId={`game-art-${game?.platform_game_id}`}
+                layoutId={`game-art-${game.platform_game_id}`}
                 className="h-32 w-full flex-shrink-0 rounded-md object-cover ring-1 ring-black/40 sm:h-24 sm:w-40"
               />
             )}
             <div className="min-w-0 flex-1">
-              <h2 className="text-lg font-bold text-slate-100 sm:text-xl">{game?.name ?? "…"}</h2>
+              <h2 className="text-lg font-bold text-slate-100 sm:text-xl">{game.name}</h2>
               {/* earned/total, playtime, last-played and points all live in the
                   stat hero below now — the old meta row duplicated them */}
               <div className="mt-3 flex items-center gap-2">
-                {game && <PlatformBadge platform={game.platform} console={game.psn_console} />}
+                <PlatformBadge platform={game.platform} console={game.psn_console} />
                 {storeUrl && (
                   <a
                     href={storeUrl}
@@ -215,22 +208,18 @@ export function GameDetailPage() {
                     {storeUrlIsSearch ? "Search Store" : "Store"} <ExternalLink size={11} />
                   </a>
                 )}
-                {game && (
-                  <a
-                    href={game.guide_url || gameDirectUrl(game.platform, game.name) || guideSearchUrl(game.platform, game.name)}
-                    target="_blank"
-                    rel="noopener"
-                    title="Find guides for this game"
-                    className={BUTTON_SKINS.ghost}
-                  >
-                    Guides <ExternalLink size={11} />
-                  </a>
-                )}
-                {game && (
-                  <Button variant="ghost" onClick={() => setChangingCover(true)} className="ml-auto">
-                    <ImageUp size={12} /> Change Art
-                  </Button>
-                )}
+                <a
+                  href={game.guide_url || gameDirectUrl(game.platform, game.name) || guideSearchUrl(game.platform, game.name)}
+                  target="_blank"
+                  rel="noopener"
+                  title="Find guides for this game"
+                  className={BUTTON_SKINS.ghost}
+                >
+                  Guides <ExternalLink size={11} />
+                </a>
+                <Button variant="ghost" onClick={() => setChangingCover(true)} className="ml-auto">
+                  <ImageUp size={12} /> Change Art
+                </Button>
               </div>
             </div>
           </div>
@@ -243,7 +232,7 @@ export function GameDetailPage() {
             across, no orphan), and the 200px floor wraps the row before the
             value text can truncate — the ring + icon chip eat ~110px of a tile */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2 border-b border-line/50 px-4 pb-4">
-          {game && fmtPlaytime(game.playtime_minutes) && (
+          {fmtPlaytime(game.playtime_minutes) && (
             <StatTile
               label="Playtime"
               tone="accent"
@@ -255,7 +244,7 @@ export function GameDetailPage() {
             label="Completion"
             tone="good"
             icon={<Trophy size={18} />}
-            value={game ? `${game.earned_achievements}/${game.total_achievements}` : "—"}
+            value={`${game.earned_achievements}/${game.total_achievements}`}
             ringPct={pct}
             ringSize={44}
           />
@@ -267,7 +256,7 @@ export function GameDetailPage() {
               value={hltbParts[0][1]!}
             />
           )}
-          {game && game.total_points > 0 && (
+          {game.total_points > 0 && (
             <StatTile
               label="Points"
               tone="accent"
@@ -275,7 +264,7 @@ export function GameDetailPage() {
               value={fmtNum(game.total_points)}
             />
           )}
-          {game && fmtDate(game.last_played_at) && (
+          {fmtDate(game.last_played_at) && (
             <StatTile
               label="Last played"
               tone="accent"
@@ -320,18 +309,18 @@ export function GameDetailPage() {
                   <option key={s.key} value={s.key}>{s.label}</option>
                 ))}
               </select>
-              {game && (game.platform === "steam" || game.platform === "xbox") && (
+              {(game.platform === "steam" || game.platform === "xbox") && (
                 <button
                   onClick={refreshGuideLinks}
-                  disabled={refreshingGuides}
+                  disabled={refreshGuides.isPending}
                   title="Re-check achievement guide links"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-line/50 bg-ink-900/50 px-3 py-2 text-sm text-muted backdrop-blur-sm transition hover:text-slate-200 disabled:opacity-50"
                 >
-                  <RefreshCw size={14} className={refreshingGuides ? "animate-spin" : ""} />
+                  <RefreshCw size={14} className={refreshGuides.isPending ? "animate-spin" : ""} />
                   Refresh guide links
                 </button>
               )}
-              {user.is_admin && game && game.platform === "xbox" && (
+              {user.is_admin && game.platform === "xbox" && (
                 <button
                   onClick={importExophaseCatalog}
                   disabled={importingCatalog}
@@ -344,15 +333,24 @@ export function GameDetailPage() {
               )}
             </div>
 
-            {achs === null ? (
-              <div className="py-10 text-center text-muted">Loading achievements…</div>
-            ) : achs.length === 0 ? (
-              <div className="py-10 text-center text-muted">No achievement details stored.</div>
-            ) : visibleAchs && visibleAchs.length === 0 ? (
-              <div className="py-10 text-center text-muted">No achievements match your filters.</div>
-            ) : (
+            <QueryBoundary
+              isPending={achsQuery.isPending}
+              isError={achsQuery.isError}
+              error={achsQuery.error}
+              data={achsQuery.data}
+              fallback="Couldn't load achievements."
+              className="py-10 text-center"
+              warningClassName="py-2 text-center"
+              loading={<div className="py-10 text-center text-muted">Loading achievements…</div>}
+            >
+              {(achs) =>
+                achs.length === 0 ? (
+                  <div className="py-10 text-center text-muted">No achievement details stored.</div>
+                ) : visibleAchs.length === 0 ? (
+                  <div className="py-10 text-center text-muted">No achievements match your filters.</div>
+                ) : (
               <ul className="space-y-1">
-                {visibleAchs!.map((a) => {
+                {visibleAchs.map((a) => {
                   const unlocked = !!a.unlocked;
                   return (
                     <li
@@ -394,7 +392,7 @@ export function GameDetailPage() {
                           <div className="text-[11px] text-faint">{fmtDate(a.unlocked_at)}</div>
                         )}
                       </div>
-                      {!unlocked && game && (
+                      {!unlocked && (
                         <GuideLink
                           platform={game.platform}
                           gameName={game.name}
@@ -407,7 +405,9 @@ export function GameDetailPage() {
                   );
                 })}
               </ul>
-            )}
+                )
+              }
+            </QueryBoundary>
           </div>
 
           {/* sidebar */}
@@ -426,7 +426,7 @@ export function GameDetailPage() {
               </div>
             )}
 
-            {game && game.rarity_summary.length > 0 && (
+            {game.rarity_summary.length > 0 && (
               <div className="rounded-lg border border-line/50 bg-ink-900/50 p-3 backdrop-blur-sm">
                 <div className="mb-1.5 text-xs font-semibold text-slate-200">Rarity breakdown</div>
                 <RarityBar
@@ -443,16 +443,20 @@ export function GameDetailPage() {
         </div>
       </Surface>
 
-      {changingCover && game && (
+      {changingCover && (
         <ChangeCoverModal
           gameId={game.platform_game_id}
           initialQuery={game.name}
           onClose={() => setChangingCover(false)}
-          onChanged={async () => {
-            setGame(await api.gameDetail(gameId));
+          onChanged={() => {
+            void queryClient.invalidateQueries({ queryKey: ["game", gameId] });
           }}
         />
       )}
+            </>
+          );
+        }}
+      </QueryBoundary>
     </div>
   );
 }
