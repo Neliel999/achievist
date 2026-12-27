@@ -203,4 +203,19 @@ describe("LeaderboardPage data", () => {
     const names = (await screen.findAllByText(/^(Old unlock|Newer unlock)$/)).map((el) => el.textContent);
     expect(names).toEqual(["Newer unlock", "Old unlock"]);
   });
+
+  it("shows the family-activity error with no feed rows when the first load fails", async () => {
+    vi.mocked(api.familyActivity).mockRejectedValue(new ApiError(500, "activity down"));
+
+    setup();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("activity down");
+    expect(screen.getByText("Family Activity")).toBeInTheDocument();
+    // first-load failure: neither the empty-state copy nor any row renders behind it
+    expect(screen.queryByText(/No recent activity yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Some Game")).not.toBeInTheDocument();
+    // the rest of the page still loads
+    expect(await screen.findAllByText("Alice")).toHaveLength(2);
+  });
 });
