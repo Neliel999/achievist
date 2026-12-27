@@ -14,9 +14,12 @@ from pydantic import BaseModel
 
 
 class XboxSetupResponse(BaseModel):
-    user_code: str | None
-    verification_uri: str | None
-    device_code: str | None
+    user_code: str
+    verification_uri: str
+    device_code: str
+    # Advisory metadata only: the UI flow runs on user_code/verification_uri/
+    # device_code (fail-fast validated in the route); a missing expires_in is
+    # tolerated as null.
     expires_in_seconds: int | None
     interval: int
     instructions: str

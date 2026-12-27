@@ -4470,15 +4470,8 @@
       "XboxSetupResponse": {
         "properties": {
           "device_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Device Code"
+            "title": "Device Code",
+            "type": "string"
           },
           "expires_in_seconds": {
             "anyOf": [
@@ -4500,26 +4493,12 @@
             "type": "integer"
           },
           "user_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Code"
+            "title": "User Code",
+            "type": "string"
           },
           "verification_uri": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Verification Uri"
+            "title": "Verification Uri",
+            "type": "string"
           }
         },
         "required": [

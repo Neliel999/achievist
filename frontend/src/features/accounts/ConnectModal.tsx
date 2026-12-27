@@ -397,7 +397,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
         await new Promise((res) => setTimeout(res, 5000));
         if (stop) return;
         try {
-          const data = await api.xboxSetupPoll(flow.device_code ?? "");
+          const data = await api.xboxSetupPoll(flow.device_code);
           if (data.status === "done") {
             // register the account so it shows in the DB-backed list
             await api.connectAccount({ platform: schema.key, credentials: {} }).catch(() => {});
@@ -448,7 +448,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
     <div className="space-y-3 text-center">
       <p className="text-sm text-muted">Go to</p>
       <a
-        href={flow.verification_uri ?? "#"}
+        href={flow.verification_uri}
         target="_blank"
         rel="noopener"
         className="block text-accent underline"
