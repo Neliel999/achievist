@@ -157,7 +157,7 @@ synced in via the rebase-stable procedure when they are relevant.
 ## Agent team (omp and Vibe)
 
 Project-level omp config is tracked at the repo root `.omp/`:
-agents in `.omp/agents/` (`lead`, `dev`, `tester`, `reviewer`,
+agents in `.omp/agents/` (`batch-triage`, `dev`, `tester`, `reviewer`,
 `security-reviewer`, `reviewer-strong`, `explore`), skills in
 `.omp/skills/` (`gh-issues`, `workflow`, `test-loop`, `platform-sync`,
 `rebase-stable`, `release-prep`, `beta-test-plan`, `deep-code-review`), model
