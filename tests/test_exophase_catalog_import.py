@@ -41,7 +41,7 @@ async def test_imports_full_catalog_and_skips_already_synced(monkeypatch, db_con
     await upsert_user_achievement(db_conn, linked_id, ach_id, True, None)
     await db_conn.commit()
 
-    async def fake_awards(exo_slug, page_type="achievements"):
+    async def fake_awards(self, exo_slug, page_type="achievements"):
         assert exo_slug == "guitar-hero-hits-xbox-360"
         return [
             {"name": "Golden Fingers", "description": "You performed as the Guitarist.",
@@ -50,7 +50,7 @@ async def test_imports_full_catalog_and_skips_already_synced(monkeypatch, db_con
              "icon": "https://example.com/rock.png", "points": "15", "rarity_pct": "30.1"},
         ]
 
-    monkeypatch.setattr(exophase, "fetch_game_page_awards", fake_awards)
+    monkeypatch.setattr(exophase.ExophaseService, "fetch_game_page_awards", fake_awards)
 
     async with await _client() as c:
         await c.post("/api/auth/login", json={"username": admin["username"], "password": "password1234"})
@@ -78,12 +78,12 @@ async def test_falls_back_to_alt_title_when_own_name_has_no_match(monkeypatch, d
     admin, linked_id, pg_id = await _setup_game(db_conn, title_id="902", name="Guitar Hero Hits")
     await db_conn.commit()
 
-    async def fake_awards(exo_slug, page_type="achievements"):
+    async def fake_awards(self, exo_slug, page_type="achievements"):
         if exo_slug == "guitar-hero-smash-hits-xbox-360":
             return [{"name": "Only Award", "description": None, "icon": None, "points": None, "rarity_pct": None}]
         return []
 
-    monkeypatch.setattr(exophase, "fetch_game_page_awards", fake_awards)
+    monkeypatch.setattr(exophase.ExophaseService, "fetch_game_page_awards", fake_awards)
 
     async with await _client() as c:
         await c.post("/api/auth/login", json={"username": admin["username"], "password": "password1234"})
@@ -102,10 +102,10 @@ async def test_reports_an_error_when_no_slug_matches(monkeypatch, db_conn):
     admin, linked_id, pg_id = await _setup_game(db_conn, title_id="903", name="Untitled Rhythm Game")
     await db_conn.commit()
 
-    async def fake_awards(exo_slug, page_type="achievements"):
+    async def fake_awards(self, exo_slug, page_type="achievements"):
         return []
 
-    monkeypatch.setattr(exophase, "fetch_game_page_awards", fake_awards)
+    monkeypatch.setattr(exophase.ExophaseService, "fetch_game_page_awards", fake_awards)
 
     async with await _client() as c:
         await c.post("/api/auth/login", json={"username": admin["username"], "password": "password1234"})
@@ -126,10 +126,10 @@ async def test_no_owner_reports_an_error_instead_of_attaching_to_an_arbitrary_ac
     pg_id = await upsert_platform_game(db_conn, "xbox", "904", "Orphan Game", None, 10)
     await db_conn.commit()
 
-    async def fake_awards(exo_slug, page_type="achievements"):
+    async def fake_awards(self, exo_slug, page_type="achievements"):
         return [{"name": "Should Not Import", "description": None, "icon": None, "points": None, "rarity_pct": None}]
 
-    monkeypatch.setattr(exophase, "fetch_game_page_awards", fake_awards)
+    monkeypatch.setattr(exophase.ExophaseService, "fetch_game_page_awards", fake_awards)
 
     async with await _client() as c:
         await c.post("/api/auth/login", json={"username": admin["username"], "password": "password1234"})

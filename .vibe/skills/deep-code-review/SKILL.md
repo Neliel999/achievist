@@ -87,6 +87,32 @@ reality.
 - Missing authorization on admin-shaped or global-resource endpoints
   (require_user where require_admin or per-user scoping belongs).
 
+### 5. Port & migration hygiene — for diffs that migrate, port, or rewrite behavior
+- Hand-rolled duplication: does any changed unit re-implement a contract a
+  pinned dependency already provides (pagination, caching, dedup)? Prefer
+  deleting the hand-rolled version over patching it — patched hand-rolled
+  state machines keep every future drift surface (PR #210's GamesPage paging
+  race: a ported `paging` object never re-keyed on filter change produced
+  sparse arrays and an unbounded fetch loop).
+- The old implementation is the spec: for each ported unit, enumerate its
+  observable behaviors (reset conditions, termination bounds, error paths,
+  out-of-range input handling) and tick each against the new code — a
+  behavior with no tick is either intentionally dropped (must be disclosed in
+  the PR) or a bug.
+- Stateful accumulators need multi-step tests: single-step tests cannot catch
+  state resurrection. One round-trip test (state A → B → A, asserting the
+  full ordered result and the exact request sequence) and one
+  termination-at-exhaustion test per stateful unit — especially when the
+  backend echoes out-of-range requests as valid-but-empty instead of
+  erroring.
+- Edge-path returns: if the change adds a return path (a cancelled sentinel, a
+  timeout), audit every caller of that return value — an overloaded sentinel
+  (null meaning both "success" and "cancelled") is a call-site bug; prefer a
+  typed discriminated result.
+- New logic ships with named contract tests (cursor math, cross-page dedup,
+  no-leak properties like "the copied bundle never contains a query
+  string"); happy-path-only coverage of new units is a finding.
+
 ## Output format
 
 Report as a table: `# | finding | severity (blocker/major/minor/doc) |
