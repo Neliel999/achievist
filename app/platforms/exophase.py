@@ -25,21 +25,6 @@ _PAGE_HEADERS = {
 }
 
 
-def headers() -> dict:
-    """A fresh copy of the base request headers for the Exophase public API.
-
-    Public so other modules (admin/debug/jobs) never import the private
-    constant — and a copy, so a caller adding a Cookie header can never
-    mutate the shared module-level dict.
-    """
-    return dict(_BASE_HEADERS)
-
-
-def page_headers() -> dict:
-    """A fresh copy of the HTML-page scrape headers (see headers())."""
-    return dict(_PAGE_HEADERS)
-
-
 # Shared connect-form fields for every platform that rides on Exophase
 # (EA/Ubisoft/GOG/Google Play) — optional, since each user can instead rely
 # on the server's shared EXOPHASE_PLAYER_ID/ACCESS_TOKEN env vars.
@@ -87,49 +72,6 @@ def match_title(title: str) -> str:
     return _TITLE_ALIASES.get(slug, slug)
 
 
-async def fetch_games_list(
-    client: httpx.AsyncClient, player_id: str, access_token: str, environment: str = "xbox"
-) -> list[dict]:
-    """Return all games in the given Exophase environment for the player."""
-    all_games: list[dict] = []
-    page = 1
-    req_headers = dict(_BASE_HEADERS)
-    req_headers["Cookie"] = f"ACCESS_TOKEN={access_token}"
-
-    while True:
-        resp = await client.get(
-            f"{API}/public/player/{player_id}/games",
-            params={"page": page, "environment": environment, "sort": 1, "showHidden": 0, "query": ""},
-            headers=headers,
-        )
-        if resp.status_code != 200:
-            log.warning("Exophase games list HTTP %d (page %d)", resp.status_code, page)
-            break
-        data = resp.json()
-        batch = data.get("games") or []
-        if not batch:
-            break
-        for g in batch:
-            meta = g.get("meta") or {}
-            platforms = meta.get("platforms") or []
-            is_360 = any(p.get("slug") == "xbox-360" for p in platforms)
-            title = meta.get("title", "")
-            # Derive the game page slug: {title-slug}-{platform-slug}
-            platform_tag = "xbox-360" if is_360 else "xbox-one"
-            exo_slug = f"{to_slug(title)}-{platform_tag}"
-            all_games.append({
-                "master_id": g["master_id"],
-                "master_playerid": g["master_playerid"],
-                "title": title,
-                "is_360": is_360,
-                "exo_slug": exo_slug,
-            })
-        if len(batch) < 25:
-            break
-        page += 1
-    return all_games
-
-
 _ENDPOINT_RE = re.compile(r"/game/([^/]+)/(achievements|challenges|trophies)/")
 
 
@@ -145,102 +87,6 @@ def _slug_and_page_type_from_endpoint(endpoint_awards: str) -> tuple[str | None,
     if not m:
         return None, None
     return m.group(1), m.group(2)
-
-
-async def fetch_environment_games(
-    client: httpx.AsyncClient, player_id: str, access_token: str, environment: str
-) -> list[dict]:
-    """
-    Return all games in the given Exophase environment for the player, with
-    the fields needed for a full sync (not just the Xbox-specific icon
-    enrichment that fetch_games_list() was originally built for).
-    """
-    all_games: list[dict] = []
-    page = 1
-    req_headers = dict(_BASE_HEADERS)
-    req_headers["Cookie"] = f"ACCESS_TOKEN={access_token}"
-
-    while True:
-        resp = await client.get(
-            f"{API}/public/player/{player_id}/games",
-            params={"page": page, "environment": environment, "sort": 1, "showHidden": 0, "query": ""},
-            headers=headers,
-        )
-        if resp.status_code != 200:
-            log.warning("Exophase games list HTTP %d (page %d, env %s)", resp.status_code, page, environment)
-            break
-        data = resp.json()
-        batch = data.get("games") or []
-        if not batch:
-            break
-        for g in batch:
-            meta = g.get("meta") or {}
-            exo_slug, page_type = _slug_and_page_type_from_endpoint(meta.get("endpoint_awards") or "")
-            if not exo_slug:
-                continue
-            all_games.append({
-                "master_id": g["master_id"],
-                "master_playerid": g["master_playerid"],
-                "title": meta.get("title", ""),
-                "total_awards": g.get("total_awards") or 0,
-                "earned_awards": g.get("earned_awards") or 0,
-                "cover": g.get("resource_standard"),
-                "exo_slug": exo_slug,
-                "page_type": page_type,
-            })
-        if len(batch) < 25:
-            break
-        page += 1
-    return all_games
-
-
-async def fetch_earned(master_playerid: int, game_id: int) -> dict[str, dict]:
-    """Return {achievement_slug: {"timestamp": int, "icon": str}} for earned achievements."""
-    earned: dict[str, dict] = {}
-    last = 9999999999999
-    seen: set[int] = set()
-
-    async with make_client(headers=headers()) as client:
-        while True:
-            resp = await client.get(
-                f"{API}/public/player/{master_playerid}/game/{game_id}/earned",
-                params={"last": last},
-            )
-            if resp.status_code != 200:
-                log.warning("Exophase earned HTTP %d (game %s)", resp.status_code, game_id)
-                break
-            data = resp.json()
-            items = data.get("list") or []
-            if not items:
-                break
-
-            for item in items:
-                # "slug" collides for secret/hidden achievements — EA has
-                # several distinct ones all literally named "hidden-achievement"
-                # in the public API, which silently overwrote each other when
-                # used as the dict key. The id-prefixed segment of "endpoint"
-                # (e.g. "2840-hidden-achievement") is the actual unique id, and
-                # matches what the page scraper's href-derived key uses.
-                key = _id_segment(item.get("endpoint")) or item.get("slug")
-                icon_path = (item.get("icons") or {}).get("m") or (item.get("icons") or {}).get("s")
-                if key:
-                    earned[key] = {
-                        "timestamp": item.get("timestamp"),
-                        "icon": f"{_IMG_BASE}{icon_path}" if icon_path else None,
-                    }
-
-            timestamps = [item.get("timestamp") for item in items if item.get("timestamp")]
-            if not timestamps:
-                break
-            oldest = min(timestamps)
-            if oldest in seen:
-                break
-            seen.add(oldest)
-            if len(items) < 12:
-                break
-            last = oldest
-
-    return earned
 
 
 def _id_segment(path: str | None) -> str | None:
@@ -344,24 +190,6 @@ class _AwardsPageParser(HTMLParser):
             self._desc_buf.append(data)
 
 
-async def fetch_game_page_awards(exo_slug: str, page_type: str = "achievements") -> list[dict]:
-    """
-    Scrape the Exophase game achievements/challenges page for every award
-    (locked and unlocked), with name/description/points/rarity_pct/icon.
-    """
-    url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
-    async with make_client(follow_redirects=True) as client:
-        resp = await client.get(url, headers=page_headers())
-    if resp.status_code != 200:
-        log.warning("Exophase game page HTTP %d for %s", resp.status_code, exo_slug)
-        return []
-
-    parser = _AwardsPageParser()
-    parser.feed(resp.text)
-    log.info("Exophase page scrape %s: %d awards", exo_slug, len(parser.awards))
-    return parser.awards
-
-
 def dedupe_awards(awards: list[dict]) -> list[dict]:
     """
     Some platforms (EA, Ubisoft) list the same underlying achievement twice
@@ -418,152 +246,296 @@ def to_float(val) -> float | None:
         return None
 
 
-async def sync_environment(
-    worker, conn, platform_key: str, environment: str, account: dict,
-    player_id: str | None = None, access_token: str | None = None,
-) -> None:
+class ExophaseService:
+    """Exophase public-API and page-scrape operations for one player.
+
+    Holds the account's Exophase identity (player id, access token, and
+    environment) so platforms, jobs, and routes call methods without
+    re-threading those credentials. Shared by EA, Ubisoft, and Google Play
+    sync, the Xbox 360 icon enrichment job, and the debug/catalog-import
+    routes.
     """
-    Shared sync body for any platform whose real data comes from Exophase's
-    public per-player API rather than its own (EA and Ubisoft both landed
-    here after their own unofficial APIs proved unreliable/low-value —
-    see each platform module's docstring for specifics). `worker` is the
-    calling Platform instance, used for its `_inc` progress counter.
 
-    `player_id`/`access_token` are this account's own Exophase credentials
-    (each family member can set their own via the account's connect form);
-    callers fall back to the server-wide EXOPHASE_PLAYER_ID/ACCESS_TOKEN env
-    vars when a user hasn't set their own.
-    """
-    from datetime import datetime
+    def __init__(
+        self, player_id: str | None = None, access_token: str | None = None,
+        environment: str = "xbox",
+    ):
+        self.player_id = player_id
+        self.access_token = access_token
+        self.environment = environment
 
-    from app import config
-    from app.db.repositories.accounts import delete_other_accounts_for_platform, upsert_linked_account
-    from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-    from app.db.repositories.games import upsert_platform_game, upsert_user_game
+    def headers(self) -> dict:
+        """A fresh copy of the base request headers for the Exophase public API."""
+        return dict(_BASE_HEADERS)
 
-    if not player_id or not access_token:
-        raise RuntimeError(
-            f"Exophase player id / access token not configured — {platform_key} sync needs "
-            "either your own Exophase credentials on this account, or the server's shared "
-            "EXOPHASE_PLAYER_ID/EXOPHASE_ACCESS_TOKEN env vars."
-        )
-    delay = config.REQUEST_DELAY_SECONDS
+    def page_headers(self) -> dict:
+        """A fresh copy of the HTML-page scrape headers."""
+        return dict(_PAGE_HEADERS)
 
-    linked_id = await upsert_linked_account(conn, account["user_id"], platform_key, account["external_id"])
-    # Collapse any stray duplicate row left behind by a previous, differently
-    # keyed version of this platform (e.g. Ubisoft used to be keyed by the
-    # user's real username; this always uses the fixed connect-time id).
-    await delete_other_accounts_for_platform(conn, account["user_id"], platform_key, account["external_id"])
-    earned_cache = await get_earned_counts(conn, linked_id)
-
-    async with make_client() as client:
-        games = await fetch_environment_games(
-            client, player_id, access_token, environment,
-        )
-    log.info("%s (via Exophase): %d games", platform_key, len(games))
-
-    def _parse_ts(ts):
-        if not ts:
-            return None
-        try:
-            return datetime.fromtimestamp(int(ts))
-        except Exception:
-            return None
-
-    for g in games:
-        total = g["total_awards"]
-        if not total:
-            continue
-        exo_slug = g["exo_slug"]
-
-        worker._inc("games_seen")
-        pg_id = await upsert_platform_game(conn, platform_key, exo_slug, g["title"], g["cover"], total)
-        await upsert_user_game(conn, linked_id, pg_id, 0, g["earned_awards"], total, None)
-
-        # One-time cleanup for rows stored before dedupe_awards() existed —
-        # runs unconditionally (cheap, no network) even when the cache below
-        # would otherwise skip this game entirely, since a skipped game never
-        # reaches the dedupe logic and would keep its stale duplicates forever.
-        await dedupe_stored_achievements(conn, pg_id)
-
-        cached = earned_cache.get(exo_slug)
-        if cached and cached["earned"] == g["earned_awards"] and cached["stored"] >= total > 0:
-            continue
-
-        await asyncio.sleep(delay)
-        awards = dedupe_awards(await fetch_game_page_awards(exo_slug, g["page_type"] or "achievements"))
-        awards_by_slug = {a["slug"]: a for a in awards}
-        await asyncio.sleep(delay)
-        earned = await fetch_earned(g["master_playerid"], g["master_id"])  # {slug: {timestamp, icon}}
-
-        # Union both slug sets: the page scrape may in principle miss a
-        # secret achievement, and vice versa the earned feed's own slug is
-        # Exophase's canonical one (should match the page's href-derived
-        # slug, but don't assume every achievement shows up in both).
-        all_slugs = set(awards_by_slug) | set(earned)
-        if not all_slugs:
-            continue
-
-        for slug in all_slugs:
-            worker._inc("achievements_synced")
-            a = awards_by_slug.get(slug) or {}
-            # Unlock status must be checked against every id-variant of a
-            # deduped achievement (e.g. its Xbox-sourced and PS-sourced
-            # copies), not just the canonical slug picked to represent it.
-            earned_info = None
-            for alt in a.get("alt_slugs") or [slug]:
-                cand = earned.get(alt)
-                if cand and (earned_info is None or (cand.get("timestamp") or 0) < (earned_info.get("timestamp") or float("inf"))):
-                    earned_info = cand
-            is_unlocked = earned_info is not None or a.get("locked") is False
-            icon = (earned_info or {}).get("icon") or a.get("icon")
-            db_ach_id = await upsert_achievement(
-                conn, pg_id, slug, a.get("name") or _humanize(slug), a.get("description"),
-                icon, to_int(a.get("points")), to_float(a.get("rarity_pct")),
-            )
-            await upsert_user_achievement(
-                conn, linked_id, db_ach_id, is_unlocked,
-                _parse_ts((earned_info or {}).get("timestamp")),
-            )
-
-
-async def fetch_earned_icons(
-    master_playerid: int, game_id: int
-) -> dict[str, str]:
-    """Return {achievement_slug: icon_url} for all earned achievements in a game."""
-    icons: dict[str, str] = {}
-    last = 9999999999999
-    seen: set[int] = set()
-
-    async with make_client(headers=headers()) as client:
+    async def _iter_game_batches(self, client: httpx.AsyncClient):
+        """Yield pages of the player's games list until exhausted."""
+        page = 1
+        # The games-list endpoint is the one call Exophase auth exists for:
+        # it needs the ACCESS_TOKEN cookie (the free functions this class
+        # replaced built it explicitly on every page request).
+        req_headers = self.headers()
+        if self.access_token:
+            req_headers["Cookie"] = f"ACCESS_TOKEN={self.access_token}"
         while True:
             resp = await client.get(
-                f"{API}/public/player/{master_playerid}/game/{game_id}/earned",
-                params={"last": last},
+                f"{API}/public/player/{self.player_id}/games",
+                params={
+                    "page": page, "environment": self.environment,
+                    "sort": 1, "showHidden": 0, "query": "",
+                },
+                headers=req_headers,
             )
             if resp.status_code != 200:
-                log.warning("Exophase earned HTTP %d (game %s)", resp.status_code, game_id)
+                log.warning(
+                    "Exophase games list HTTP %d (page %d, env %s)",
+                    resp.status_code, page, self.environment,
+                )
                 break
             data = resp.json()
-            items = data.get("list") or []
-            if not items:
+            batch = data.get("games") or []
+            if not batch:
                 break
+            yield batch
+            if len(batch) < 25:
+                break
+            page += 1
 
+    async def fetch_games_list(self, client: httpx.AsyncClient) -> list[dict]:
+        """Return all games in the service's Exophase environment for the player."""
+        all_games: list[dict] = []
+        async for batch in self._iter_game_batches(client):
+            for g in batch:
+                meta = g.get("meta") or {}
+                platforms = meta.get("platforms") or []
+                is_360 = any(p.get("slug") == "xbox-360" for p in platforms)
+                title = meta.get("title", "")
+                # Derive the game page slug: {title-slug}-{platform-slug}
+                platform_tag = "xbox-360" if is_360 else "xbox-one"
+                exo_slug = f"{to_slug(title)}-{platform_tag}"
+                all_games.append({
+                    "master_id": g["master_id"],
+                    "master_playerid": g["master_playerid"],
+                    "title": title,
+                    "is_360": is_360,
+                    "exo_slug": exo_slug,
+                })
+        return all_games
+
+    async def fetch_environment_games(self, client: httpx.AsyncClient) -> list[dict]:
+        """
+        Return all games in the service's Exophase environment for the player,
+        with the fields needed for a full sync (not just the Xbox-specific
+        icon enrichment that fetch_games_list() was originally built for).
+        """
+        all_games: list[dict] = []
+        async for batch in self._iter_game_batches(client):
+            for g in batch:
+                meta = g.get("meta") or {}
+                exo_slug, page_type = _slug_and_page_type_from_endpoint(meta.get("endpoint_awards") or "")
+                if not exo_slug:
+                    continue
+                all_games.append({
+                    "master_id": g["master_id"],
+                    "master_playerid": g["master_playerid"],
+                    "title": meta.get("title", ""),
+                    "total_awards": g.get("total_awards") or 0,
+                    "earned_awards": g.get("earned_awards") or 0,
+                    "cover": g.get("resource_standard"),
+                    "exo_slug": exo_slug,
+                    "page_type": page_type,
+                })
+        return all_games
+
+    async def _iter_earned(self, master_playerid: int, game_id: int):
+        """Yield batches of a game's earned-achievements feed until exhausted."""
+        last = 9999999999999
+        seen: set[int] = set()
+
+        async with make_client(headers=self.headers()) as client:
+            while True:
+                resp = await client.get(
+                    f"{API}/public/player/{master_playerid}/game/{game_id}/earned",
+                    params={"last": last},
+                )
+                if resp.status_code != 200:
+                    log.warning("Exophase earned HTTP %d (game %s)", resp.status_code, game_id)
+                    break
+                data = resp.json()
+                items = data.get("list") or []
+                if not items:
+                    break
+                yield items
+
+                timestamps = [item.get("timestamp") for item in items if item.get("timestamp")]
+                if not timestamps:
+                    break
+                oldest = min(timestamps)
+                if oldest in seen:
+                    break
+                seen.add(oldest)
+                if len(items) < 12:
+                    break
+                last = oldest
+
+    async def fetch_earned(self, master_playerid: int, game_id: int) -> dict[str, dict]:
+        """Return {achievement_slug: {"timestamp": int, "icon": str}} for earned achievements."""
+        earned: dict[str, dict] = {}
+        async for items in self._iter_earned(master_playerid, game_id):
+            for item in items:
+                # "slug" collides for secret/hidden achievements — EA has
+                # several distinct ones all literally named "hidden-achievement"
+                # in the public API, which silently overwrote each other when
+                # used as the dict key. The id-prefixed segment of "endpoint"
+                # (e.g. "2840-hidden-achievement") is the actual unique id, and
+                # matches what the page scraper's href-derived key uses.
+                key = _id_segment(item.get("endpoint")) or item.get("slug")
+                icon_path = (item.get("icons") or {}).get("m") or (item.get("icons") or {}).get("s")
+                if key:
+                    earned[key] = {
+                        "timestamp": item.get("timestamp"),
+                        "icon": f"{_IMG_BASE}{icon_path}" if icon_path else None,
+                    }
+        return earned
+
+    async def fetch_game_page_awards(self, exo_slug: str, page_type: str = "achievements") -> list[dict]:
+        """
+        Scrape the Exophase game achievements/challenges page for every award
+        (locked and unlocked), with name/description/points/rarity_pct/icon.
+        """
+        url = f"https://www.exophase.com/game/{exo_slug}/{page_type}/"
+        async with make_client(follow_redirects=True) as client:
+            resp = await client.get(url, headers=self.page_headers())
+        if resp.status_code != 200:
+            log.warning("Exophase game page HTTP %d for %s", resp.status_code, exo_slug)
+            return []
+
+        parser = _AwardsPageParser()
+        parser.feed(resp.text)
+        log.info("Exophase page scrape %s: %d awards", exo_slug, len(parser.awards))
+        return parser.awards
+
+    async def fetch_earned_icons(self, master_playerid: int, game_id: int) -> dict[str, str]:
+        """Return {achievement_slug: icon_url} for all earned achievements in a game."""
+        icons: dict[str, str] = {}
+        async for items in self._iter_earned(master_playerid, game_id):
             for item in items:
                 slug = item.get("slug")
                 icon_path = (item.get("icons") or {}).get("m") or (item.get("icons") or {}).get("s")
                 if slug and icon_path:
                     icons[slug] = f"{_IMG_BASE}{icon_path}"
+        return icons
 
-            timestamps = [item.get("timestamp") for item in items if item.get("timestamp")]
-            if not timestamps:
-                break
-            oldest = min(timestamps)
-            if oldest in seen:
-                break
-            seen.add(oldest)
-            if len(items) < 12:
-                break
-            last = oldest
+    async def sync_environment(
+        self, worker, conn, platform_key: str, account: dict,
+    ) -> None:
+        """
+        Shared sync body for any platform whose real data comes from Exophase's
+        public per-player API rather than its own (EA and Ubisoft both landed
+        here after their own unofficial APIs proved unreliable/low-value —
+        see each platform module's docstring for specifics). `worker` is the
+        calling Platform instance, used for its `_inc` progress counter.
 
-    return icons
+        The service's player_id/access_token are this account's own Exophase
+        credentials (each family member can set their own via the account's
+        connect form); platform modules fall back to the server-wide
+        EXOPHASE_PLAYER_ID/ACCESS_TOKEN env vars when a user hasn't set their
+        own.
+        """
+        from datetime import datetime
+
+        from app import config
+        from app.db.repositories.accounts import delete_other_accounts_for_platform, upsert_linked_account
+        from app.db.repositories.achievements import (
+            get_earned_counts, upsert_achievement, upsert_user_achievement,
+        )
+        from app.db.repositories.games import upsert_platform_game, upsert_user_game
+
+        if not self.player_id or not self.access_token:
+            raise RuntimeError(
+                f"Exophase player id / access token not configured — {platform_key} sync needs "
+                "either your own Exophase credentials on this account, or the server's shared "
+                "EXOPHASE_PLAYER_ID/EXOPHASE_ACCESS_TOKEN env vars."
+            )
+        delay = config.REQUEST_DELAY_SECONDS
+
+        linked_id = await upsert_linked_account(conn, account["user_id"], platform_key, account["external_id"])
+        # Collapse any stray duplicate row left behind by a previous, differently
+        # keyed version of this platform (e.g. Ubisoft used to be keyed by the
+        # user's real username; this always uses the fixed connect-time id).
+        await delete_other_accounts_for_platform(conn, account["user_id"], platform_key, account["external_id"])
+        earned_cache = await get_earned_counts(conn, linked_id)
+
+        async with make_client() as client:
+            games = await self.fetch_environment_games(client)
+        log.info("%s (via Exophase): %d games", platform_key, len(games))
+
+        def _parse_ts(ts):
+            if not ts:
+                return None
+            try:
+                return datetime.fromtimestamp(int(ts))
+            except Exception:
+                return None
+
+        for g in games:
+            total = g["total_awards"]
+            if not total:
+                continue
+            exo_slug = g["exo_slug"]
+
+            worker._inc("games_seen")
+            pg_id = await upsert_platform_game(conn, platform_key, exo_slug, g["title"], g["cover"], total)
+            await upsert_user_game(conn, linked_id, pg_id, 0, g["earned_awards"], total, None)
+
+            # One-time cleanup for rows stored before dedupe_awards() existed —
+            # runs unconditionally (cheap, no network) even when the cache below
+            # would otherwise skip this game entirely, since a skipped game never
+            # reaches the dedupe logic and would keep its stale duplicates forever.
+            await dedupe_stored_achievements(conn, pg_id)
+
+            cached = earned_cache.get(exo_slug)
+            if cached and cached["earned"] == g["earned_awards"] and cached["stored"] >= total > 0:
+                continue
+
+            await asyncio.sleep(delay)
+            awards = dedupe_awards(
+                await self.fetch_game_page_awards(exo_slug, g["page_type"] or "achievements")
+            )
+            awards_by_slug = {a["slug"]: a for a in awards}
+            await asyncio.sleep(delay)
+            earned = await self.fetch_earned(g["master_playerid"], g["master_id"])  # {slug: {timestamp, icon}}
+
+            # Union both slug sets: the page scrape may in principle miss a
+            # secret achievement, and vice versa the earned feed's own slug is
+            # Exophase's canonical one (should match the page's href-derived
+            # slug, but don't assume every achievement shows up in both).
+            all_slugs = set(awards_by_slug) | set(earned)
+            if not all_slugs:
+                continue
+
+            for slug in all_slugs:
+                worker._inc("achievements_synced")
+                a = awards_by_slug.get(slug) or {}
+                # Unlock status must be checked against every id-variant of a
+                # deduped achievement (e.g. its Xbox-sourced and PS-sourced
+                # copies), not just the canonical slug picked to represent it.
+                earned_info = None
+                for alt in a.get("alt_slugs") or [slug]:
+                    cand = earned.get(alt)
+                    if cand and (earned_info is None or (cand.get("timestamp") or 0) < (earned_info.get("timestamp") or float("inf"))):
+                        earned_info = cand
+                is_unlocked = earned_info is not None or a.get("locked") is False
+                icon = (earned_info or {}).get("icon") or a.get("icon")
+                db_ach_id = await upsert_achievement(
+                    conn, pg_id, slug, a.get("name") or _humanize(slug), a.get("description"),
+                    icon, to_int(a.get("points")), to_float(a.get("rarity_pct")),
+                )
+                await upsert_user_achievement(
+                    conn, linked_id, db_ach_id, is_unlocked,
+                    _parse_ts((earned_info or {}).get("timestamp")),
+                )

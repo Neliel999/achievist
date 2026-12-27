@@ -1,5 +1,5 @@
 """
-Tests for app.platforms.exophase._AwardsPageParser / fetch_game_page_awards,
+Tests for app.platforms.exophase._AwardsPageParser / ExophaseService.fetch_game_page_awards,
 using a real HTML fragment captured from a live EA achievements page —
 EA's tooltip attribute contains unescaped inner HTML, which broke a naive
 regex-based scraper.
@@ -92,7 +92,7 @@ async def test_fetch_game_page_awards_end_to_end(monkeypatch):
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda **kw: real_async_client(transport=httpx.MockTransport(handler), **kw)
     )
-    awards = await exophase_module.fetch_game_page_awards("battlefield-1-origin")
+    awards = await exophase_module.ExophaseService().fetch_game_page_awards("battlefield-1-origin")
     assert {a["slug"] for a in awards} == {"108-operations", "95-decorated"}
 
 
@@ -121,7 +121,7 @@ async def test_fetch_earned_does_not_collide_on_shared_slug(monkeypatch):
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda **kw: real_async_client(transport=httpx.MockTransport(handler), **kw)
     )
-    earned = await exophase_module.fetch_earned(999, 1)
+    earned = await exophase_module.ExophaseService().fetch_earned(999, 1)
     assert set(earned) == {"2840-hidden-achievement", "2844-hidden-achievement"}
 
 
@@ -188,3 +188,42 @@ def test_to_int(val, expected):
 @pytest.mark.parametrize("val,expected", [("50.95", 50.95), (None, None), ("garbage", None)])
 def test_to_float(val, expected):
     assert exophase_module.to_float(val) == expected
+
+
+async def test_fetch_games_list_sends_access_token_cookie_and_pages():
+    """The games-list request is the one call Exophase auth exists for: the
+    ACCESS_TOKEN cookie must ride on every page request, with the player's
+    environment in the query — and pagination stops on a short page (<25)."""
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.params["page"], request.url.params["environment"],
+                     request.headers.get("Cookie")))
+        # page 1 full (25 items) -> page 2 requested; page 2 short -> stop
+        count = 25 if len(seen) == 1 else 3
+        return httpx.Response(200, json={"games": [
+            {"master_id": i, "master_playerid": 5,
+             "meta": {"title": f"Game{i}", "platforms": [{"slug": "xbox-one"}]}}
+            for i in range(count)
+        ]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        games = await exophase_module.ExophaseService("12345", "tok-1", "origin").fetch_games_list(client)
+
+    assert seen == [("1", "origin", "ACCESS_TOKEN=tok-1"), ("2", "origin", "ACCESS_TOKEN=tok-1")]
+    assert len(games) == 28
+    assert games[0]["exo_slug"] == "game0-xbox-one"
+    assert games[0]["is_360"] is False
+
+
+async def test_fetch_environment_games_stops_on_non_200():
+    """A non-200 games-list page ends the iteration with whatever was fetched
+    so far — no raise, no retry: the sync treats a missing list as empty."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        games = await exophase_module.ExophaseService("12345", "tok-1").fetch_environment_games(client)
+
+    assert games == []
