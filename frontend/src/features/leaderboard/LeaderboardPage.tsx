@@ -269,18 +269,21 @@ export function LeaderboardPage() {
               fallback="Couldn't load recent activity."
               className="py-6 text-center"
             />
-          ) : activityFailed ? (
-            <CachedDataWarning className="py-1" />
-          ) : activityEvents.length === 0 ? (
-            <div className="py-6 text-center text-sm text-muted">
-              No recent activity yet — achievements will show up here as they're unlocked.
-            </div>
           ) : (
-            <div className="max-h-80 space-y-2 overflow-y-auto">
-              {activityEvents.map((e, i) => (
-                <ActivityRow key={`${e.unlocked_at}-${e.username}-${i}`} event={e} />
-              ))}
-            </div>
+            <>
+              {activityFailed && <CachedDataWarning className="py-1" />}
+              {activityEvents.length === 0 ? (
+                <div className="py-6 text-center text-sm text-muted">
+                  No recent activity yet — achievements will show up here as they're unlocked.
+                </div>
+              ) : (
+                <div className="max-h-80 space-y-2 overflow-y-auto">
+                  {activityEvents.map((e, i) => (
+                    <ActivityRow key={`${e.unlocked_at}-${e.username}-${i}`} event={e} />
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </Surface>
       )}

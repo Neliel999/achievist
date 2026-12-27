@@ -145,6 +145,28 @@ describe("LeaderboardPage data", () => {
     expect(await screen.findByText("games unavailable")).toBeInTheDocument();
   });
 
+  it("keeps the cached family-activity feed on screen when its background poll fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    vi.mocked(api.familyActivity)
+      .mockResolvedValueOnce({ you_share: false, events: [event("Feed toast", "2026-12-01T00:00:00Z")] })
+      .mockRejectedValueOnce(new ApiError(500, "activity down"));
+    render(
+      <MemoryRouter>
+        <LeaderboardPage />
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper(client) },
+    );
+    expect(await screen.findByText("Feed toast")).toBeInTheDocument();
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["family-activity"] });
+    });
+
+    expect(screen.getByText("Feed toast")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("activity down")).not.toBeInTheDocument();
+  });
+
   it("keeps the cached content on screen when a background refetch fails", async () => {
     const client = new QueryClient({ defaultOptions: appQueryDefaults });
     render(

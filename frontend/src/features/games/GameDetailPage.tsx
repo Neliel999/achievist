@@ -194,6 +194,7 @@ export function GameDetailPage() {
       >
         <ArrowLeft size={15} /> Back
       </button>
+      {detailQuery.isError && <CachedDataWarning className="mb-3" />}
 
       <Surface variant="glass" className="overflow-hidden shadow-2xl">
         {/* header banner */}
@@ -358,11 +359,12 @@ export function GameDetailPage() {
               <div role="alert" className="py-10 text-center text-sm text-red-400">
                 {achievementsError}
               </div>
-            ) : achsQuery.isPending ? (
-              <div className="py-10 text-center text-muted">Loading achievements…</div>
-            ) : achsQuery.isError ? (
-              <CachedDataWarning className="py-2 text-center" />
-            ) : !achs || achs.length === 0 ? (
+            ) : (
+              <>
+                {achsQuery.isError && <CachedDataWarning className="py-2 text-center" />}
+                {achsQuery.isPending ? (
+                  <div className="py-10 text-center text-muted">Loading achievements…</div>
+                ) : !achs || achs.length === 0 ? (
               <div className="py-10 text-center text-muted">No achievement details stored.</div>
             ) : visibleAchs && visibleAchs.length === 0 ? (
               <div className="py-10 text-center text-muted">No achievements match your filters.</div>
@@ -423,6 +425,8 @@ export function GameDetailPage() {
                   );
                 })}
               </ul>
+                )}
+              </>
             )}
           </div>
 
