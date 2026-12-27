@@ -17,10 +17,12 @@ const DEFAULT_INTERVAL_MS = 45_000;
  *
  * Polling: `refetchInterval` timers belong to each OBSERVER, not to the query,
  * so two consumers with intervals would run two offset timers. Only the app
- * shell (useSyncPolling) passes the interval; view consumers pass `false` and
- * just read the cache. `refetchIntervalInBackground` preserves the old
- * setTimeout-loop behavior of polling in hidden tabs (browsers throttle them,
- * but they kept firing).
+ * shell (useSyncPolling) passes the interval; view consumers pass `false` so
+ * they own no timer. They still issue one mount-time refetch each (queries
+ * default to staleTime 0), which reads the cached feed and merges into it
+ * rather than starting an independent poll. `refetchIntervalInBackground`
+ * preserves the old setTimeout-loop behavior of polling in hidden tabs
+ * (browsers throttle them, but they kept firing).
  */
 export function useFamilyActivityFeed(intervalMs: number | false = DEFAULT_INTERVAL_MS) {
   const queryClient = useQueryClient();

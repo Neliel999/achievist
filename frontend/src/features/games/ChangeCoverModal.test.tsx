@@ -138,7 +138,7 @@ describe("ChangeCoverModal search", () => {
 
   it("shows the thrown error message when the search request fails", async () => {
     // The API throws on non-2xx (e.g. 500 "SGDB not configured") instead of
-    // resolving with an {error} body; the catch branch renders the message.
+    // resolving with an {error} body; the query's error state renders it.
     mocked.sgdbSearch.mockRejectedValue(new Error("SGDB not configured"));
     setup();
     fireEvent.change(searchInput(), { target: { value: "hades" } });
