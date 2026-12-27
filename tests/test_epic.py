@@ -4,8 +4,8 @@ The platform module is DB-free since the #102 migration: fetch() takes the
 account, the earned-count snapshot from last sync ("known") and a progress
 reporter, and returns a SyncResult. HTTP is injected by replacing the module's
 make_client with one built on httpx.MockTransport — recorded request/response
-shapes only, no network and no database. The last test exercises the
-transitional Platform.sync adapter against a real database.
+shapes only, no network and no database. The last test exercises
+run_platform_sync against a real database.
 """
 
 import json
@@ -26,6 +26,7 @@ from app.platforms.epic import (
     _HASH_PROFILE_PRIVATE,
     EpicPlatform,
 )
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 _ACCOUNT = {
@@ -362,7 +363,7 @@ async def test_fetch_raises_on_graphql_http_error(monkeypatch, fail_op, status):
 
 
 @requires_db
-async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
+async def test_run_platform_sync_persists_sync_result(monkeypatch, db_conn):
     handler, _ = _routes()
     _patch_http(monkeypatch, handler)
     user = await create_user(db_conn, "epictester", "x")
@@ -370,8 +371,7 @@ async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
 
     platform = EpicPlatform()
     progress = {}
-    platform._progress = progress
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn, progress)
 
     linked = await fetchrow(
         db_conn,

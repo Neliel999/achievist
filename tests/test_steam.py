@@ -5,7 +5,7 @@ account, the earned-count snapshot from last sync ("known") and a progress
 reporter, and returns a SyncResult. HTTP is injected by replacing the
 module's make_client with one built on httpx.MockTransport — recorded
 request/response shapes only, no network and no database. The DB-backed
-tests exercise the transitional Platform.sync adapter end to end.
+tests exercise run_platform_sync end to end.
 """
 
 from datetime import datetime, timezone
@@ -19,6 +19,7 @@ from app.db.repositories.users import create_user
 from app.platforms import steam as steam_mod
 from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.steam import SteamPlatform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 _ACCOUNT = {
@@ -250,7 +251,7 @@ async def test_fetch_falls_back_to_config_api_key(monkeypatch):
 
 
 @requires_db
-async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
+async def test_run_platform_sync_persists_sync_result(monkeypatch, db_conn):
     handler, _ = _routes()
     _patch_http(monkeypatch, handler)
     user = await create_user(db_conn, "steamtester", "x")
@@ -258,8 +259,7 @@ async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
 
     platform = SteamPlatform()
     progress = {}
-    platform._progress = progress
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn, progress)
 
     linked = await fetchrow(
         db_conn,
@@ -331,7 +331,7 @@ _ROWS_SQL = (
 
 @requires_db
 async def test_second_sync_skips_detail_and_leaves_rows_untouched(monkeypatch, db_conn):
-    """The earned-count snapshot read from the DB by the adapter must trigger
+    """The earned-count snapshot read from the DB by build_fetch_known must trigger
     the fetch's skip: no schema/global round-trip, no achievements_synced
     tick, and stored achievement/unlock rows come back untouched."""
     handler, calls = _routes()
@@ -339,8 +339,7 @@ async def test_second_sync_skips_detail_and_leaves_rows_untouched(monkeypatch, d
     user = await create_user(db_conn, "steamtester2", "x")
     account = {**_ACCOUNT, "user_id": user["id"]}
     platform = SteamPlatform()
-    platform._progress = {}
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn)
 
     detail_calls = [
         (p, params) for p, params in calls
@@ -354,13 +353,13 @@ async def test_second_sync_skips_detail_and_leaves_rows_untouched(monkeypatch, d
     before = await fetch(db_conn, _ROWS_SQL, pg["id"])
 
     second = SteamPlatform()
-    second._progress = {}
-    await second.sync(account, db_conn)
+    second_progress = {}
+    await run_platform_sync(second, account, db_conn, second_progress)
 
     after_details = [
         (p, params) for p, params in calls
         if "GetSchemaForGame" in p or "GlobalAchievement" in p
     ]
     assert after_details == detail_calls
-    assert second._progress == {"games_seen": 3}
+    assert second_progress == {"games_seen": 3}
     assert await fetch(db_conn, _ROWS_SQL, pg["id"]) == before

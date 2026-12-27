@@ -21,6 +21,7 @@ The one credential below is a throwaway stub.
 """
 
 from app import sync
+from app.platforms.base import KnownSyncState, SyncResult
 from app.routers import ops
 from app.sync import SyncService
 
@@ -49,19 +50,26 @@ class _StubSteam:
     """One platform, two accounts: the second one's key is revoked.
 
     Realistic shape for the bug — the same platform class syncing two accounts
-    of the same household — and its counters go through ``self._progress``, the
-    Platform._progress contract ``SyncService.sync_one_account`` fills in per account.
+    of the same household — and its counters go through the ProgressReporter
+    run_platform_sync hands fetch() per account.
     """
 
-    async def sync(self, account, conn):
+    KEY = "steam"
+    SYNC_MAINTENANCE = ()
+
+    async def external_id_for(self, account):
+        return account["external_id"]
+
+    async def fetch(self, account, known, progress):
         if account["external_id"] == _FAILING_EXTERNAL_ID:
             raise RuntimeError(
                 "Client error '401 Unauthorized' for url "
                 "'https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"
                 f"?key={_STUB_STEAM_KEY}&steamid={_FAILING_EXTERNAL_ID}'"
             )
-        self._progress["games_seen"] = 2
-        self._progress["achievements_synced"] = 5
+        progress.inc("games_seen", 2)
+        progress.inc("achievements_synced", 5)
+        return SyncResult(games=[])
 
 
 def _stub_account_db(monkeypatch) -> list[tuple]:
@@ -77,9 +85,33 @@ def _stub_account_db(monkeypatch) -> list[tuple]:
     async def fake_finish_sync_run(conn, run_id, status="ok", detail=None):
         return None
 
+    async def fake_upsert_linked_account(conn, user_id, platform, external_id):
+        return 1
+
+    async def fake_build_fetch_known(conn, platform, linked_account_id):
+        return KnownSyncState()
+
+    async def fake_persist_sync_result(conn, platform, linked_account_id, result, *, dedupe=False):
+        return None
+
+    async def fake_set_account_credentials(conn, account_id, credentials):
+        return None
+
+    async def fake_delete_other_accounts_for_platform(conn, user_id, platform, keep_external_id):
+        return None
+
+    async def fake_repair_legacy_gog_exophase_rows(conn, linked_account_id):
+        return None
+
     monkeypatch.setattr(sync, "start_sync_run", fake_start_sync_run)
     monkeypatch.setattr(sync, "set_account_status", fake_set_account_status)
     monkeypatch.setattr(sync, "finish_sync_run", fake_finish_sync_run)
+    monkeypatch.setattr(sync, "upsert_linked_account", fake_upsert_linked_account)
+    monkeypatch.setattr(sync, "build_fetch_known", fake_build_fetch_known)
+    monkeypatch.setattr(sync, "persist_sync_result", fake_persist_sync_result)
+    monkeypatch.setattr(sync, "set_account_credentials", fake_set_account_credentials)
+    monkeypatch.setattr(sync, "delete_other_accounts_for_platform", fake_delete_other_accounts_for_platform)
+    monkeypatch.setattr(sync, "repair_legacy_gog_exophase_rows", fake_repair_legacy_gog_exophase_rows)
     return status_calls
 
 

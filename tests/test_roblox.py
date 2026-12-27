@@ -5,7 +5,7 @@ fetch() takes the account, the earned-count snapshot from last sync ("known")
 and a progress reporter, and returns a SyncResult. HTTP is injected by
 replacing the module's make_client with one built on httpx.MockTransport —
 recorded request/response shapes only, no network, no database. The last
-test exercises the transitional Platform.sync adapter against a real database.
+test exercises run_platform_sync against a real database.
 """
 
 from datetime import datetime, timezone
@@ -19,6 +19,7 @@ from app.db.repositories.users import create_user
 from app.platforms import roblox
 from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.roblox import RobloxPlatform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 _ACCOUNT = {"user_id": 1, "external_id": "mayberts"}
@@ -190,7 +191,7 @@ async def test_fetch_returns_no_games_when_no_earned_badges(monkeypatch):
 
 
 @requires_db
-async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
+async def test_run_platform_sync_persists_sync_result(monkeypatch, db_conn):
     handler, _ = _routes()
     _patch_http(monkeypatch, handler)
     user = await create_user(db_conn, "robloxparent", "x")
@@ -198,8 +199,7 @@ async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
 
     platform = RobloxPlatform()
     progress = {}
-    platform._progress = progress
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn, progress)
 
     linked = await fetchrow(
         db_conn,

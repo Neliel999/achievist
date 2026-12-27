@@ -5,7 +5,7 @@ account, the earned-count snapshot from last sync ("known") and a progress
 reporter, and returns a SyncResult. HTTP is injected by replacing the
 module's make_client with one built on httpx.MockTransport — recorded
 request/response shapes only, no network and no database. The last test
-exercises the transitional Platform.sync adapter against a real database.
+exercises run_platform_sync against a real database.
 """
 
 import logging
@@ -22,6 +22,7 @@ from app.platforms import xbox_auth
 from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.xbox import XboxPlatform
 from app.platforms.xbox_auth import XboxTokens
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 SIGNED_IN_XUID = "1111111111111111"
@@ -433,7 +434,7 @@ async def test_fetch_uses_numeric_external_id_as_xuid_without_lookup(monkeypatch
 
 
 @requires_db
-async def test_sync_adapter_persists_synced_games_under_resolved_xuid(monkeypatch, db_conn):
+async def test_run_platform_sync_persists_synced_games_under_resolved_xuid(monkeypatch, db_conn):
     handler, calls = _routes(titles=[MODERN_TITLE, LEGACY_TITLE])
     token_calls = _patch_http(monkeypatch, handler)
 
@@ -447,8 +448,7 @@ async def test_sync_adapter_persists_synced_games_under_resolved_xuid(monkeypatc
     account = {"user_id": user["id"], "external_id": "SomeGamertag", "credentials": {}}
     platform = XboxPlatform()
     progress = {}
-    platform._progress = progress
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn, progress)
 
     linked = await fetchrow(
         db_conn,

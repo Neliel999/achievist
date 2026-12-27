@@ -3,8 +3,8 @@ Tests for app/platforms/googleplay.py — syncs via Exophase's public
 per-player API rather than registering a Google Cloud OAuth client for
 Play Games Services' official (but heavier-to-integrate) API. Mirrors
 tests/test_ea.py and tests/test_ubisoft.py: DB-free fetch tests mock the
-Exophase module helpers, and the last test drives the Platform.sync adapter
-against a real database.
+Exophase module helpers, and the last test drives run_platform_sync against
+a real database.
 """
 
 import pytest
@@ -16,6 +16,7 @@ from app.db.repositories.users import create_user
 from app.platforms import exophase as exophase_module
 from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.googleplay import GooglePlayPlatform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 _ACCOUNT = {"user_id": 1, "external_id": "googleplay", "credentials": {}}
@@ -131,7 +132,7 @@ async def test_fetch_raises_when_unconfigured(monkeypatch):
 
 
 @requires_db
-async def test_sync_adapter_upserts_games_and_achievements(monkeypatch, db_conn):
+async def test_run_platform_sync_upserts_games_and_achievements(monkeypatch, db_conn):
     _patch_exophase(monkeypatch, games=[_GAME])
     user = await create_user(db_conn, "parent", "x")
 
@@ -140,8 +141,8 @@ async def test_sync_adapter_upserts_games_and_achievements(monkeypatch, db_conn)
         "credentials": {"exophase_player_id": "123", "exophase_access_token": "tok"},
     }
     platform = GooglePlayPlatform()
-    platform._progress = {}
-    await platform.sync(account, db_conn)
+    progress = {}
+    await run_platform_sync(platform, account, db_conn, progress)
     await db_conn.commit()
 
     linked_id = await upsert_linked_account(db_conn, user["id"], "googleplay", "googleplay")
@@ -154,4 +155,4 @@ async def test_sync_adapter_upserts_games_and_achievements(monkeypatch, db_conn)
     )
     assert row["earned_achievements"] == 1
     assert row["total_achievements"] == 3
-    assert platform._progress == {"games_seen": 1, "achievements_synced": 3}
+    assert progress == {"games_seen": 1, "achievements_synced": 3}

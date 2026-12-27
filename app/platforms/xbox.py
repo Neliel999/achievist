@@ -114,29 +114,21 @@ class XboxPlatform(Platform):
 
         return tokens, xuid
 
-    async def sync(self, account: dict, conn) -> None:
-        """Transitional bridge for the XUID-keyed linked account.
-
-        Every Xbox account is keyed by its resolved XUID, but the contract's
-        external_id_for() is a pure sync credential lookup and cannot do the
-        async token exchange / gamertag resolution that XUID needs. Resolve it
-        once here, hand the inherited adapter that XUID as external_id, and
-        reuse the fetched tokens in fetch() so no HTTP request is duplicated.
+    async def external_id_for(self, account: dict) -> str:
+        """The linked-account identity: every Xbox account is keyed by its
+        resolved XUID (gamertag or raw "xbox" target → token exchange /
+        gamertag lookup). The tokens resolved here are cached on the instance
+        so fetch() reuses them and the exchange happens exactly once per sync.
         """
         tokens, xuid = await self._resolve_identity(account)
-        resolved = {**account, "external_id": xuid}
-        previous = getattr(self, "_prefetched_tokens", None)
-        self._prefetched_tokens = tokens
-        try:
-            await super().sync(resolved, conn)
-        finally:
-            self._prefetched_tokens = previous
+        self._prefetched_identity = (tokens, xuid)
+        return xuid
 
     async def fetch(self, account: dict, known: KnownSyncState,
                     progress: ProgressReporter) -> SyncResult:
-        tokens = getattr(self, "_prefetched_tokens", None)
-        if tokens is not None:
-            xuid = (account.get("external_id") or "").strip()
+        identity = getattr(self, "_prefetched_identity", None)
+        if identity is not None:
+            tokens, xuid = identity
         else:
             tokens, xuid = await self._resolve_identity(account)
         delay = config.REQUEST_DELAY_SECONDS

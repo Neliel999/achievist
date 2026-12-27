@@ -9,7 +9,7 @@ Accounts UI rather than raising an error, so we check the contract here.
 import pytest
 
 from app.platforms import PLATFORMS
-from app.platforms.base import Platform
+from app.platforms.base import SYNC_MAINTENANCE_ACTIONS, Platform
 
 ALLOWED_FIELD_TYPES = {"text", "password", "select"}
 
@@ -25,9 +25,20 @@ def test_platform_declares_a_label(key, cls):
 
 
 @pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))
-def test_platform_is_a_platform_subclass_with_sync(key, cls):
+def test_platform_is_a_platform_subclass_with_fetch(key, cls):
     assert issubclass(cls, Platform)
-    assert callable(getattr(cls, "sync", None))
+    # the base fetch() raises NotImplementedError — the registry gate must
+    # catch a platform that never overrode it, not pass via the inherited stub
+    assert cls.fetch is not Platform.fetch
+
+
+@pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))
+def test_platform_sync_maintenance_actions_are_known(key, cls):
+    unknown = set(cls.SYNC_MAINTENANCE) - SYNC_MAINTENANCE_ACTIONS
+    assert not unknown, (
+        f"{cls.__name__}.SYNC_MAINTENANCE has unknown action(s) {sorted(unknown)}; "
+        f"known actions: {sorted(SYNC_MAINTENANCE_ACTIONS)}"
+    )
 
 
 @pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))

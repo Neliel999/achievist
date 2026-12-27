@@ -5,7 +5,7 @@ fetch() takes the account, the earned-count snapshot from last sync ("known")
 and a progress reporter, and returns a SyncResult. HTTP is injected by
 replacing the module's make_client with one built on httpx.MockTransport —
 recorded request/response shapes only, no network, no database. The last test
-exercises the transitional Platform.sync adapter against a real database.
+exercises run_platform_sync against a real database.
 """
 
 import httpx
@@ -17,6 +17,7 @@ from app.db.repositories.users import create_user
 from app.platforms import wargaming as wg
 from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.wargaming import WargamingPlatform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 _NUMERIC_ID = 123456
@@ -339,16 +340,16 @@ async def test_fetch_raises_when_unconfigured(monkeypatch):
         await WargamingPlatform().fetch(account, KnownSyncState(), ProgressReporter({}))
 
 
-def test_external_id_for_falls_back_to_config_nickname(monkeypatch):
+async def test_external_id_for_falls_back_to_config_nickname(monkeypatch):
     monkeypatch.setattr(config, "WARGAMING_NICKNAME", "FallbackNick")
     platform = WargamingPlatform()
 
-    assert platform.external_id_for({"external_id": "FromForm"}) == "FromForm"
-    assert platform.external_id_for({"external_id": ""}) == "FallbackNick"
+    assert await platform.external_id_for({"external_id": "FromForm"}) == "FromForm"
+    assert await platform.external_id_for({"external_id": ""}) == "FallbackNick"
 
 
 @requires_db
-async def test_sync_adapter_persists_rows_and_removes_games(monkeypatch, db_conn):
+async def test_run_platform_sync_persists_rows_and_removes_games(monkeypatch, db_conn):
     handler, _ = _routes()
     _patch_http(monkeypatch, handler)
     user = await create_user(db_conn, "wgtester", "x")
@@ -356,8 +357,7 @@ async def test_sync_adapter_persists_rows_and_removes_games(monkeypatch, db_conn
 
     platform = WargamingPlatform()
     progress = {}
-    platform._progress = progress
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn, progress)
 
     linked = await fetchrow(
         db_conn,
@@ -417,8 +417,8 @@ async def test_sync_adapter_persists_rows_and_removes_games(monkeypatch, db_conn
     handler2, _ = _routes(overrides={"/wows/account/achievements/": (200, {"data": {}})})
     _patch_http(monkeypatch, handler2)
     second = WargamingPlatform()
-    second._progress = {}
-    await second.sync(account, db_conn)
+    second_progress = {}
+    await run_platform_sync(second, account, db_conn, second_progress)
 
     remaining = await fetch(
         db_conn,
@@ -429,4 +429,4 @@ async def test_sync_adapter_persists_rows_and_removes_games(monkeypatch, db_conn
     )
     assert [r["platform_app_id"] for r in remaining] == ["wot"]
     # wot was skipped (earned unchanged), so only its game tick is recorded
-    assert second._progress == {"games_seen": 1}
+    assert second_progress == {"games_seen": 1}

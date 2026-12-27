@@ -37,8 +37,8 @@ class SyncedGame:
     playtime_minutes: int | None = None
     last_played_at: datetime | None = None
     # Platform-specific platform_games columns, only set by the platforms that
-    # have them (store_id: epic/gog; xbox_pfn/is_360: xbox; psn_console: psn;
-    # gog_client_id: gog, from gogdb build data or the stored row).
+    # have them (store_id: epic/roblox; xbox_pfn/is_360: xbox; psn_console:
+    # psn; gog_client_id: gog, from gogdb build data or the stored row).
     store_id: str | None = None
     xbox_pfn: str | None = None
     is_360: bool | None = None
@@ -80,7 +80,7 @@ class SyncResult:
 
 
 class ProgressReporter:
-    """The progress handle fetch() gets instead of the private `_progress` dict.
+    """The progress handle fetch() gets instead of a private `_progress` dict.
 
     Wraps the sync service's per-account progress entry; `inc` bumps a counter
     ("games_seen", "achievements_synced") that the frontend polls live.
@@ -92,6 +92,23 @@ class ProgressReporter:
     def inc(self, key: str, amount: int = 1) -> None:
         if self._sink is not None:
             self._sink[key] = self._sink.get(key, 0) + amount
+
+
+# The maintenance actions the sync layer knows how to run around a platform's
+# fetch/persist cycle (app/sync.py::run_platform_sync maps them to repository
+# calls — SQL never lives in platform modules). A SYNC_MAINTENANCE entry
+# outside this set fails the registry tests loudly instead of no-op'ing.
+SYNC_MAINTENANCE_ACTIONS = frozenset({
+    # Delete this user's other linked accounts for the platform (stale rows
+    # from an older account keying); keeps the current external_id.
+    # gog, ea, ubisoft, googleplay.
+    "replace_other_accounts",
+    # One-time repair of pre-Exophase gog rows. gog.
+    "repair_legacy_gog_rows",
+    # Collapse duplicate achievement rows per persisted game (leftovers from
+    # before dedupe_awards() existed). exophase-backed platforms.
+    "dedupe_achievements",
+})
 
 
 class Platform(ABC):
@@ -122,25 +139,11 @@ class Platform(ABC):
     # Empty = don't filter (multi-platform catalogs like RetroAchievements).
     IGDB_PLATFORM_IDS: tuple[int, ...] = ()
     # Maintenance the sync layer runs around this platform's fetch/persist
-    # cycle (issue #102). Named actions, mapped to repository calls — SQL
-    # never lives in platform modules. Declared as a class attribute per the
-    # #101 platform-facts rule, so adding a platform never edits shared code
-    # paths.
+    # cycle (issue #102). Named actions from SYNC_MAINTENANCE_ACTIONS,
+    # mapped to repository calls in app/sync.py::run_platform_sync. Declared
+    # as a class attribute per the #101 platform-facts rule, so adding a
+    # platform never edits shared code paths.
     SYNC_MAINTENANCE: tuple[str, ...] = ()
-    #   "replace_other_accounts" — delete this user's other linked accounts
-    #       for the platform (stale rows from an older account keying);
-    #       keeps the current external_id. gog, ea, ubisoft, googleplay.
-    #   "repair_legacy_gog_rows" — one-time repair of pre-Exophase gog rows.
-    #   "dedupe_achievements" — collapse duplicate achievement rows per
-    #       persisted game (leftovers from before dedupe_awards() existed).
-    #       exophase-backed platforms.
-
-    def __init__(self):
-        self._progress: dict | None = None
-
-    def _inc(self, key: str, amount: int = 1) -> None:
-        if self._progress is not None:
-            self._progress[key] = self._progress.get(key, 0) + amount
 
     @staticmethod
     def cred(account: dict, key: str, default=None):
@@ -159,21 +162,21 @@ class Platform(ABC):
             "fields": cls.CONNECT_FIELDS,
         }
 
-    # ── Sync contract (issue #102) ────────────────────────────────────────────
-    # Migrated platforms implement fetch() and inherit sync() below, which
-    # persists the SyncResult through the repositories. Platforms still on the
-    # old contract override sync() directly and never see fetch(). Once every
-    # platform is migrated, sync() is removed and the sync service calls
-    # fetch() and persists the result in its own transaction.
+    # ── Sync contract (issue #102 — final shape) ──────────────────────────────
+    # A platform implements external_id_for() + fetch(); app/sync.py's
+    # run_platform_sync resolves the identity, runs SYNC_MAINTENANCE, builds
+    # the known state, calls fetch() and persists the SyncResult through the
+    # repositories. Platform modules never touch the database.
 
-    def external_id_for(self, account: dict) -> str:
+    async def external_id_for(self, account: dict) -> str:
         """The linked-account identity for `account`.
 
-        Pure credential lookup, no HTTP: the sync service resolves this before
-        fetching so the earned-count snapshot ("known") passed to fetch() is
-        keyed to the account that will actually be persisted. Fixed-identity
-        platforms and most form platforms just use the stored external_id;
-        RetroAchievements falls back to the API-key owner's username.
+        Resolved before fetching so the known-state snapshot passed to
+        fetch() is keyed to the account that will actually be persisted.
+        The default is a pure credential lookup (the stored external_id);
+        platforms whose identity needs IO override it — Xbox resolves its
+        XUID via the token exchange / gamertag lookup and caches the tokens
+        for fetch() on the instance.
         """
         return account["external_id"]
 
@@ -187,40 +190,5 @@ class Platform(ABC):
         detail round-trips without touching the database.
         """
         raise NotImplementedError(
-            f"{type(self).__name__} implements the legacy sync() contract; "
-            "migrate it to fetch() (issue #102)"
-        )
-
-    async def sync(self, account: dict, conn) -> None:
-        """Legacy entry point kept working during the #102 migration.
-
-        fetch() + persist through the repositories, inside the caller's
-        transaction (the sync service's). Unchanged from the pre-#102 behavior
-        except that the platform module itself no longer writes SQL.
-        """
-        from app.db.repositories.accounts import (
-            delete_other_accounts_for_platform,
-            set_account_credentials,
-            upsert_linked_account,
-        )
-        from app.db.repositories.repair import repair_legacy_gog_exophase_rows
-        from app.db.repositories.sync import build_fetch_known, persist_sync_result
-
-        external_id = self.external_id_for(account)
-        linked_id = await upsert_linked_account(conn, account["user_id"], self.KEY, external_id)
-        # Maintenance actions, in the order the pre-#102 platform bodies ran
-        # them (gog: account cleanup then legacy repair). Everything below
-        # shares the caller's transaction, so placement within it cannot
-        # change the outcome.
-        if "replace_other_accounts" in self.SYNC_MAINTENANCE:
-            await delete_other_accounts_for_platform(conn, account["user_id"], self.KEY, external_id)
-        if "repair_legacy_gog_rows" in self.SYNC_MAINTENANCE:
-            await repair_legacy_gog_exophase_rows(conn, linked_id)
-        known = await build_fetch_known(conn, self.KEY, linked_id)
-        result = await self.fetch(account, known, ProgressReporter(self._progress))
-        if result.credentials and account.get("id"):
-            await set_account_credentials(conn, account["id"], result.credentials)
-        await persist_sync_result(
-            conn, self.KEY, linked_id, result,
-            dedupe="dedupe_achievements" in self.SYNC_MAINTENANCE,
+            f"{type(self).__name__} must implement fetch() (issue #102)"
         )

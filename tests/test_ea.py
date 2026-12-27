@@ -5,8 +5,8 @@ data; EA's own unofficial GraphQL API was a dead end — see the comments in
 app/platforms/ea.py for why).
 
 DB-free fetch tests mock the Exophase module helpers directly rather than
-hitting real network; the last test exercises the transitional Platform.sync
-adapter against a real database, including EA's SYNC_MAINTENANCE actions.
+hitting real network; the last test exercises run_platform_sync against a
+real database, including EA's SYNC_MAINTENANCE actions.
 """
 
 from datetime import datetime
@@ -22,6 +22,7 @@ from app.db.repositories.users import create_user
 from app.platforms import exophase as exophase_module
 from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.ea import EAPlatform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 _ACCOUNT = {"user_id": 1, "external_id": "ea", "credentials": {}}
@@ -180,7 +181,7 @@ async def test_fetch_raises_when_unconfigured(monkeypatch):
 
 
 @requires_db
-async def test_sync_adapter_persists_rows_and_runs_maintenance(monkeypatch, db_conn):
+async def test_run_platform_sync_persists_rows_and_runs_maintenance(monkeypatch, db_conn):
     _patch_exophase(monkeypatch, games=[_GAME])
     user = await create_user(db_conn, "parent", "x")
 
@@ -206,8 +207,8 @@ async def test_sync_adapter_persists_rows_and_runs_maintenance(monkeypatch, db_c
         "credentials": {"exophase_player_id": "123", "exophase_access_token": "tok"},
     }
     platform = EAPlatform()
-    platform._progress = {}
-    await platform.sync(account, db_conn)
+    progress = {}
+    await run_platform_sync(platform, account, db_conn, progress)
 
     linked = await fetch(
         db_conn,
@@ -239,4 +240,4 @@ async def test_sync_adapter_persists_rows_and_runs_maintenance(monkeypatch, db_c
         ("ace", False),
         ("first-blood", True),
     ]
-    assert platform._progress == {"games_seen": 1, "achievements_synced": 2}
+    assert progress == {"games_seen": 1, "achievements_synced": 2}

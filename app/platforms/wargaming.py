@@ -59,7 +59,7 @@ class WargamingPlatform(Platform):
          "options": ["eu", "na", "asia"], "help": "Your Wargaming server region."},
     ]
 
-    def external_id_for(self, account: dict) -> str:
+    async def external_id_for(self, account: dict) -> str:
         # The connect form's nickname (or numeric account ID), else the
         # WARGAMING_NICKNAME env fallback.
         return account["external_id"] or config.WARGAMING_NICKNAME
@@ -67,7 +67,7 @@ class WargamingPlatform(Platform):
     async def fetch(self, account: dict, known: KnownSyncState,
                     progress: ProgressReporter) -> SyncResult:
         app_id = self.cred(account, "app_id", config.WARGAMING_APP_ID)
-        nickname = self.external_id_for(account)
+        nickname = await self.external_id_for(account)
         region = (self.cred(account, "region", config.WARGAMING_REGION) or "eu").lower()
         delay = config.REQUEST_DELAY_SECONDS
 

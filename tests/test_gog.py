@@ -26,6 +26,7 @@ from app.db.repositories.repair import repair_legacy_gog_exophase_rows
 from app.db.repositories.users import create_user
 from app.platforms import gog as gog_module
 from app.platforms.gog import GOGPlatform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 
@@ -335,7 +336,7 @@ async def test_sync_upserts_games_and_achievements(monkeypatch, db_conn):
     }
     account = await _make_account(db_conn, creds)
 
-    await GOGPlatform().sync(account, db_conn)
+    await run_platform_sync(GOGPlatform(), account, db_conn)
     await db_conn.commit()
 
     pg = await get_platform_game_by_key(db_conn, "gog", "1207658924")
@@ -381,7 +382,7 @@ async def test_second_sync_uses_cached_client_id(monkeypatch, db_conn):
     _patch_gog_http(monkeypatch)
     creds = {"refresh_token": "rt", "access_token": "at", "token_expires_at": int(time.time()) + 3600}
     account = await _make_account(db_conn, creds)
-    await GOGPlatform().sync(account, db_conn)
+    await run_platform_sync(GOGPlatform(), account, db_conn)
     await db_conn.commit()
 
     async def boom(client, product_id):
@@ -390,7 +391,7 @@ async def test_second_sync_uses_cached_client_id(monkeypatch, db_conn):
         return None  # products without achievements have no row, so they are re-probed (by design)
 
     monkeypatch.setattr(gog_module, "fetch_product_info", boom)
-    await GOGPlatform().sync(account, db_conn)  # second run: client id from DB cache
+    await run_platform_sync(GOGPlatform(), account, db_conn)  # second run: client id from DB cache
     await db_conn.commit()
     pg = await get_platform_game_by_key(db_conn, "gog", "1207658924")
     assert pg is not None and pg["gog_client_id"] == "48384666369469807"
@@ -423,7 +424,7 @@ async def test_refresh_token_rotation_persisted(monkeypatch, db_conn):
     monkeypatch.setattr(gog_module, "fetch_owned_product_ids", no_games)
 
     account = await _make_account(db_conn, {"refresh_token": "rt-old"})
-    await GOGPlatform().sync(account, db_conn)
+    await run_platform_sync(GOGPlatform(), account, db_conn)
     await db_conn.commit()
 
     row = await get_account(db_conn, account["id"], account["user_id"])
@@ -539,7 +540,7 @@ async def test_sync_writes_profile_playtime(monkeypatch, db_conn):
     creds = {"refresh_token": "rt", "access_token": "at", "token_expires_at": int(time.time()) + 3600}
     account = await _make_account(db_conn, creds)
 
-    await GOGPlatform().sync(account, db_conn)
+    await run_platform_sync(GOGPlatform(), account, db_conn)
     await db_conn.commit()
 
     row = await fetchrow(
@@ -559,7 +560,7 @@ async def test_sync_without_profile_stats_keeps_playtime_zero(monkeypatch, db_co
     creds = {"refresh_token": "rt", "access_token": "at", "token_expires_at": int(time.time()) + 3600}
     account = await _make_account(db_conn, creds)
 
-    await GOGPlatform().sync(account, db_conn)
+    await run_platform_sync(GOGPlatform(), account, db_conn)
     await db_conn.commit()
 
     row = await fetchrow(
@@ -573,7 +574,7 @@ async def test_sync_without_profile_stats_keeps_playtime_zero(monkeypatch, db_co
 
 
 @requires_db
-async def test_sync_adapter_persists_rows_credentials_and_maintenance(monkeypatch, db_conn):
+async def test_run_platform_sync_persists_rows_credentials_and_maintenance(monkeypatch, db_conn):
     monkeypatch.setattr(config, "REQUEST_DELAY_SECONDS", 0)
     rotated = {"refresh_token": "rt-new", "access_token": "at-new", "token_expires_at": 9999999999}
 
@@ -605,8 +606,7 @@ async def test_sync_adapter_persists_rows_credentials_and_maintenance(monkeypatc
 
     platform = GOGPlatform()
     progress = {}
-    platform._progress = progress
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn, progress)
     await db_conn.commit()
 
     # replace_other_accounts: only the current account row survives

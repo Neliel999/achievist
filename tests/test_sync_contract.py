@@ -3,7 +3,7 @@ actions, credential rotation, library removals, gog client ids).
 
 The contract pieces live on Platform (app/platforms/base.py) and the
 repositories (app/db/repositories/sync.py); these tests pin them with a stub
-platform so every seam — adapter maintenance ordering, build_fetch_known's
+platform so every seam — run_platform_sync maintenance ordering, build_fetch_known's
 platform-keyed extras, persist_sync_result's dedupe/removal/client-id writes —
 is verified against a real database without any HTTP.
 """
@@ -31,6 +31,7 @@ from app.platforms.base import (
     SyncedGame,
     SyncResult,
 )
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 pytestmark = requires_db
@@ -60,7 +61,7 @@ async def _account(db_conn, user_id: int, platform: str = "stub",
 
 
 @requires_db
-async def test_adapter_runs_replace_other_accounts_maintenance(db_conn):
+async def test_run_platform_sync_runs_replace_other_accounts_maintenance(db_conn):
     user = await create_user(db_conn, "m1", "x")
     account = await _account(db_conn, user["id"])
     # a stale linked account row from an older keying, plus the current one
@@ -68,7 +69,7 @@ async def test_adapter_runs_replace_other_accounts_maintenance(db_conn):
     current_linked = await upsert_linked_account(db_conn, user["id"], "stub", "sid")
 
     platform = _StubPlatform(SyncResult(games=[]), maintenance=("replace_other_accounts",))
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn)
 
     rows = await fetch(
         db_conn, "SELECT id FROM linked_accounts WHERE user_id = %s AND platform = 'stub'",
@@ -78,29 +79,27 @@ async def test_adapter_runs_replace_other_accounts_maintenance(db_conn):
 
 
 @requires_db
-async def test_adapter_runs_legacy_gog_repair_maintenance(db_conn, monkeypatch):
-    from app.db.repositories import repair as repair_module
+async def test_run_platform_sync_runs_legacy_gog_repair_maintenance(db_conn, monkeypatch):
+    from app import sync
 
     called = []
-    from app.db.repositories import repair as _repair  # keep the real import target alive
 
     async def _spy(conn, linked_id):
         called.append(linked_id)
 
-    monkeypatch.setattr(_repair, "repair_legacy_gog_exophase_rows", _spy)
-    monkeypatch.setattr(repair_module, "repair_legacy_gog_exophase_rows", _spy)
+    monkeypatch.setattr(sync, "repair_legacy_gog_exophase_rows", _spy)
 
     user = await create_user(db_conn, "m2", "x")
     account = await _account(db_conn, user["id"])
 
     platform = _StubPlatform(SyncResult(games=[]), maintenance=("repair_legacy_gog_rows",))
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn)
 
     assert called  # ran once with the freshly upserted linked account id
 
 
 @requires_db
-async def test_adapter_persists_rotated_credentials(db_conn):
+async def test_run_platform_sync_persists_rotated_credentials(db_conn):
     user = await create_user(db_conn, "m3", "x")
     account = await _account(db_conn, user["id"], credentials={"refresh_token": "old"})
 
@@ -109,7 +108,7 @@ async def test_adapter_persists_rotated_credentials(db_conn):
         credentials={"refresh_token": "new", "access_token": "fresh"},
     )
     platform = _StubPlatform(result)
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn)
 
     stored = await get_account(db_conn, account["id"], user["id"])
     assert stored["credentials"] == {"refresh_token": "new", "access_token": "fresh"}
