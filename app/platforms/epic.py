@@ -3,11 +3,15 @@ import logging
 from datetime import datetime
 
 from app import config
-from app.db.repositories.accounts import upsert_linked_account
-from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from app.http import BROWSER_UA, make_client
-from app.platforms.base import Platform
+from app.platforms.base import (
+    KnownSyncState,
+    Platform,
+    ProgressReporter,
+    SyncedAchievement,
+    SyncedGame,
+    SyncResult,
+)
 
 log = logging.getLogger(__name__)
 
@@ -61,13 +65,12 @@ class EpicPlatform(Platform):
         r.raise_for_status()
         return r.json().get("data") or {}
 
-    async def sync(self, account: dict, conn) -> None:
+    async def fetch(self, account: dict, known: KnownSyncState,
+                    progress: ProgressReporter) -> SyncResult:
         account_id = account["external_id"]
         delay = config.REQUEST_DELAY_SECONDS
         headers = {**_HEADERS, "Referer": f"https://store.epicgames.com/u/{account_id}"}
-
-        linked_id = await upsert_linked_account(conn, account["user_id"], "epic", account_id)
-        earned_cache = await get_earned_counts(conn, linked_id)
+        result = SyncResult(games=[])
 
         async with make_client() as client:
             # 1) Enumerate the player's games (paginated).
@@ -101,11 +104,18 @@ class EpicPlatform(Platform):
                 if not sandbox_id or total == 0:
                     continue
 
-                self._inc("games_seen")
-                pg_id = await upsert_platform_game(conn, "epic", sandbox_id, name, cover, total, slug)
-                await upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
+                progress.inc("games_seen")
+                game = SyncedGame(
+                    platform_app_id=sandbox_id,
+                    name=name,
+                    icon_url=cover,
+                    total_achievements=total,
+                    earned=earned,
+                    store_id=slug,
+                )
+                result.games.append(game)
 
-                cached = earned_cache.get(sandbox_id)
+                cached = known.earned_counts.get(sandbox_id)
                 if cached and cached["earned"] == earned and cached["stored"] >= total > 0:
                     continue
 
@@ -140,20 +150,19 @@ class EpicPlatform(Platform):
                     ach_name = ach.get("name")
                     if not ach_name:
                         continue
-                    self._inc("achievements_synced")
+                    progress.inc("achievements_synced")
                     is_unlocked = ach_name in unlocked
                     icon = ach.get("unlockedIconLink") if is_unlocked else ach.get("lockedIconLink")
                     rarity = (ach.get("rarity") or {}).get("percent")
-                    db_ach_id = await upsert_achievement(
-                        conn,
-                        pg_id,
-                        ach_name,
-                        ach.get("unlockedDisplayName") or ach_name,
-                        ach.get("unlockedDescription") or ach.get("lockedDescription"),
-                        (icon or "").replace("http://", "https://") or None,
-                        ach.get("XP"),
-                        rarity,
-                    )
-                    await upsert_user_achievement(
-                        conn, linked_id, db_ach_id, is_unlocked, _parse_date(unlocked.get(ach_name)),
-                    )
+                    game.achievements.append(SyncedAchievement(
+                        platform_ach_id=ach_name,
+                        name=ach.get("unlockedDisplayName") or ach_name,
+                        description=ach.get("unlockedDescription") or ach.get("lockedDescription"),
+                        icon_url=(icon or "").replace("http://", "https://") or None,
+                        points=ach.get("XP"),
+                        rarity_pct=rarity,
+                        unlocked=is_unlocked,
+                        unlocked_at=_parse_date(unlocked.get(ach_name)),
+                    ))
+
+        return result
