@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryWrapper } from "../../lib/queryClient";
 import type { AchievementSearchResult } from "../../types";
 
 vi.mock("../../api", () => ({
@@ -22,6 +22,7 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so AchievementsPage picks up the stub
 const { api, ApiError } = await import("../../api");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { AchievementsPage } = await import("./AchievementsPage");
 
 const ACH: AchievementSearchResult = {
@@ -142,5 +143,31 @@ describe("AchievementsPage", () => {
     // the duplicate appears on both adjacent pages but must render as one row
     expect(screen.getAllByText("Hollow Victory")).toHaveLength(1);
     expect(screen.getByText("Second Victory")).toBeInTheDocument();
+  });
+
+  it("keeps the cached results on screen when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    vi.mocked(api.searchAchievements).mockResolvedValue({
+      total: 1,
+      page: 1,
+      page_size: 30,
+      achievements: [ACH],
+    });
+    render(
+      <MemoryRouter>
+        <AchievementsPage />
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper(client) },
+    );
+    expect(await screen.findByRole("link", { name: /hollow victory/i })).toBeInTheDocument();
+
+    vi.mocked(api.searchAchievements).mockRejectedValueOnce(new ApiError(500, "search down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["achievements"] });
+    });
+
+    expect(screen.getByRole("link", { name: /hollow victory/i })).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("search down")).not.toBeInTheDocument();
   });
 });

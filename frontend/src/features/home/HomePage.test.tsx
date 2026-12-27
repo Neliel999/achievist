@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChaseListItem, MilestonesResponse, MilestoneTrack } from "../../types";
@@ -22,7 +23,7 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so HomePage picks up the stub
 const { api, ApiError } = await import("../../api");
-const { createQueryWrapper } = await import("../../lib/queryClient");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { HomePage } = await import("./HomePage.tsx");
 
 const emptyTrack = (over: Partial<MilestoneTrack> = {}): MilestoneTrack => ({
@@ -43,11 +44,13 @@ function setup({
   milestonesData = milestones(),
   games = { games: [] },
   chase = [] as ChaseListItem[],
+  client,
 }: {
   accounts?: unknown[];
   milestonesData?: MilestonesResponse | null;
   games?: { games: unknown[] };
   chase?: ChaseListItem[];
+  client?: QueryClient;
 } = {}) {
   vi.mocked(api.accounts).mockResolvedValue(accounts as never);
   vi.mocked(api.milestones).mockResolvedValue(milestonesData as never);
@@ -57,7 +60,7 @@ function setup({
     <MemoryRouter>
       <HomePage />
     </MemoryRouter>,
-    { wrapper: createQueryWrapper() },
+    { wrapper: createQueryWrapper(client) },
   );
 }
 
@@ -301,5 +304,20 @@ describe("error states", () => {
     vi.mocked(api.accounts).mockResolvedValue([{ id: 1 }] as never);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText(/Nothing synced yet/)).toBeInTheDocument();
+  });
+
+  it("keeps the cached milestones on screen when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    setup({ client });
+    expect(await screen.findByText("Achievement milestones")).toBeInTheDocument();
+
+    vi.mocked(api.milestones).mockRejectedValueOnce(new Error("milestones down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["milestones"] });
+    });
+
+    expect(screen.getByText("Achievement milestones")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("milestones down")).not.toBeInTheDocument();
   });
 });

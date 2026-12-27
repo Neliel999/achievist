@@ -1,8 +1,7 @@
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Flame, Clock, Trophy } from "lucide-react";
-import { ApiError } from "../../api";
-import { CachedDataWarning } from "../../components/QueryState";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import { fmtPlaytime, fmtDate, fmtRelative } from "../../lib/format";
 import { imgUrl, imgUrlFallback } from "../../lib/imgUrl";
 import { PlatformBadge } from "../../components/PlatformBadge";
@@ -104,24 +103,23 @@ export function ActivityPage() {
   const query = useActivity();
   const navigate = useNavigate();
 
-  if (query.isPending) return <div className="py-16 text-center text-muted">Loading activity…</div>;
-
-  if (query.isError && !query.data) {
-    return (
-      <Surface role="alert" className="p-6 text-center">
-        <div className="text-sm font-semibold text-slate-200">Could not load activity</div>
-        <p className="mt-1 break-words text-xs text-muted">
-          {query.error instanceof ApiError ? query.error.message : "Could not load activity"}
-        </p>
-      </Surface>
-    );
-  }
-
-  const data = query.data;
-
   return (
+    <QueryBoundary
+      isPending={query.isPending}
+      isError={query.isError}
+      error={query.error}
+      data={query.data}
+      fallback="Could not load activity"
+      loading={<div className="py-16 text-center text-muted">Loading activity…</div>}
+      renderError={(message) => (
+        <Surface role="alert" className="p-6 text-center">
+          <div className="text-sm font-semibold text-slate-200">Could not load activity</div>
+          <p className="mt-1 break-words text-xs text-muted">{message}</p>
+        </Surface>
+      )}
+    >
+      {(data) => (
     <div className="space-y-5">
-      {query.isError && <CachedDataWarning />}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard icon={<Flame size={18} />} value={`${data.current_streak}`} label="Current streak (days)" />
         <StatCard icon={<Flame size={18} />} value={`${data.longest_streak}`} label="Longest streak (days)" />
@@ -181,5 +179,7 @@ export function ActivityPage() {
         )}
       </div>
     </div>
+      )}
+    </QueryBoundary>
   );
 }

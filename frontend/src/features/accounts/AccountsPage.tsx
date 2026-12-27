@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { RefreshCw, Trash2, Plus, CheckCircle2, AlertCircle } from "lucide-react";
-import { ApiError } from "../../api";
-import { CachedDataWarning } from "../../components/QueryState";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import type { Account, PlatformSchema } from "../../types";
 import { platformLabel } from "../../lib/platforms";
 import { fmtRelative } from "../../lib/format";
@@ -26,8 +25,10 @@ export function AccountsPage() {
   const disconnectAccount = useDisconnectAccount();
   const syncAccount = useSyncAccount();
 
-  const error = accountsQuery.error ?? platformsQuery.error;
-  const byPlatform = new Map((accountsQuery.data ?? []).map((a) => [a.platform, a]));
+  const accounts = accountsQuery.data;
+  const platforms = platformsQuery.data;
+  const loaded =
+    accounts !== undefined && platforms !== undefined ? { accounts, platforms } : undefined;
 
   function disconnect(id: number, label: string) {
     if (!confirm("Disconnect this account? Its synced games and achievements will be removed.")) return;
@@ -52,16 +53,24 @@ export function AccountsPage() {
       <p className="mb-5 text-sm text-muted">Connect and manage the platforms you sync achievements from.</p>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {error && (accountsQuery.data === undefined || platformsQuery.data === undefined) ? (
-          <Surface role="alert" className="p-4 text-sm text-red-400">
-            {error instanceof ApiError ? error.message : "Failed to load accounts."}
-          </Surface>
-        ) : accountsQuery.isPending || platformsQuery.isPending ? (
-          Array.from({ length: 6 }).map((_, i) => <AccountCardSkeleton key={i} />)
-        ) : (
+        <QueryBoundary
+          isPending={accountsQuery.isPending || platformsQuery.isPending}
+          isError={accountsQuery.isError || platformsQuery.isError}
+          error={accountsQuery.error ?? platformsQuery.error}
+          data={loaded}
+          fallback="Failed to load accounts."
+          loading={Array.from({ length: 6 }).map((_, i) => <AccountCardSkeleton key={i} />)}
+          renderError={(message) => (
+            <Surface role="alert" className="p-4 text-sm text-red-400">
+              {message}
+            </Surface>
+          )}
+        >
+          {({ accounts, platforms }) => {
+            const byPlatform = new Map(accounts.map((a) => [a.platform, a]));
+            return (
           <>
-            {error && <CachedDataWarning />}
-            {(platformsQuery.data ?? []).map((schema) => {
+            {platforms.map((schema) => {
           const acct = byPlatform.get(schema.key);
           return (
             <Surface  key={schema.key} className="p-4">
@@ -134,7 +143,9 @@ export function AccountsPage() {
           );
             })}
           </>
-        )}
+            );
+          }}
+        </QueryBoundary>
       </div>
 
       {connecting && (

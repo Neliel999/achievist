@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryWrapper } from "../../lib/queryClient";
 import type { Stats } from "../../types";
 
 // recharts' ResponsiveContainer constructs a ResizeObserver on mount and jsdom
@@ -33,6 +33,7 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so StatisticsPage picks up the stub
 const { api, ApiError } = await import("../../api");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { StatisticsPage } = await import("./StatisticsPage.tsx");
 
 // A complete-but-empty payload: every array is present so the page can render
@@ -124,5 +125,26 @@ describe("StatisticsPage load states", () => {
 
     expect(await screen.findByText("Could not load statistics", { selector: "p" })).toBeInTheDocument();
     expect(screen.queryByText("socket hang up")).not.toBeInTheDocument();
+  });
+
+  it("keeps the cached statistics on screen when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    vi.mocked(api.statistics).mockResolvedValue(stats);
+    render(
+      <MemoryRouter>
+        <StatisticsPage />
+      </MemoryRouter>,
+      { wrapper: createQueryWrapper(client) },
+    );
+    expect(await screen.findByText("Unlocked")).toBeInTheDocument();
+
+    vi.mocked(api.statistics).mockRejectedValueOnce(new ApiError(500, "stats down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["statistics"] });
+    });
+
+    expect(screen.getByText("Unlocked")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("stats down")).not.toBeInTheDocument();
   });
 });

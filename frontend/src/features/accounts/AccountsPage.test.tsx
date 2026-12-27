@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Account } from "../../types";
+import type { Account, PlatformSchema } from "../../types";
 
 vi.mock("../../api", () => ({
   // The page does `instanceof ApiError` to surface the server's `detail`
@@ -23,8 +24,10 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so the modules under test pick up the stub
 const { api, ApiError } = await import("../../api");
-const { createQueryWrapper } = await import("../../lib/queryClient");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { AccountsPage } = await import("./AccountsPage");
+
+const SCHEMA: PlatformSchema = { key: "xbox", label: "Xbox", auth_type: "oauth", fields: [] };
 
 describe("AccountsPage", () => {
   beforeEach(() => {
@@ -62,5 +65,23 @@ describe("AccountsPage", () => {
     expect(alert).toHaveTextContent("platforms unavailable");
     expect(screen.queryByText("Alice")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /connect/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps the cached accounts grid on screen when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    vi.mocked(api.platforms).mockResolvedValue([SCHEMA]);
+    vi.mocked(api.accounts).mockResolvedValue([]);
+
+    render(<AccountsPage />, { wrapper: createQueryWrapper(client) });
+    expect(await screen.findByText("Xbox")).toBeInTheDocument();
+
+    vi.mocked(api.accounts).mockRejectedValueOnce(new ApiError(500, "accounts down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["accounts"] });
+    });
+
+    expect(screen.getByText("Xbox")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("accounts down")).not.toBeInTheDocument();
   });
 });

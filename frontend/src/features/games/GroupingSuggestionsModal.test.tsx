@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GroupingSuggestion } from "../../types";
 import { ToastProvider } from "../../lib/toast";
@@ -21,7 +22,7 @@ vi.mock("../../api", () => ({
 
 // imported after the mock so the modal picks up the stub
 const { api, ApiError } = await import("../../api");
-const { createQueryWrapper } = await import("../../lib/queryClient");
+const { appQueryDefaults, createQueryWrapper } = await import("../../lib/queryClient");
 const { GroupingSuggestionsModal } = await import("./GroupingSuggestionsModal.tsx");
 
 const suggestion: GroupingSuggestion = {
@@ -34,7 +35,10 @@ const suggestion: GroupingSuggestion = {
 function setup(
   suggestions = [suggestion],
   error?: Error,
-  request?: Promise<{ suggestions: GroupingSuggestion[] }>,
+  { request, client }: {
+    request?: Promise<{ suggestions: GroupingSuggestion[] }>;
+    client?: QueryClient;
+  } = {},
 ) {
   if (request) vi.mocked(api.groupingSuggestions).mockReturnValue(request);
   else if (error) vi.mocked(api.groupingSuggestions).mockRejectedValue(error);
@@ -42,7 +46,7 @@ function setup(
   vi.mocked(api.groupGames).mockResolvedValue({ canonical_game_id: 9 });
   vi.mocked(api.dismissGroupingSuggestion).mockResolvedValue({ dismissed: 1 });
   const handlers = { onClose: vi.fn() };
-  const QueryWrapper = createQueryWrapper();
+  const QueryWrapper = createQueryWrapper(client);
   render(
     <QueryWrapper>
       <ToastProvider>
@@ -93,12 +97,27 @@ describe("GroupingSuggestionsModal", () => {
     const request = new Promise<{ suggestions: GroupingSuggestion[] }>((res) => {
       resolve = res;
     });
-    setup([], undefined, request);
+    setup([], undefined, { request });
     expect(screen.getByRole("status")).toHaveTextContent("Loading suggestions…");
 
     await act(async () => {
       resolve({ suggestions: [] });
     });
     expect(await screen.findByText("No grouping suggestions.")).toBeInTheDocument();
+  });
+
+  it("keeps the cached suggestions on screen when a background refetch fails", async () => {
+    const client = new QueryClient({ defaultOptions: appQueryDefaults });
+    setup([suggestion], undefined, { client });
+    expect(await screen.findAllByText("Hades Deluxe Edition")).toHaveLength(2);
+
+    vi.mocked(api.groupingSuggestions).mockRejectedValueOnce(new ApiError(500, "suggestions down"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["grouping-suggestions"] });
+    });
+
+    expect(screen.getAllByText("Hades Deluxe Edition")).toHaveLength(2);
+    expect(await screen.findByText("Couldn't refresh — showing cached data.")).toBeInTheDocument();
+    expect(screen.queryByText("suggestions down")).not.toBeInTheDocument();
   });
 });

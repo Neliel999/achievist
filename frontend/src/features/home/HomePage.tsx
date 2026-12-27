@@ -2,8 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import { ChevronDown, Crown, Gamepad2, History, Medal, Target, Trophy, Zap } from "lucide-react";
-import { ApiError } from "../../api";
-import { CachedDataWarning, QueryError } from "../../components/QueryState";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import { platformLabel } from "../../lib/platforms";
 import { fmtDate, fmtRelative } from "../../lib/format";
 import { RARITY_TIER_CLASS, rarityTier } from "../../lib/rarity";
@@ -216,52 +215,50 @@ export function HomePage() {
   const chaseQuery = useChaseList();
   const navigate = useNavigate();
 
-  if (
-    accountsQuery.isPending ||
-    milestonesQuery.isPending ||
-    quickWinsQuery.isPending ||
-    chaseQuery.isPending
-  ) {
-    return <div className="py-16 text-center text-muted">Loading…</div>;
-  }
-
-  if (accountsQuery.isError && !accountsQuery.data) {
-    return (
-      <Surface role="alert" className="p-6 text-center">
-        <div className="text-sm font-semibold text-slate-200">Could not load accounts</div>
-        <p className="mt-1 break-words text-xs text-muted">
-          {accountsQuery.error instanceof ApiError ? accountsQuery.error.message : "Could not load accounts"}
-        </p>
-        <Button variant="ghost" className="mt-4" onClick={() => void accountsQuery.refetch()}>
-          Retry
-        </Button>
-      </Surface>
-    );
-  }
-
-  if (accountsQuery.data.length === 0) {
-    return (
-      <div className="py-16 text-center">
-        <Gamepad2 size={32} className="mx-auto mb-3 text-faint" />
-        <div className="text-muted">No accounts connected yet.</div>
-        <div className="mt-1 text-sm text-faint">Head to the Accounts tab to connect a platform.</div>
-      </div>
-    );
-  }
-
+  const accounts = accountsQuery.data;
   const milestones = milestonesQuery.data;
-  const quickWins = quickWinsQuery.data ?? [];
-  const chaseList = chaseQuery.data ?? [];
+  const quickWins = quickWinsQuery.data;
+  const chaseList = chaseQuery.data;
   const nothingTracked =
     milestonesQuery.isSuccess &&
     quickWinsQuery.isSuccess &&
     chaseQuery.isSuccess &&
-    quickWins.length === 0 &&
-    chaseList.length === 0 &&
+    (quickWins?.length ?? 0) === 0 &&
+    (chaseList?.length ?? 0) === 0 &&
     !milestones?.achievements.reached.length &&
     !milestones?.mastered.reached.length;
 
   return (
+    <QueryBoundary
+      isPending={
+        accountsQuery.isPending ||
+        milestonesQuery.isPending ||
+        quickWinsQuery.isPending ||
+        chaseQuery.isPending
+      }
+      isError={accountsQuery.isError}
+      error={accountsQuery.error}
+      data={accounts}
+      fallback="Could not load accounts"
+      loading={<div className="py-16 text-center text-muted">Loading…</div>}
+      renderError={(message) => (
+        <Surface role="alert" className="p-6 text-center">
+          <div className="text-sm font-semibold text-slate-200">Could not load accounts</div>
+          <p className="mt-1 break-words text-xs text-muted">{message}</p>
+          <Button variant="ghost" className="mt-4" onClick={() => void accountsQuery.refetch()}>
+            Retry
+          </Button>
+        </Surface>
+      )}
+    >
+      {(accountList) =>
+        accountList.length === 0 ? (
+          <div className="py-16 text-center">
+            <Gamepad2 size={32} className="mx-auto mb-3 text-faint" />
+            <div className="text-muted">No accounts connected yet.</div>
+            <div className="mt-1 text-sm text-faint">Head to the Accounts tab to connect a platform.</div>
+          </div>
+        ) : (
     <div className="space-y-6">
       <motion.div {...FADE_UP} transition={pageTrans}>
         <SectionHeading as="h1" size="lg" gradient>
@@ -272,33 +269,32 @@ export function HomePage() {
         </p>
       </motion.div>
 
-      {accountsQuery.isError && <CachedDataWarning />}
-
-      {milestones ? (
-        <>
-          {milestonesQuery.isError && <CachedDataWarning className="mb-3" />}
+      <QueryBoundary
+        isPending={milestonesQuery.isPending}
+        isError={milestonesQuery.isError}
+        error={milestonesQuery.error}
+        data={milestones}
+        fallback="Could not load milestones"
+        className="p-4"
+        warningClassName="mb-3"
+      >
+        {(milestonesData) => (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <MilestoneTrackCard
               label="Achievement milestones"
               unit={(n) => (n === 1 ? "achievement" : "achievements")}
               icon={<Medal size={13} />}
-              track={milestones.achievements}
+              track={milestonesData.achievements}
             />
             <MilestoneTrackCard
               label="Mastered-game milestones"
               unit={(n) => (n === 1 ? "game mastered" : "games mastered")}
               icon={<Crown size={13} />}
-              track={milestones.mastered}
+              track={milestonesData.mastered}
             />
           </div>
-        </>
-      ) : milestonesQuery.isError ? (
-        <QueryError
-          error={milestonesQuery.error}
-          fallback="Could not load milestones"
-          className="p-4"
-        />
-      ) : null}
+        )}
+      </QueryBoundary>
 
       {nothingTracked && (
         <Surface className="p-4 text-sm text-muted">
@@ -307,23 +303,24 @@ export function HomePage() {
         </Surface>
       )}
 
-      {quickWinsQuery.isError && !quickWinsQuery.data ? (
-        <QueryError
-          error={quickWinsQuery.error}
-          fallback="Could not load quick wins"
-          className="p-4"
-        />
-      ) : (
-        <>
-          {quickWinsQuery.isError && <CachedDataWarning className="mb-3" />}
-          {quickWins.length > 0 && (
+      <QueryBoundary
+        isPending={quickWinsQuery.isPending}
+        isError={quickWinsQuery.isError}
+        error={quickWinsQuery.error}
+        data={quickWins}
+        fallback="Could not load quick wins"
+        className="p-4"
+        warningClassName="mb-3"
+      >
+        {(quickWinItems) =>
+          quickWinItems.length > 0 ? (
         <Surface className="p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
             <Zap size={15} className="text-faint" /> Quick wins
             <span className="font-normal text-faint">— closest to done</span>
           </div>
           <div className="space-y-2">
-            {quickWins.map((g) => (
+            {quickWinItems.map((g) => (
               <button
                 key={g.platform_game_id}
                 onClick={() => navigate(`/games/${g.platform_game_id}`)}
@@ -349,20 +346,21 @@ export function HomePage() {
             ))}
           </div>
           </Surface>
-          )}
-        </>
-      )}
+          ) : null
+        }
+      </QueryBoundary>
 
-      {chaseQuery.isError && !chaseQuery.data ? (
-        <QueryError
-          error={chaseQuery.error}
-          fallback="Could not load chase list"
-          className="p-4"
-        />
-      ) : (
-        <>
-          {chaseQuery.isError && <CachedDataWarning className="mb-3" />}
-          {chaseList.length > 0 && (
+      <QueryBoundary
+        isPending={chaseQuery.isPending}
+        isError={chaseQuery.isError}
+        error={chaseQuery.error}
+        data={chaseList}
+        fallback="Could not load chase list"
+        className="p-4"
+        warningClassName="mb-3"
+      >
+        {(chaseItems) =>
+          chaseItems.length > 0 ? (
         <Surface className="p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
@@ -377,7 +375,7 @@ export function HomePage() {
             </button>
           </div>
           <div className="space-y-2">
-            {chaseList.map((a) => (
+            {chaseItems.map((a) => (
               <button
                 key={`${a.platform_game_id}-${a.platform_ach_id}`}
                 onClick={() => navigate(`/games/${a.platform_game_id}`)}
@@ -401,9 +399,12 @@ export function HomePage() {
             ))}
           </div>
           </Surface>
-          )}
-        </>
-      )}
+          ) : null
+        }
+      </QueryBoundary>
     </div>
+        )
+      }
+    </QueryBoundary>
   );
 }

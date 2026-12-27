@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CachedDataWarning, QueryError } from "../../components/QueryState";
+import { QueryBoundary } from "../../components/QueryBoundary";
 import {
   Copy,
   DatabaseBackup,
@@ -34,6 +34,9 @@ import {
 function fmtLogLine(line: DiagnosticsLogLine): string {
   return `${line.time} ${line.level.padEnd(8)} ${line.logger}: ${line.message}`;
 }
+
+const LOG_PRE_CLASS =
+  "mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-900/70 p-3 text-[11px] leading-relaxed text-slate-300";
 
 /**
  * Every section here acts on the whole install, not on one person: the cover
@@ -105,36 +108,36 @@ function FamilySection() {
 
       <Surface className="p-4">
         <div className="mb-4 space-y-2">
-          {users.data === undefined ? (
-            users.isError ? (
-              <QueryError error={users.error} fallback="Could not load family accounts." />
-            ) : (
-              <div className="text-sm text-faint">Loading…</div>
-            )
-          ) : (
-            <>
-              {users.isError && <CachedDataWarning />}
-              {users.data.map((u) => (
-              <div key={u.id} className="flex items-center justify-between gap-3 rounded-lg bg-ink-900/50 px-3 py-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <Users size={14} className="flex-shrink-0 text-faint" />
-                  <span className="truncate text-sm text-slate-200">{u.display_name || u.username}</span>
-                  {u.is_admin && (
-                    <span className="rounded-md bg-accent/20 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
-                      Admin
-                    </span>
-                  )}
+          <QueryBoundary
+            isPending={users.isPending}
+            isError={users.isError}
+            error={users.error}
+            data={users.data}
+            fallback="Could not load family accounts."
+            loading={<div className="text-sm text-faint">Loading…</div>}
+          >
+            {(members) =>
+              members.map((u) => (
+                <div key={u.id} className="flex items-center justify-between gap-3 rounded-lg bg-ink-900/50 px-3 py-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Users size={14} className="flex-shrink-0 text-faint" />
+                    <span className="truncate text-sm text-slate-200">{u.display_name || u.username}</span>
+                    {u.is_admin && (
+                      <span className="rounded-md bg-accent/20 px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+                        Admin
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => remove(u)}
+                    className="inline-flex flex-shrink-0 items-center rounded-lg border border-line bg-ink-800 px-2 py-1 text-xs text-red-400 transition hover:bg-red-950/40"
+                  >
+                    <Trash2 size={12} />
+                  </button>
                 </div>
-                <button
-                  onClick={() => remove(u)}
-                  className="inline-flex flex-shrink-0 items-center rounded-lg border border-line bg-ink-800 px-2 py-1 text-xs text-red-400 transition hover:bg-red-950/40"
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-              ))}
-            </>
-          )}
+              ))
+            }
+          </QueryBoundary>
         </div>
 
         <form onSubmit={addUser} className="grid gap-2 sm:grid-cols-3">
@@ -287,47 +290,49 @@ function BackupsSection() {
         </button>
 
         <div className="mt-4 divide-y divide-line">
-          {backups === undefined ? (
-            backupsQuery.isError ? (
-              <QueryError error={backupsQuery.error} fallback="Could not load backups." className="py-2" />
-            ) : (
-              <div className="py-2 text-sm text-faint">Loading…</div>
-            )
-          ) : (
-            <>
-              {backupsQuery.isError && <CachedDataWarning className="py-2" />}
-              {backups.backups.length === 0 ? (
+          <QueryBoundary
+            isPending={backupsQuery.isPending}
+            isError={backupsQuery.isError}
+            error={backupsQuery.error}
+            data={backupsQuery.data}
+            fallback="Could not load backups."
+            className="py-2"
+            warningClassName="py-2"
+            loading={<div className="py-2 text-sm text-faint">Loading…</div>}
+          >
+            {(data) =>
+              data.backups.length === 0 ? (
                 <div className="py-2 text-sm text-faint">No backups yet.</div>
               ) : (
-                backups.backups.map((b) => (
-              <div key={b.filename} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="min-w-0">
-                  <div className="truncate text-sm text-slate-200">{b.filename}</div>
-                  <div className="text-xs text-faint">
-                    {fmtRelative(b.created_at)} · {fmtBytes(b.size_bytes)}
+                data.backups.map((b) => (
+                  <div key={b.filename} className="flex items-center justify-between gap-3 py-2.5">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm text-slate-200">{b.filename}</div>
+                      <div className="text-xs text-faint">
+                        {fmtRelative(b.created_at)} · {fmtBytes(b.size_bytes)}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <a
+                        href={`/api/backups/${encodeURIComponent(b.filename)}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-ink-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-ink-700"
+                        download
+                      >
+                        <Download size={13} />
+                        Download
+                      </a>
+                      <button
+                        onClick={() => remove(b.filename)}
+                        className="inline-flex items-center rounded-lg border border-line bg-ink-800 px-2.5 py-1.5 text-xs text-red-400 transition hover:bg-red-950/40"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <a
-                    href={`/api/backups/${encodeURIComponent(b.filename)}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-ink-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-ink-700"
-                    download
-                  >
-                    <Download size={13} />
-                    Download
-                  </a>
-                  <button
-                    onClick={() => remove(b.filename)}
-                    className="inline-flex items-center rounded-lg border border-line bg-ink-800 px-2.5 py-1.5 text-xs text-red-400 transition hover:bg-red-950/40"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </div>
                 ))
-              )}
-            </>
-          )}
+              )
+            }
+          </QueryBoundary>
         </div>
       </Surface>
     </div>
@@ -347,7 +352,6 @@ function DiagnosticsSection() {
   const copy = useCopyDiagnostics();
   const toast = useToast();
   const loading = info.isFetching || logs.isFetching;
-  const lines = logs.data?.lines;
 
   function refresh() {
     void info.refetch();
@@ -420,27 +424,39 @@ function DiagnosticsSection() {
           )}
         </div>
 
-        {info.isError &&
-          (info.data === undefined ? (
-            <QueryError error={info.error} fallback="Could not load diagnostics." className="mt-3" />
-          ) : (
-            <CachedDataWarning className="mt-3" />
-          ))}
+        {/* The version chip above renders whenever info has data; this owns
+            only the error/warning slot beneath the toolbar. */}
+        <QueryBoundary
+          isPending={info.isPending}
+          isError={info.isError}
+          error={info.error}
+          data={info.data}
+          fallback="Could not load diagnostics."
+          className="mt-3"
+          warningClassName="mt-3"
+          loading={null}
+        >
+          {() => null}
+        </QueryBoundary>
 
-        {logs.isError && logs.data === undefined ? (
-          <QueryError error={logs.error} fallback="Could not load diagnostics logs." className="mt-3" />
-        ) : (
-          <>
-            {logs.isError && <CachedDataWarning className="mt-2" />}
-            <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-900/70 p-3 text-[11px] leading-relaxed text-slate-300">
-              {lines === undefined
-                ? "Loading…"
-                : lines.length === 0
-                  ? `Nothing logged at ${level} or above yet.`
-                  : lines.map(fmtLogLine).join("\n")}
+        <QueryBoundary
+          isPending={logs.isPending}
+          isError={logs.isError}
+          error={logs.error}
+          data={logs.data}
+          fallback="Could not load diagnostics logs."
+          className="mt-3"
+          warningClassName="mt-2"
+          loading={<pre className={LOG_PRE_CLASS}>Loading…</pre>}
+        >
+          {(logsData) => (
+            <pre className={LOG_PRE_CLASS}>
+              {logsData.lines.length === 0
+                ? `Nothing logged at ${level} or above yet.`
+                : logsData.lines.map(fmtLogLine).join("\n")}
             </pre>
-          </>
-        )}
+          )}
+        </QueryBoundary>
       </Surface>
     </div>
   );
