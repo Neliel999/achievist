@@ -129,6 +129,7 @@ function FamilySection() {
                     )}
                   </div>
                   <button
+                    aria-label={`Remove ${u.display_name || u.username}`}
                     onClick={() => remove(u)}
                     className="inline-flex flex-shrink-0 items-center rounded-lg border border-line bg-ink-800 px-2 py-1 text-xs text-red-400 transition hover:bg-red-950/40"
                   >
@@ -141,20 +142,29 @@ function FamilySection() {
         </div>
 
         <form onSubmit={addUser} className="grid gap-2 sm:grid-cols-3">
+          <label className="sr-only" htmlFor="family-username">Username</label>
           <input
+            id="family-username"
+            autoComplete="username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="Username"
             className="rounded-lg border border-line bg-ink-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-faint focus:border-accent-soft"
           />
+          <label className="sr-only" htmlFor="family-display-name">Display name (optional)</label>
           <input
+            id="family-display-name"
+            autoComplete="name"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             placeholder="Display name (optional)"
             className="rounded-lg border border-line bg-ink-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-faint focus:border-accent-soft"
           />
+          <label className="sr-only" htmlFor="family-password">Password (8+ characters)</label>
           <input
+            id="family-password"
             type="password"
+            autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password (8+ characters)"
