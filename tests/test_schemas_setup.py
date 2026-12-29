@@ -5,6 +5,9 @@ poll response: one model for the {"status": "pending"} and "done" shapes,
 serialized with exclude_unset so the pending body keeps exactly one key.
 """
 
+import pytest
+from pydantic import ValidationError
+
 from app.schemas.setup import (
     GogSetupResponse,
     GogSetupSubmitResponse,
@@ -23,13 +26,19 @@ def test_xbox_setup_response_shape():
         "instructions": "Go to ... and enter code ...",
     })
     assert set(r.model_dump()) == set(XboxSetupResponse.model_fields)
-    # .get() fields may be absent upstream — null on the wire, not dropped
+    # expires_in_seconds is advisory — absence is tolerated as null
     r2 = XboxSetupResponse.model_validate({
-        "user_code": None, "verification_uri": None, "device_code": None,
-        "expires_in_seconds": None, "interval": 5, "instructions": "x",
+        "user_code": "ABCD-1234", "verification_uri": "https://microsoft.com/devicelogin",
+        "device_code": "stub+device/code=", "expires_in_seconds": None,
+        "interval": 5, "instructions": "x",
     })
-    assert r2.user_code is None
-    assert r2.model_dump()["expires_in_seconds"] is None
+    assert r2.expires_in_seconds is None
+    # the flow cannot run without a user code, verification URI or device code
+    with pytest.raises(ValidationError):
+        XboxSetupResponse.model_validate({
+            "user_code": None, "verification_uri": None, "device_code": None,
+            "expires_in_seconds": None, "interval": 5, "instructions": "x",
+        })
 
 
 def test_xbox_poll_pending_body_keeps_exactly_one_key():

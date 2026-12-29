@@ -1484,14 +1484,17 @@ export interface components {
              * Required
              * @default false
              */
-            required: boolean;
+            required?: boolean;
             /**
              * Secret
              * @default false
              */
-            secret: boolean;
-            /** Type */
-            type: string;
+            secret?: boolean;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "text" | "password" | "select";
         };
         /** CreateBackupResponse */
         CreateBackupResponse: {
@@ -2147,8 +2150,11 @@ export interface components {
         };
         /** PlatformSchema */
         PlatformSchema: {
-            /** Auth Type */
-            auth_type: string;
+            /**
+             * Auth Type
+             * @enum {string}
+             */
+            auth_type: "form" | "oauth";
             /** Fields */
             fields: components["schemas"]["ConnectField"][];
             /** Key */
@@ -2598,7 +2604,7 @@ export interface components {
         /** XboxSetupResponse */
         XboxSetupResponse: {
             /** Device Code */
-            device_code: string | null;
+            device_code: string;
             /** Expires In Seconds */
             expires_in_seconds: number | null;
             /** Instructions */
@@ -2606,9 +2612,9 @@ export interface components {
             /** Interval */
             interval: number;
             /** User Code */
-            user_code: string | null;
+            user_code: string;
             /** Verification Uri */
-            verification_uri: string | null;
+            verification_uri: string;
         };
     };
     responses: never;

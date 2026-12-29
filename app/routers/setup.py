@@ -32,14 +32,23 @@ async def xbox_setup(admin: dict = Depends(require_admin)):
         data = await start_device_flow()
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    missing = [
+        field for field in ("user_code", "verification_uri", "device_code")
+        if not data.get(field)
+    ]
+    if missing:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Xbox device code response is missing required field(s): {', '.join(missing)}",
+        )
     return {
-        "user_code": data.get("user_code"),
-        "verification_uri": data.get("verification_uri"),
-        "device_code": data.get("device_code"),
+        "user_code": data["user_code"],
+        "verification_uri": data["verification_uri"],
+        "device_code": data["device_code"],
         "expires_in_seconds": data.get("expires_in"),
         "interval": data.get("interval", 5),
         "instructions": (
-            f"Go to {data.get('verification_uri')} and enter code {data.get('user_code')}. "
+            f"Go to {data['verification_uri']} and enter code {data['user_code']}. "
             f"Then poll GET /api/xbox-setup-poll?device_code=<device_code> every {data.get('interval', 5)}s until status=done."
         ),
     }
