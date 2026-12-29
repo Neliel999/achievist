@@ -3,12 +3,16 @@ import logging
 from datetime import datetime
 
 from app import config
-from app.db.repositories.accounts import upsert_linked_account
-from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from app.http import make_client
+from app.platforms.base import (
+    KnownSyncState,
+    Platform,
+    ProgressReporter,
+    SyncedAchievement,
+    SyncedGame,
+    SyncResult,
+)
 from app.platforms.xbox_auth import XboxTokens
-from app.platforms.base import Platform
 
 log = logging.getLogger(__name__)
 
@@ -88,7 +92,8 @@ class XboxPlatform(Platform):
          "help": "Your Xbox profile and achievement history must be set to public."},
     ]
 
-    async def sync(self, account: dict, conn) -> None:
+    async def _resolve_identity(self, account: dict):
+        """Exchange the backend refresh token and resolve the target XUID."""
         from app.platforms.xbox_auth import get_tokens, load_refresh_token, resolve_gamertag
 
         # One backend Xbox sign-in authorizes all lookups (like Ubisoft's service
@@ -98,7 +103,6 @@ class XboxPlatform(Platform):
             raise RuntimeError("Xbox not signed in — use 'Sign in with Xbox' to connect the backend account.")
 
         tokens = await get_tokens(refresh_token)
-        delay = config.REQUEST_DELAY_SECONDS
 
         target = (account.get("external_id") or "").strip()
         if not target or target.lower() == "xbox":
@@ -108,10 +112,35 @@ class XboxPlatform(Platform):
         else:
             xuid = await resolve_gamertag(tokens, target)     # gamertag → XUID
 
-        # Always key data by XUID so the same person added via sign-in and/or a
-        # gamertag collapses into one account instead of duplicating the library.
-        linked_id = await upsert_linked_account(conn, account["user_id"], "xbox", xuid)
-        earned_cache = await get_earned_counts(conn, linked_id)
+        return tokens, xuid
+
+    async def sync(self, account: dict, conn) -> None:
+        """Transitional bridge for the XUID-keyed linked account.
+
+        Every Xbox account is keyed by its resolved XUID, but the contract's
+        external_id_for() is a pure sync credential lookup and cannot do the
+        async token exchange / gamertag resolution that XUID needs. Resolve it
+        once here, hand the inherited adapter that XUID as external_id, and
+        reuse the fetched tokens in fetch() so no HTTP request is duplicated.
+        """
+        tokens, xuid = await self._resolve_identity(account)
+        resolved = {**account, "external_id": xuid}
+        previous = getattr(self, "_prefetched_tokens", None)
+        self._prefetched_tokens = tokens
+        try:
+            await super().sync(resolved, conn)
+        finally:
+            self._prefetched_tokens = previous
+
+    async def fetch(self, account: dict, known: KnownSyncState,
+                    progress: ProgressReporter) -> SyncResult:
+        tokens = getattr(self, "_prefetched_tokens", None)
+        if tokens is not None:
+            xuid = (account.get("external_id") or "").strip()
+        else:
+            tokens, xuid = await self._resolve_identity(account)
+        delay = config.REQUEST_DELAY_SECONDS
+        result = SyncResult(games=[])
 
         async with make_client() as client:
             # Fetch all titles the player has played with achievement decoration
@@ -147,7 +176,7 @@ class XboxPlatform(Platform):
             titles = list(best_by_name.values())
 
             for title in titles:
-                self._inc("games_seen")
+                progress.inc("games_seen")
                 title_id = str(title.get("titleId", ""))
                 name = title.get("name", f"Title {title_id}")
 
@@ -186,13 +215,19 @@ class XboxPlatform(Platform):
                     except ValueError:
                         pass
 
-                pg_id = await upsert_platform_game(
-                    conn, "xbox", title_id, name, icon_url, total,
-                    store_id=store_id, xbox_pfn=pfn, is_360=is_360,
+                game = SyncedGame(
+                    platform_app_id=title_id,
+                    name=name,
+                    icon_url=icon_url,
+                    total_achievements=total,
+                    earned=earned,
+                    playtime_minutes=playtime_minutes,
+                    last_played_at=last_played_at,
+                    store_id=store_id,
+                    xbox_pfn=pfn,
+                    is_360=is_360,
                 )
-                await upsert_user_game(
-                    conn, linked_id, pg_id, playtime_minutes, earned, total, last_played_at
-                )
+                result.games.append(game)
 
                 # Both shortcuts below trust Xbox's titleHistory achievement
                 # summary (total/currentAchievements) to decide whether
@@ -213,7 +248,7 @@ class XboxPlatform(Platform):
                         continue
 
                     # Skip if earned count unchanged and all achievements already stored
-                    cached = earned_cache.get(title_id)
+                    cached = known.earned_counts.get(title_id)
                     if cached and cached["earned"] == earned and cached["stored"] >= total > 0:
                         continue
 
@@ -284,14 +319,14 @@ class XboxPlatform(Platform):
 
                 if total == 0 and achievements:
                     total = len(achievements)
-                    await upsert_platform_game(
-                        conn, "xbox", title_id, name, icon_url, total,
-                        store_id=store_id, xbox_pfn=pfn, is_360=is_360,
-                    )
-                    await upsert_user_game(conn, linked_id, pg_id, 0, earned, total, last_played_at)
+                    # Original re-upserted platform_game/user_game here with
+                    # the corrected total and playtime 0; map that onto the
+                    # single SyncedGame persist performs.
+                    game.total_achievements = total
+                    game.playtime_minutes = 0
 
                 for ach in achievements:
-                    self._inc("achievements_synced")
+                    progress.inc("achievements_synced")
                     ach_id = str(ach.get("id", ""))
                     ach_name = ach.get("name", "")
                     description = ach.get("description") or ach.get("lockedDescription")
@@ -341,9 +376,15 @@ class XboxPlatform(Platform):
                             time_str = (ach.get("progression") or {}).get("timeUnlocked")
                             unlocked_at = _parse_unlock_time(time_str)
 
-                    db_ach_id = await upsert_achievement(
-                        conn, pg_id, ach_id, ach_name, description, icon, points, rarity_pct
-                    )
-                    await upsert_user_achievement(
-                        conn, linked_id, db_ach_id, unlocked, unlocked_at
-                    )
+                    game.achievements.append(SyncedAchievement(
+                        platform_ach_id=ach_id,
+                        name=ach_name,
+                        description=description,
+                        icon_url=icon,
+                        points=points,
+                        rarity_pct=rarity_pct,
+                        unlocked=unlocked,
+                        unlocked_at=unlocked_at,
+                    ))
+
+        return result
