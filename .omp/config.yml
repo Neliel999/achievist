@@ -25,8 +25,10 @@
 # strong tier. If a worker's output quality regresses, bump its role back up
 # here — one line.
 modelRoles:
-  # Repo sessions boot on the lead role: plain `omp` in Achievist = @lead
-  # (also keeps subagent thinking caps at high — task.capEffortAtParent).
+  # Repo sessions boot on the @lead model role: plain `omp` in Achievist runs on
+  # glm-5.3:high and the main session IS the orchestrator (.omp/agents/ holds
+  # workers only); this also keeps subagent thinking caps at high —
+  # task.capEffortAtParent).
   default: "@lead"
   lead: "opencode-go/glm-5.3:high"
   dev: "opencode-go/deepseek-v4.1-flash:high"
@@ -43,8 +45,24 @@ task:
     sonic: "@test"
     reviewer: "@review"
     security-reviewer: "@review"
+# Cheap-session preset (cost audit 2026-12-27): plain sessions run on @lead
+# (glm-5.3:high, the priciest routine tier) and re-send the whole transcript
+# every turn, so read/report sessions on it are the dominant bill.
+# `omp --preset triage` at launch runs a session on the dev-tier deepseek
+# flash instead — session-scoped, no side effects — for issue reading,
+# status questions and delegation-only work. NOTE: a mid-session
+# `/modelpreset switch triage` ALSO records triage as the default for NEW
+# sessions until `/modelpreset clear` — clear it before starting a real-work
+# session; real work belongs on the lead session (implementation goes to
+# dev task agents).
 
-# Project deny layer — the "omp policy" the lead agent refers to. Subagents run
+modelPresets:
+  triage:
+    modelRoles:
+      default: "opencode-go/deepseek-v4.1-flash:high"
+    defaultThinkingLevel: high
+
+# Project deny layer — the "omp policy" the main session refers to. Subagents run
 # approvalMode yolo, but explicit deny/prompt rules are still enforced in yolo
 # (omp docs/approval-mode.md). In omp 19.x `bash.patterns` is a TOP-LEVEL key —
 # under `tools:` it is silently dropped — and a project array REPLACES the

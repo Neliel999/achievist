@@ -140,7 +140,7 @@ async def exophase_debug() -> dict:
     pool = await get_pool()
     async with http_mod.make_client() as client:
         try:
-            exo_games = await exophase.fetch_games_list(client, config.EXOPHASE_PLAYER_ID, access_token)
+            exo_games = await exophase.ExophaseService(config.EXOPHASE_PLAYER_ID, access_token).fetch_games_list(client)
         except Exception as e:
             raise ServiceError(502, f"Games list fetch failed: {e}")
 

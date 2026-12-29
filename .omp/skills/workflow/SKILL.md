@@ -98,3 +98,51 @@ starts the session from the worktree root.
   interactive session in the worktree; bounded one-shot automation may run
   `vibe --trust -p "..."` from the worktree cwd, and never for
   deny-layer-covered actions.
+
+## Orchestrator discipline (omp; the main session is the lead)
+
+The main interactive session boots on the @lead model and IS the
+orchestrator — there is no separate lead persona to spawn. This section is
+the single home of the orchestrator's dispatch policy for omp sessions.
+
+- Intake: read the issue fully with the `gh-issues` skill before dispatching
+  — a summary can drop critical context. For batch intake ("process all
+  open issues", "triage everything open") spawn the batch-triage agent ONCE:
+  it absorbs the bulk reading in its own bounded context and returns a
+  condensed structured table plus a dispatch proposal; issue bodies never
+  enter this transcript. Judge its table here, then dispatch approved
+  slices per the policy below.
+- Explore-first: bulk reading never happens in this session. Locating code,
+  greps, multi-file reads, log scans and any "how does X work"
+  reconnaissance go to a scout/explore subagent (@test tier), which absorbs
+  the raw bytes in its own cheap context and returns condensed findings with
+  file:line evidence; fan independent scouts in one task call, never
+  serialized. Read inline only the decisive artifact — the exact small
+  snippet, diff hunk or config value that must be judged here (and verify a
+  scout's paraphrase before it goes into a commit, PR note or user report).
+- Implementation never happens in this session either: edit/write/test-fix
+  loops go to a dev task agent per slice, each in its own fresh context —
+  dev runs only the narrowest check that covers its change; full
+  orchestrated suite runs are dispatched to the tester agent.
+- Dispatch: fan out with ONE task call — shared context (repo rules + the
+  issue summary), one item per self-contained slice, each item naming its
+  agent and owning disjoint files. At most ONE writer (dev) per worktree at
+  a time — disjoint files do not isolate the git index, so concurrent dev
+  agents can mix commits; parallel items are for read-only agents (explore,
+  reviewers) only. At most one nesting level below this session (omp caps
+  recursion at depth 2).
+- Review gates: a change touching app/*_auth.py, ratelimit.py, backup.py,
+  cookies/sessions, credential storage, any server-side URL fetch or
+  image-proxy endpoint, any per-user data endpoint, or any new external API
+  client MUST include a security-reviewer pass. A change touching
+  identity/merge SQL (deck grouping, canonical_game_id, COALESCE merge
+  keys, igdb ids), auth/crypto/session or credential-storage paths, or
+  adding a server-side fetch/image-proxy route MUST include a
+  reviewer-strong second pass; the PR gate requires BOTH passes clean. (The
+  baseline reviewer pass before any PR is already required above, enforced
+  by review-verdict-guard.)
+- Collection: re-dispatch an unusable or schema-missing result once; if it
+  fails again, report it to the user instead of retrying.
+- Upstream-sync signals are never dispatched as feature work: this session
+  runs the `rebase-stable` skill itself; if the rebase conflicts, stop and
+  report — never force.

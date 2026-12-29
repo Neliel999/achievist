@@ -1,6 +1,6 @@
 from app import config
 from app.platforms.base import Platform
-from app.platforms.exophase import CONNECT_FIELDS, sync_environment
+from app.platforms.exophase import CONNECT_FIELDS, ExophaseService
 
 
 class EAPlatform(Platform):
@@ -18,4 +18,4 @@ class EAPlatform(Platform):
     async def sync(self, account: dict, conn) -> None:
         player_id = self.cred(account, "exophase_player_id", config.EXOPHASE_PLAYER_ID)
         access_token = self.cred(account, "exophase_access_token", config.EXOPHASE_ACCESS_TOKEN)
-        await sync_environment(self, conn, "ea", "origin", account, player_id, access_token)
+        await ExophaseService(player_id, access_token, "origin").sync_environment(self, conn, "ea", account)

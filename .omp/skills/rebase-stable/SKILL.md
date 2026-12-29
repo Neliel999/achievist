@@ -22,9 +22,9 @@ git checkout dev && git rebase main
 # the patch-id matches; verify none of our labeled patches conflict semantically)
 ```
 
-If the rebase CONFLICTS, STOP — conflicts are the user's to resolve (the lead
-has no edit tools and dev may not rebase). Report the conflicting files in the
-lead's `report` and stop; never force.
+If the rebase CONFLICTS, STOP — conflicts are the user's to resolve (the
+main session forswears edits during a rebase and dev may not rebase).
+Report the conflicting files to the user and stop; never force.
 
 - Then run the full DB-backed suite via the `test-loop` skill (REQUIRE_DB_TESTS=1).
 - Report the resulting patch set BEFORE any push:
