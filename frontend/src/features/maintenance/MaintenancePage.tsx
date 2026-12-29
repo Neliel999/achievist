@@ -130,6 +130,7 @@ function FamilySection() {
                   </div>
                   <button
                     onClick={() => remove(u)}
+                    aria-label={`Remove ${u.display_name || u.username}`}
                     className="inline-flex flex-shrink-0 items-center rounded-lg border border-line bg-ink-800 px-2 py-1 text-xs text-red-400 transition hover:bg-red-950/40"
                   >
                     <Trash2 size={12} />
@@ -323,6 +324,7 @@ function BackupsSection() {
                       </a>
                       <button
                         onClick={() => remove(b.filename)}
+                        aria-label={`Delete backup ${b.filename}`}
                         className="inline-flex items-center rounded-lg border border-line bg-ink-800 px-2.5 py-1.5 text-xs text-red-400 transition hover:bg-red-950/40"
                       >
                         <Trash2 size={13} />
