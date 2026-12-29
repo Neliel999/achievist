@@ -1,5 +1,5 @@
 from app import config
-from app.platforms.base import Platform
+from app.platforms.base import KnownSyncState, Platform, ProgressReporter, SyncResult
 from app.platforms.exophase import CONNECT_FIELDS, ExophaseService
 
 
@@ -15,8 +15,11 @@ class GooglePlayPlatform(Platform):
     # to the server's shared EXOPHASE_PLAYER_ID/EXOPHASE_ACCESS_TOKEN.
     EXTERNAL_ID = "googleplay"
     CONNECT_FIELDS = CONNECT_FIELDS
+    SYNC_MAINTENANCE = ("replace_other_accounts", "dedupe_achievements")
 
-    async def sync(self, account: dict, conn) -> None:
+    async def fetch(self, account: dict, known: KnownSyncState,
+                    progress: ProgressReporter) -> SyncResult:
         player_id = self.cred(account, "exophase_player_id", config.EXOPHASE_PLAYER_ID)
         access_token = self.cred(account, "exophase_access_token", config.EXOPHASE_ACCESS_TOKEN)
-        await ExophaseService(player_id, access_token, "android").sync_environment(self, conn, "googleplay", account)
+        service = ExophaseService(player_id, access_token, "android")
+        return await service.fetch_environment("googleplay", account, known, progress)
