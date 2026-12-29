@@ -1,22 +1,20 @@
 """Persist a platform SyncResult (issue #102).
 
-The platform layer fetches and returns data; this module — part of the db
-layer's write side — is the only place a SyncResult becomes SQL. Called by
+The platform layer fetches and returns data; this module — the db layer's
+write side — is the only place a SyncResult becomes SQL. Called by
 app/sync.py::run_platform_sync inside the sync service's transaction;
-platform modules never call it.
+platform modules never call it. The read side (the DB-known state handed to
+fetch()) lives in app/db/repositories/known_state.py.
 """
 
 from typing import TYPE_CHECKING
 
 from app.db.repositories.achievements import (
     dedupe_stored_achievements,
-    get_earned_counts,
     upsert_achievement,
     upsert_user_achievement,
 )
 from app.db.repositories.games import (
-    get_psn_games_missing_trophy_details,
-    list_gog_catalog,
     remove_user_game,
     set_gog_client_id,
     upsert_platform_game,
@@ -24,40 +22,7 @@ from app.db.repositories.games import (
 )
 
 if TYPE_CHECKING:
-    from app.platforms.base import KnownSyncState, SyncResult
-
-
-# KnownSyncState extras a platform can declare via Platform.KNOWN_EXTRAS:
-# extra name -> (KnownSyncState field, async repository reader taking
-# (conn, linked_account_id)). A platform's declaration names the generic extra
-# here; shared code never branches on platform keys.
-KNOWN_EXTRA_READERS = {
-    "placeholder_games": (
-        "psn_games_missing_trophy_details",
-        get_psn_games_missing_trophy_details,
-    ),
-    "stored_catalog": ("gog_catalog", list_gog_catalog),
-}
-
-
-async def build_fetch_known(conn, platform: str, linked_account_id: int) -> "KnownSyncState":
-    """The DB-known state one platform's fetch() needs (see KnownSyncState).
-
-    earned_counts is standard; any extras declared in the platform class's
-    KNOWN_EXTRAS are filled in via KNOWN_EXTRA_READERS — the reads are
-    platform-specific, so their orchestration is too. Platform modules never
-    call this: the sync layer does, before fetch().
-    """
-    from app.platforms import PLATFORMS
-    from app.platforms.base import KnownSyncState
-
-    state = KnownSyncState(earned_counts=await get_earned_counts(conn, linked_account_id))
-    platform_cls = PLATFORMS.get(platform)
-    extras = platform_cls.KNOWN_EXTRAS if platform_cls is not None else ()
-    for extra in extras:
-        field_name, reader = KNOWN_EXTRA_READERS[extra]
-        setattr(state, field_name, await reader(conn, linked_account_id))
-    return state
+    from app.platforms.base import SyncResult
 
 
 async def persist_sync_result(conn, platform: str, linked_account_id: int,

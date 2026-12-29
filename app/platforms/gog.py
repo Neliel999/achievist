@@ -28,6 +28,7 @@ Reference: https://github.com/timendum/gog-achievements-gui (src/bun/gog/)
 import asyncio
 import logging
 import re
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import httpx
@@ -177,6 +178,14 @@ async def fetch_profile_game_stats(client: httpx.AsyncClient, username: str) -> 
     return stats
 
 
+@dataclass
+class GOGKnownState(KnownSyncState):
+    # {app_id: {gog_client_id, name, icon_url}} for this account's stored
+    # gog platform_games — lets the fetch skip the gogdb round-trips it already
+    # did.
+    gog_catalog: dict[str, dict] = field(default_factory=dict)
+
+
 class GOGPlatform(Platform):
     KEY = "gog"
     LABEL = "GOG"
@@ -189,9 +198,9 @@ class GOGPlatform(Platform):
     # One account per platform per user: drop the stale fixed-id "gog" row left
     # by the old Exophase-based connect; repair pre-Exophase gog rows.
     SYNC_MAINTENANCE = ("replace_other_accounts", "repair_legacy_gog_rows")
-    KNOWN_EXTRAS = ("stored_catalog",)
+    KNOWN_STATE = GOGKnownState
 
-    async def fetch(self, account: dict, known: KnownSyncState,
+    async def fetch(self, account: dict, known: GOGKnownState,
                     progress: ProgressReporter) -> SyncResult:
         credentials = account.get("credentials") or {}
         access_token, new_credentials = await gog_auth.get_access_token(credentials)

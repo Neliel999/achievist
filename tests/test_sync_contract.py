@@ -1,8 +1,9 @@
 """Tests for the extended #102 fetch contract (KnownSyncState, maintenance
 actions, credential rotation, library removals, gog client ids).
 
-The contract pieces live on Platform (app/platforms/base.py) and the
-repositories (app/db/repositories/sync.py); these tests pin them with a stub
+The contract pieces live on Platform (app/platforms/base.py), with the
+known-state read side in app/db/repositories/known_state.py and the persist
+side in app/db/repositories/sync.py; these tests pin them with a stub
 platform so every seam — run_platform_sync maintenance ordering, build_fetch_known's
 platform-declared extras, persist_sync_result's dedupe/removal/client-id writes —
 is verified against a real database without any HTTP.
@@ -21,7 +22,8 @@ from app.db.repositories.games import (
     upsert_platform_game,
     upsert_user_game,
 )
-from app.db.repositories.sync import build_fetch_known, persist_sync_result
+from app.db.repositories.known_state import build_fetch_known
+from app.db.repositories.sync import persist_sync_result
 from app.db.repositories.users import create_user
 from app.platforms.base import (
     KnownSyncState,
@@ -52,6 +54,21 @@ class _StubPlatform(Platform):
         return self._result
 
 
+@pytest.fixture
+def stub_platform(monkeypatch):
+    """Make the stub resolvable by build_fetch_known.
+
+    build_fetch_known resolves the platform's writer via writer_for
+    (app/db/repositories/known_state.py), so an unregistered key is a
+    KeyError — deliberately louder than a silent empty state. A stub that runs
+    through run_platform_sync has to be in the registry for the duration of
+    the test.
+    """
+    from app.platforms import PLATFORMS
+
+    monkeypatch.setitem(PLATFORMS, "stub", _StubPlatform)
+
+
 async def _account(db_conn, user_id: int, platform: str = "stub",
                    external_id: str = "sid", credentials: dict | None = None) -> dict:
     account_id = await upsert_account(db_conn, user_id, platform, external_id,
@@ -61,7 +78,7 @@ async def _account(db_conn, user_id: int, platform: str = "stub",
 
 
 @requires_db
-async def test_run_platform_sync_runs_replace_other_accounts_maintenance(db_conn):
+async def test_run_platform_sync_runs_replace_other_accounts_maintenance(db_conn, stub_platform):
     user = await create_user(db_conn, "m1", "x")
     account = await _account(db_conn, user["id"])
     # a stale linked account row from an older keying, plus the current one
@@ -79,7 +96,9 @@ async def test_run_platform_sync_runs_replace_other_accounts_maintenance(db_conn
 
 
 @requires_db
-async def test_run_platform_sync_runs_legacy_gog_repair_maintenance(db_conn, monkeypatch):
+async def test_run_platform_sync_runs_legacy_gog_repair_maintenance(
+    db_conn, monkeypatch, stub_platform,
+):
     from app import sync
 
     called = []
@@ -99,7 +118,7 @@ async def test_run_platform_sync_runs_legacy_gog_repair_maintenance(db_conn, mon
 
 
 @requires_db
-async def test_run_platform_sync_persists_rotated_credentials(db_conn):
+async def test_run_platform_sync_persists_rotated_credentials(db_conn, stub_platform):
     user = await create_user(db_conn, "m3", "x")
     account = await _account(db_conn, user["id"], credentials={"refresh_token": "old"})
 
@@ -210,8 +229,9 @@ async def test_build_fetch_known_fills_platform_extras(db_conn):
     assert gog_state.gog_catalog == {
         "77": {"gog_client_id": "gog-cid", "name": "GOG Game", "icon_url": None},
     }
-    assert gog_state.psn_games_missing_trophy_details == set()
 
     plain = await build_fetch_known(db_conn, "steam", linked_id)
-    assert plain.psn_games_missing_trophy_details == set()
-    assert plain.gog_catalog == {}
+    # steam declares no extras, so it gets the base class — there is no field
+    # for another platform's state to leak into.
+    assert type(plain) is KnownSyncState
+    assert plain.earned_counts

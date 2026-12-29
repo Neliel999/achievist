@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import httpx
@@ -194,6 +195,13 @@ async def _resolve_account_id(client: httpx.AsyncClient, headers: dict, online_i
     raise RuntimeError(f"No PlayStation profile found for '{online_id}'.")
 
 
+@dataclass
+class PSNKnownState(KnownSyncState):
+    # platform_app_ids whose stored achievements still carry placeholder
+    # names — those games are re-fetched even when nothing new was earned.
+    psn_games_missing_trophy_details: set[str] = field(default_factory=set)
+
+
 class PSNPlatform(Platform):
     KEY = "psn"
     LABEL = "PlayStation"
@@ -201,9 +209,9 @@ class PSNPlatform(Platform):
         {"name": "external_id", "label": "PSN Online ID", "type": "text", "required": True,
          "help": "Your PSN username. Trophy privacy must be set to 'Anyone' for this to sync."},
     ]
-    KNOWN_EXTRAS = ("placeholder_games",)
+    KNOWN_STATE = PSNKnownState
 
-    async def fetch(self, account: dict, known: KnownSyncState,
+    async def fetch(self, account: dict, known: PSNKnownState,
                     progress: ProgressReporter) -> SyncResult:
         online_id = account["external_id"]
         delay = config.REQUEST_DELAY_SECONDS

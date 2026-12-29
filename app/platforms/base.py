@@ -51,21 +51,13 @@ class SyncedGame:
 class KnownSyncState:
     """The DB-known state a fetch() needs before it can decide what to re-read.
 
-    Built by the sync layer (app/db/repositories/sync.py::build_fetch_known)
+    Built by the sync layer (app/db/repositories/known_state.py::build_fetch_known)
     so platform modules never touch the database. earned_counts is standard
-    for every platform; the extras are filled in only for the platforms that
-    declare them in Platform.KNOWN_EXTRAS — a fetch() never reads a key its
-    platform didn't populate.
+    for every platform; a platform whose fetch() needs more declares its own
+    fields on a subclass in its module and names it in Platform.KNOWN_STATE.
     """
     # {platform_app_id: {earned, stored}} — last sync's per-game progress
     earned_counts: dict[str, dict] = field(default_factory=dict)
-    # psn: platform_app_ids whose stored achievements still carry placeholder
-    # names — those games are re-fetched even when nothing new was earned.
-    psn_games_missing_trophy_details: set[str] = field(default_factory=set)
-    # gog: {app_id: {gog_client_id, name, icon_url}} for this account's stored
-    # gog platform_games — lets the fetch skip the gogdb round-trips it already
-    # did.
-    gog_catalog: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -146,11 +138,13 @@ class Platform(ABC):
     # as a class attribute per the #101 platform-facts rule, so adding a
     # platform never edits shared code paths.
     SYNC_MAINTENANCE: tuple[str, ...] = ()
-    # KnownSyncState extras build_fetch_known() fills in before fetch(),
-    # named from app/db/repositories/sync.py's KNOWN_EXTRA_READERS mapping
-    # (issue #102). Generic names — shared code never branches on platform
-    # keys; a platform whose fetch() needs an extra declares it here.
-    KNOWN_EXTRAS: tuple[str, ...] = ()
+    # The KnownSyncState subclass fetch() receives (issue #102), built by
+    # app/db/repositories/known_state.py::build_fetch_known. A platform whose
+    # fetch() needs more than earned_counts declares the extra fields on a
+    # subclass in its own module and names it here; the db layer builds it
+    # through that state's registered writer, validated at import time — so a
+    # fetch() structurally cannot read a key its platform didn't declare.
+    KNOWN_STATE: type[KnownSyncState] = KnownSyncState
 
     @staticmethod
     def cred(account: dict, key: str, default=None):
@@ -192,7 +186,7 @@ class Platform(ABC):
         """Pull data for `account` from the platform. No DB, no SQL.
 
         `known` is the DB-known state (KnownSyncState, built by
-        app/db/repositories/sync.py::build_fetch_known) — the input to the
+        app/db/repositories/known_state.py::build_fetch_known) — the input to the
         skip-unchanged-games optimization, so the fetch can skip per-game
         detail round-trips without touching the database.
         """

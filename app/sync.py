@@ -36,7 +36,8 @@ from app.db.repositories.repair import (
     repair_legacy_gog_exophase_rows,
     repair_wrongly_locked_xbox_360_achievements,
 )
-from app.db.repositories.sync import build_fetch_known, persist_sync_result
+from app.db.repositories.known_state import build_fetch_known
+from app.db.repositories.sync import persist_sync_result
 from app.platforms import PLATFORMS
 from app.platforms.base import Platform, ProgressReporter
 from app.redact import scrub
