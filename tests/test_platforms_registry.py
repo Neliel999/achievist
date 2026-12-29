@@ -41,6 +41,33 @@ def test_platform_sync_maintenance_actions_are_known(key, cls):
     )
 
 
+def test_platform_sync_maintenance_validation_rejects_unknown_action():
+    # The registry build runs validate_platform_maintenance(PLATFORMS) at
+    # import time: a declaration typo must be a boot failure, not a per-account
+    # sync error.
+    from app.platforms import validate_platform_maintenance
+
+    class _BadPlatform(Platform):
+        KEY = "bad"
+        LABEL = "Bad"
+        SYNC_MAINTENANCE = ("not_a_real_action",)
+
+    with pytest.raises(RuntimeError, match="not_a_real_action"):
+        validate_platform_maintenance({"bad": _BadPlatform})
+
+
+@pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))
+def test_platform_known_extras_are_known(key, cls):
+    from app.db.repositories.sync import KNOWN_EXTRA_READERS
+
+    assert isinstance(cls.KNOWN_EXTRAS, tuple)
+    unknown = set(cls.KNOWN_EXTRAS) - set(KNOWN_EXTRA_READERS)
+    assert not unknown, (
+        f"{cls.__name__}.KNOWN_EXTRAS has unknown extra(s) {sorted(unknown)}; "
+        f"known extras: {sorted(KNOWN_EXTRA_READERS)}"
+    )
+
+
 @pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))
 def test_connect_fields_are_well_formed(key, cls):
     # oauth platforms (device-code flow, e.g. Xbox) may have no form fields

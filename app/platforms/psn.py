@@ -201,6 +201,7 @@ class PSNPlatform(Platform):
         {"name": "external_id", "label": "PSN Online ID", "type": "text", "required": True,
          "help": "Your PSN username. Trophy privacy must be set to 'Anyone' for this to sync."},
     ]
+    KNOWN_EXTRAS = ("placeholder_games",)
 
     async def fetch(self, account: dict, known: KnownSyncState,
                     progress: ProgressReporter) -> SyncResult:
