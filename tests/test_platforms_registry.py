@@ -9,7 +9,7 @@ Accounts UI rather than raising an error, so we check the contract here.
 import pytest
 
 from app.platforms import PLATFORMS
-from app.platforms.base import SYNC_MAINTENANCE_ACTIONS, Platform
+from app.platforms.base import SYNC_MAINTENANCE_ACTIONS, KnownSyncState, Platform
 
 ALLOWED_FIELD_TYPES = {"text", "password", "select"}
 
@@ -57,15 +57,38 @@ def test_platform_sync_maintenance_validation_rejects_unknown_action():
 
 
 @pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))
-def test_platform_known_extras_are_known(key, cls):
-    from app.db.repositories.sync import KNOWN_EXTRA_READERS
-
-    assert isinstance(cls.KNOWN_EXTRAS, tuple)
-    unknown = set(cls.KNOWN_EXTRAS) - set(KNOWN_EXTRA_READERS)
-    assert not unknown, (
-        f"{cls.__name__}.KNOWN_EXTRAS has unknown extra(s) {sorted(unknown)}; "
-        f"known extras: {sorted(KNOWN_EXTRA_READERS)}"
+def test_platform_known_state_is_a_known_sync_state(key, cls):
+    # fetch() reads DB-known state off Platform.KNOWN_STATE's instance, so the
+    # declaration must be a KnownSyncState subclass — build_fetch_known
+    # instantiates it and fills its fields through EXTRA_READERS.
+    assert isinstance(cls.KNOWN_STATE, type), (
+        f"{cls.__name__}.KNOWN_STATE must be a KnownSyncState subclass, "
+        f"got {cls.KNOWN_STATE!r}"
     )
+    assert issubclass(cls.KNOWN_STATE, KnownSyncState), (
+        f"{cls.__name__}.KNOWN_STATE ({cls.KNOWN_STATE.__name__}) must subclass KnownSyncState"
+    )
+
+
+def test_known_state_reader_validation_rejects_undeclared_field():
+    # The registry build runs this at import time next to
+    # validate_platform_maintenance: a KNOWN_STATE extra field without a
+    # reader must be a boot failure, not an empty field during sync.
+    from dataclasses import dataclass, field
+
+    from app.db.repositories.sync import _validate_known_state_readers
+
+    @dataclass
+    class _UndeclaredState(KnownSyncState):
+        not_a_real_extra: set = field(default_factory=set)
+
+    class _BadPlatform(Platform):
+        KEY = "bad"
+        LABEL = "Bad"
+        KNOWN_STATE = _UndeclaredState
+
+    with pytest.raises(RuntimeError, match="not_a_real_extra"):
+        _validate_known_state_readers({"bad": _BadPlatform})
 
 
 @pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))

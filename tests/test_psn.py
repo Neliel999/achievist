@@ -16,8 +16,8 @@ from app.db.repositories.achievements import upsert_achievement
 from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from app.db.repositories.users import create_user
 from app.platforms import psn
-from app.platforms.base import KnownSyncState, ProgressReporter
-from app.platforms.psn import PSNPlatform
+from app.platforms.base import ProgressReporter
+from app.platforms.psn import PSNKnownState, PSNPlatform
 from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
@@ -134,7 +134,7 @@ async def _fetch(psn_api, handler, known=None, sink=None):
     psn_api(handler)
     sink = {} if sink is None else sink
     result = await PSNPlatform().fetch(
-        _PSN_ACCOUNT, known or KnownSyncState(), ProgressReporter(sink),
+        _PSN_ACCOUNT, known or PSNKnownState(), ProgressReporter(sink),
     )
     return result, sink
 
@@ -243,7 +243,7 @@ async def test_fetch_skips_unchanged_trophies(psn_api):
         calls.append(request.url.path)
         return base(request)
 
-    known = KnownSyncState(earned_counts={GAME: {"earned": 1, "stored": 2}})
+    known = PSNKnownState(earned_counts={GAME: {"earned": 1, "stored": 2}})
     result, sink = await _fetch(psn_api, handler, known=known)
 
     game = result.games[0]
@@ -260,7 +260,7 @@ async def test_fetch_skips_unchanged_trophies(psn_api):
     {"earned": 1, "stored": 0},  # never stored details
 ])
 async def test_fetch_resyncs_when_cached_counts_dont_match(psn_api, cached):
-    known = KnownSyncState(earned_counts={GAME: cached})
+    known = PSNKnownState(earned_counts={GAME: cached})
     result, sink = await _fetch(psn_api, _handler(), known=known)
 
     assert len(result.games[0].achievements) == 2
@@ -275,7 +275,7 @@ async def test_fetch_missing_details_override_is_not_skipped(psn_api):
         calls.append(request.url.path)
         return base(request)
 
-    known = KnownSyncState(
+    known = PSNKnownState(
         earned_counts={GAME: {"earned": 1, "stored": 2}},
         psn_games_missing_trophy_details={GAME},
     )

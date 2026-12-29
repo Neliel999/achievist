@@ -18,14 +18,14 @@ import pytest
 
 from app import config
 from app.platforms import gog_auth
-from app.platforms.base import KnownSyncState, ProgressReporter
+from app.platforms.base import ProgressReporter
 from app.db import fetch, fetchrow
 from app.db.repositories.accounts import get_account, upsert_account, upsert_linked_account
 from app.db.repositories.games import get_platform_game_by_key, upsert_platform_game, upsert_user_game
 from app.db.repositories.repair import repair_legacy_gog_exophase_rows
 from app.db.repositories.users import create_user
 from app.platforms import gog as gog_module
-from app.platforms.gog import GOGPlatform
+from app.platforms.gog import GOGKnownState, GOGPlatform
 from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
@@ -59,7 +59,7 @@ async def test_missing_refresh_token_raises():
     with pytest.raises(RuntimeError, match="refresh token"):
         await GOGPlatform().fetch(
             {"id": 1, "user_id": 1, "external_id": "1", "credentials": {}},
-            KnownSyncState(), ProgressReporter({}),
+            GOGKnownState(), ProgressReporter({}),
         )
 
 
@@ -201,7 +201,7 @@ async def test_fetch_maps_games_achievements_playtime_and_progress(monkeypatch):
     _patch_auth(monkeypatch, user_data={"userId": "goguser1", "username": "goguser"})
     sink = {}
 
-    result = await GOGPlatform().fetch(_ACCOUNT, KnownSyncState(), ProgressReporter(sink))
+    result = await GOGPlatform().fetch(_ACCOUNT, GOGKnownState(), ProgressReporter(sink))
 
     assert result.credentials is None  # credentials unchanged -> nothing to persist
     assert len(result.games) == 1
@@ -242,7 +242,7 @@ async def test_fetch_reuses_catalog_and_skips_gogdb(monkeypatch):
     calls = []
     _patch_mock_http(monkeypatch, _mock_gog_routes(calls, owned=("1207658924",)))
     _patch_auth(monkeypatch)
-    known = KnownSyncState(gog_catalog={
+    known = GOGKnownState(gog_catalog={
         "1207658924": {
             "gog_client_id": "48384666369469807",
             "name": "DREDGE",
@@ -276,7 +276,7 @@ async def test_fetch_returns_rotated_credentials(monkeypatch):
     account = {"id": 7, "user_id": 1, "external_id": "goguser1",
                "credentials": {"refresh_token": "rt-old"}}
 
-    result = await GOGPlatform().fetch(account, KnownSyncState(), ProgressReporter({}))
+    result = await GOGPlatform().fetch(account, GOGKnownState(), ProgressReporter({}))
 
     assert result.credentials == rotated
     assert result.games == []
@@ -292,7 +292,7 @@ async def test_fetch_skips_achievementless_and_unresolvable_products(monkeypatch
     _patch_auth(monkeypatch)
     sink = {}
 
-    result = await GOGPlatform().fetch(_ACCOUNT, KnownSyncState(), ProgressReporter(sink))
+    result = await GOGPlatform().fetch(_ACCOUNT, GOGKnownState(), ProgressReporter(sink))
 
     assert result.games == []
     # the achievement-less product still reached the achievements endpoint
@@ -311,7 +311,7 @@ async def test_fetch_achievements_failure_skips_product(monkeypatch):
     ))
     _patch_auth(monkeypatch)
 
-    result = await GOGPlatform().fetch(_ACCOUNT, KnownSyncState(), ProgressReporter({}))
+    result = await GOGPlatform().fetch(_ACCOUNT, GOGKnownState(), ProgressReporter({}))
 
     assert result.games == []
     assert any(c[0] == "gameplay.gog.com" for c in calls)
@@ -323,7 +323,7 @@ async def test_fetch_library_failure_raises(monkeypatch):
     _patch_auth(monkeypatch)
 
     with pytest.raises(RuntimeError, match=r"GOG library request failed \(503\)"):
-        await GOGPlatform().fetch(_ACCOUNT, KnownSyncState(), ProgressReporter({}))
+        await GOGPlatform().fetch(_ACCOUNT, GOGKnownState(), ProgressReporter({}))
 
 
 @requires_db
