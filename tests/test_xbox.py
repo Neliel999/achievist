@@ -433,6 +433,68 @@ async def test_fetch_uses_numeric_external_id_as_xuid_without_lookup(monkeypatch
     assert all(f"/users/xuid({OWNER_XUID})/" in c["url"] for c in calls)
 
 
+async def test_external_id_then_fetch_resolves_identity_once(monkeypatch):
+    handler, calls = _routes(titles=[MODERN_TITLE])
+    _patch_http(monkeypatch, handler)
+    resolutions = []
+    original = XboxPlatform._resolve_identity
+
+    async def counting_resolve(self, account):
+        resolutions.append(account["external_id"])
+        return await original(self, account)
+
+    monkeypatch.setattr(XboxPlatform, "_resolve_identity", counting_resolve)
+    platform = XboxPlatform()
+    account = {"user_id": 1, "external_id": OWNER_XUID, "credentials": {}}
+
+    xuid = await platform.external_id_for(account)
+    assert xuid == OWNER_XUID
+    await platform.fetch(account, KnownSyncState(), ProgressReporter({}))
+
+    assert resolutions == [OWNER_XUID]
+    assert all(f"/users/xuid({OWNER_XUID})/" in c["url"] for c in calls)
+
+
+async def test_fetch_for_other_account_re_resolves_identity_on_reused_instance(monkeypatch):
+    handler, calls = _routes(titles=[MODERN_TITLE])
+    _patch_http(monkeypatch, handler)
+    first = {"user_id": 1, "external_id": "FirstGamertag", "credentials": {}}
+    other = {"user_id": 2, "external_id": "OtherGamertag", "credentials": {}}
+    first_xuid = OWNER_XUID
+    other_xuid = "3333333333333333"
+    resolved = []
+    exchanged = []
+
+    async def fake_get_tokens(refresh_token):
+        n = len(exchanged) + 1
+        tokens = XboxTokens(
+            xsts_token=f"stub-xsts-{n}",
+            user_hash=f"stub-hash-{n}",
+            xuid=SIGNED_IN_XUID,
+        )
+        exchanged.append(tokens)
+        return tokens
+
+    async def fake_resolve_gamertag(tokens, gamertag):
+        resolved.append((tokens.xsts_token, gamertag))
+        return first_xuid if gamertag == "FirstGamertag" else other_xuid
+
+    monkeypatch.setattr(xbox_auth, "get_tokens", fake_get_tokens)
+    monkeypatch.setattr(xbox_auth, "resolve_gamertag", fake_resolve_gamertag)
+    platform = XboxPlatform()
+
+    assert await platform.external_id_for(first) == first_xuid
+    await platform.fetch(other, KnownSyncState(), ProgressReporter({}))
+
+    assert resolved == [
+        ("stub-xsts-1", "FirstGamertag"),
+        ("stub-xsts-2", "OtherGamertag"),
+    ]
+    assert all(f"/users/xuid({other_xuid})/" in c["url"] for c in calls)
+    assert not any(first_xuid in c["url"] for c in calls)
+    assert all(c["auth"] == "XBL3.0 x=stub-hash-2;stub-xsts-2" for c in calls)
+
+
 @requires_db
 async def test_run_platform_sync_persists_synced_games_under_resolved_xuid(monkeypatch, db_conn):
     handler, calls = _routes(titles=[MODERN_TITLE, LEGACY_TITLE])

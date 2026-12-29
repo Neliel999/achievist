@@ -114,6 +114,10 @@ class XboxPlatform(Platform):
 
         return tokens, xuid
 
+    @staticmethod
+    def _account_key(account: dict) -> tuple:
+        return (account.get("user_id"), account.get("external_id"))
+
     async def external_id_for(self, account: dict) -> str:
         """The linked-account identity: every Xbox account is keyed by its
         resolved XUID (gamertag or raw "xbox" target → token exchange /
@@ -121,14 +125,18 @@ class XboxPlatform(Platform):
         so fetch() reuses them and the exchange happens exactly once per sync.
         """
         tokens, xuid = await self._resolve_identity(account)
-        self._prefetched_identity = (tokens, xuid)
+        self._prefetched_identity = (self._account_key(account), tokens, xuid)
         return xuid
 
     async def fetch(self, account: dict, known: KnownSyncState,
                     progress: ProgressReporter) -> SyncResult:
-        identity = getattr(self, "_prefetched_identity", None)
-        if identity is not None:
-            tokens, xuid = identity
+        # The identity external_id_for() prefetched is one-shot and bound to
+        # the account it was resolved for: consume it here (read then clear)
+        # so a reused instance can never serve another account's tokens/xuid.
+        prefetched = getattr(self, "_prefetched_identity", None)
+        self._prefetched_identity = None
+        if prefetched is not None and prefetched[0] == self._account_key(account):
+            _, tokens, xuid = prefetched
         else:
             tokens, xuid = await self._resolve_identity(account)
         delay = config.REQUEST_DELAY_SECONDS
