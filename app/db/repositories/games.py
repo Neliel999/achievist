@@ -77,6 +77,19 @@ async def get_platform_game_by_key(conn, platform: str, platform_app_id: str) ->
         "FROM platform_games WHERE platform = %s AND platform_app_id = %s",
         platform, platform_app_id,
     )
+async def list_gog_catalog(conn) -> dict[str, dict]:
+    """Every stored gog platform_game keyed by app_id, with the fields gog's
+    fetch() reuses when the row already carries a client id (issue #102's
+    KnownSyncState.gog_catalog) — the batched form of
+    get_platform_game_by_key("gog", ...) over the whole library."""
+    rows = await fetch(
+        conn,
+        "SELECT platform_app_id, name, icon_url, gog_client_id "
+        "FROM platform_games WHERE platform = 'gog'",
+    )
+    return {r["platform_app_id"]: {
+        "gog_client_id": r["gog_client_id"], "name": r["name"], "icon_url": r["icon_url"],
+    } for r in rows}
 
 
 async def get_platform_game_platform_name(conn, platform_game_id: int) -> dict | None:
