@@ -14,7 +14,7 @@ import { GamesList } from "./GamesList";
 import { Button } from "../../components/ui";
 import type { Summary } from "../../types";
 export function GamesPage({ summary }: { summary: Summary | null }) {
-  const { sort, platform, console: consoleFilter, completion, search, view, expandedDeck, filterParams, filterKey, updateParam } = useGamesFilters();
+  const { sort, platform, console: consoleFilter, completion, search, view, expandedDeck, filterParams, filterKey, updateParam, setParams } = useGamesFilters();
   const { gamesQuery, games, total, loading, initialLoading, hasMore, gamesError, suggestions, hasAnyAccount, platforms, psnConsoles } =
     useGamesLibrary(filterParams, summary);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -41,10 +41,7 @@ export function GamesPage({ summary }: { summary: Summary | null }) {
         psnConsoles={psnConsoles}
         onSortChange={(v) => updateParam("sort", v)}
         onCompletionChange={(v) => updateParam("completion", v)}
-        onPlatformChange={(v) => {
-          updateParam("platform", v);
-          if (v !== "psn") updateParam("console", "");
-        }}
+        onPlatformChange={(v) => setParams(v === "psn" ? { platform: v } : { platform: v, console: "" })}
         onConsoleChange={(v) => updateParam("console", v)}
         onSearchChange={(v) => updateParam("search", v)}
         onViewChange={(v) => updateParam("view", v)}
