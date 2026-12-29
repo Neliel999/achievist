@@ -2,11 +2,15 @@ import asyncio
 import logging
 
 from app import config
-from app.db.repositories.accounts import upsert_linked_account
-from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-from app.db.repositories.games import remove_user_game, upsert_platform_game, upsert_user_game
 from app.http import make_client
-from app.platforms.base import Platform
+from app.platforms.base import (
+    KnownSyncState,
+    Platform,
+    ProgressReporter,
+    SyncedAchievement,
+    SyncedGame,
+    SyncResult,
+)
 
 log = logging.getLogger(__name__)
 
@@ -55,17 +59,22 @@ class WargamingPlatform(Platform):
          "options": ["eu", "na", "asia"], "help": "Your Wargaming server region."},
     ]
 
-    async def sync(self, account: dict, conn) -> None:
+    def external_id_for(self, account: dict) -> str:
+        # The connect form's nickname (or numeric account ID), else the
+        # WARGAMING_NICKNAME env fallback.
+        return account["external_id"] or config.WARGAMING_NICKNAME
+
+    async def fetch(self, account: dict, known: KnownSyncState,
+                    progress: ProgressReporter) -> SyncResult:
         app_id = self.cred(account, "app_id", config.WARGAMING_APP_ID)
-        nickname = account["external_id"] or config.WARGAMING_NICKNAME
+        nickname = self.external_id_for(account)
         region = (self.cred(account, "region", config.WARGAMING_REGION) or "eu").lower()
         delay = config.REQUEST_DELAY_SECONDS
 
         if not app_id or not nickname:
             raise RuntimeError("Wargaming not configured — set WARGAMING_APP_ID and WARGAMING_NICKNAME")
 
-        linked_id = await upsert_linked_account(conn, account["user_id"], "wargaming", nickname)
-        earned_cache = await get_earned_counts(conn, linked_id)
+        result = SyncResult(games=[])
 
         async with make_client() as client:
             for game_key, game_cfg in _GAMES.items():
@@ -138,7 +147,7 @@ class WargamingPlatform(Platform):
                 account_data = raw_data.get(str(account_id))
                 if account_data is None:
                     log.info("Wargaming %s: account %s has no data (not played or private) — removing from library", game_key, account_id)
-                    await remove_user_game(conn, linked_id, "wargaming", game_key)
+                    result.removed_platform_app_ids.append(game_key)
                     continue
                 ach_data = account_data or {}
                 earned_map: dict[str, int] = {}
@@ -172,30 +181,31 @@ class WargamingPlatform(Platform):
                     log.warning("Wargaming %s encyclopedia empty; using account achievements as total", game_key)
                     total = len(raw_achievements)
 
-                self._inc("games_seen")
-                pg_id = await upsert_platform_game(
-                    conn, "wargaming", game_key, game_cfg["name"], game_cfg["icon"], total,
+                progress.inc("games_seen")
+                game = SyncedGame(
+                    platform_app_id=game_key,
+                    name=game_cfg["name"],
+                    icon_url=game_cfg["icon"],
+                    total_achievements=total,
+                    earned=earned,
                 )
-                await upsert_user_game(conn, linked_id, pg_id, 0, earned, total, None)
+                result.games.append(game)
 
-                cached = earned_cache.get(game_key)
+                cached = known.earned_counts.get(game_key)
                 if cached and cached["earned"] == earned and cached["stored"] >= total > 0:
                     continue
 
-                # Upsert achievements — fall back to raw_achievements when encyclopedia is empty
+                # Build achievements — fall back to raw_achievements when encyclopedia is empty
                 ach_source = encyclopedia if encyclopedia else {k: {} for k in raw_achievements}
                 for ach_name, enc in ach_source.items():
-                    self._inc("achievements_synced")
+                    progress.inc("achievements_synced")
                     icon_url = (enc.get("image") or enc.get("image_big") or "").replace("http://", "https://") or None
-                    ach_id = await upsert_achievement(
-                        conn,
-                        pg_id,
-                        ach_name,
-                        enc.get("name") or ach_name,
-                        enc.get("description"),
-                        icon_url,
-                        None,
-                        None,
-                    )
-                    unlocked = ach_name in earned_map
-                    await upsert_user_achievement(conn, linked_id, ach_id, unlocked, None)
+                    game.achievements.append(SyncedAchievement(
+                        platform_ach_id=ach_name,
+                        name=enc.get("name") or ach_name,
+                        description=enc.get("description"),
+                        icon_url=icon_url,
+                        unlocked=ach_name in earned_map,
+                    ))
+
+        return result
