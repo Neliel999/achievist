@@ -6,6 +6,8 @@ generically — a malformed schema on a new platform would silently break the
 Accounts UI rather than raising an error, so we check the contract here.
 """
 
+from dataclasses import dataclass, field
+
 import pytest
 
 from app.platforms import PLATFORMS
@@ -99,6 +101,75 @@ def test_writer_for_rejects_state_without_a_registered_writer():
 
     with pytest.raises(RuntimeError, match="_UndeclaredState"):
         writer_for(_BadPlatform)
+
+
+# ── _validate_writers: the boot check behind the writer registry ─────────────
+# Synthetic scaffolding only: the check reads STATE/FILLS off the writer and
+# dataclasses.fields() off the state, so plain classes suffice for writers
+# while states must be real dataclasses.
+
+
+@dataclass
+class _ExtraState(KnownSyncState):
+    not_a_real_extra: set = field(default_factory=set)
+
+
+class _ExtraPlatform(Platform):
+    KEY = "extra"
+    LABEL = "Extra"
+    KNOWN_STATE = _ExtraState
+
+
+class _FillingWriter:
+    STATE = _ExtraState
+    FILLS = ("not_a_real_extra",)
+
+
+def test_validate_writers_rejects_state_with_no_writer():
+    from app.db.repositories.known_state import _validate_writers
+
+    with pytest.raises(RuntimeError, match="_ExtraState"):
+        _validate_writers({"extra": _ExtraPlatform}, {})
+
+
+def test_validate_writers_rejects_orphan_writer():
+    from app.db.repositories.known_state import _validate_writers
+
+    with pytest.raises(RuntimeError, match="orphan"):
+        _validate_writers({}, {_ExtraState: _FillingWriter})
+
+
+def test_validate_writers_rejects_under_filling_writer():
+    from app.db.repositories.known_state import _validate_writers
+
+    class _UnderFillingWriter:
+        STATE = _ExtraState
+        FILLS = ()
+
+    with pytest.raises(RuntimeError, match="_ExtraState"):
+        _validate_writers({"extra": _ExtraPlatform}, {_ExtraState: _UnderFillingWriter})
+
+
+def test_validate_writers_rejects_fills_naming_a_non_field():
+    from app.db.repositories.known_state import _validate_writers
+
+    class _BogusFillsWriter:
+        STATE = _ExtraState
+        FILLS = ("not_a_field",)
+
+    with pytest.raises(RuntimeError, match="not_a_field"):
+        _validate_writers({"extra": _ExtraPlatform}, {_ExtraState: _BogusFillsWriter})
+
+
+def test_validate_writers_rejects_state_mismatch():
+    from app.db.repositories.known_state import _validate_writers
+
+    class _WrongStateWriter:
+        STATE = KnownSyncState
+        FILLS = ("not_a_real_extra",)
+
+    with pytest.raises(RuntimeError, match="STATE"):
+        _validate_writers({"extra": _ExtraPlatform}, {_ExtraState: _WrongStateWriter})
 
 
 @pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))

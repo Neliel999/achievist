@@ -8,6 +8,7 @@ modules never import this module (the app.db guard forbids it); they only
 declare their KNOWN_STATE, which selects the writer here.
 """
 
+from dataclasses import fields
 from typing import Any, Generic, TypeVar
 
 from app.db.repositories.achievements import get_earned_counts
@@ -34,6 +35,10 @@ class KnownStateWriter(Generic[S]):
     """
 
     STATE: type[S] = KnownSyncState
+    # Names of the STATE fields (besides earned_counts) that write() fills.
+    # Validated at import against dataclasses.fields(STATE) — a writer that
+    # under-fills its state must be a boot failure, not a silent default.
+    FILLS: tuple[str, ...] = ()
 
     def __init__(self, conn, linked_account_id: int) -> None:
         self._conn = conn
@@ -59,6 +64,7 @@ def register(state_cls: type[KnownSyncState]):
 @register(GOGKnownState)
 class GOGWriter(KnownStateWriter[GOGKnownState]):
     STATE = GOGKnownState
+    FILLS = ("gog_catalog",)
 
     async def write(self) -> GOGKnownState:
         state = await super().write()
@@ -69,6 +75,7 @@ class GOGWriter(KnownStateWriter[GOGKnownState]):
 @register(PSNKnownState)
 class PSNWriter(KnownStateWriter[PSNKnownState]):
     STATE = PSNKnownState
+    FILLS = ("psn_games_missing_trophy_details",)
 
     async def write(self) -> PSNKnownState:
         state = await super().write()
@@ -92,22 +99,37 @@ def writer_for(platform_cls: type[Platform]) -> type[KnownStateWriter[Any]]:
         ) from None
 
 
-def _validate_writers() -> None:
-    """Boot check, both directions: every non-base KNOWN_STATE of a registered
-    platform has a writer, and every writer serves a registered platform's state.
+def _validate_writers(platforms: dict, writers: dict) -> None:
+    """Boot check: every non-base KNOWN_STATE of a registered platform has a
+    writer, every writer serves a registered platform's state, and each writer
+    declares filling exactly its state's extra fields.
     """
-    declared = {cls.KNOWN_STATE for cls in PLATFORMS.values()} - {KnownSyncState}
-    missing = declared - set(_WRITERS)
-    orphan = set(_WRITERS) - declared
+    declared = {cls.KNOWN_STATE for cls in platforms.values()} - {KnownSyncState}
+    missing = declared - set(writers)
+    orphan = set(writers) - declared
     if missing or orphan:
         raise RuntimeError(
             "KnownStateWriter registry mismatch: no writer for "
             f"{sorted(c.__name__ for c in missing)}, orphan writer(s) for "
             f"{sorted(c.__name__ for c in orphan)}"
         )
+    for state_cls, writer_cls in writers.items():
+        if writer_cls.STATE is not state_cls:
+            raise RuntimeError(
+                f"KnownStateWriter {writer_cls.__name__} is registered for "
+                f"{state_cls.__name__} but its STATE is {writer_cls.STATE.__name__}"
+            )
+        filled = set(writer_cls.FILLS)
+        expected = {f.name for f in fields(state_cls)} - {"earned_counts"}
+        if filled != expected:
+            raise RuntimeError(
+                f"KnownStateWriter {writer_cls.__name__} fills {sorted(filled)}, but "
+                f"{state_cls.__name__} declares {sorted(expected)}; "
+                f"mismatch: {sorted(filled ^ expected)}"
+            )
 
 
-_validate_writers()
+_validate_writers(PLATFORMS, _WRITERS)
 
 
 async def build_fetch_known(conn, platform: str, linked_account_id: int) -> KnownSyncState:

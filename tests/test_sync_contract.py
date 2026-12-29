@@ -1,8 +1,9 @@
 """Tests for the extended #102 fetch contract (KnownSyncState, maintenance
 actions, credential rotation, library removals, gog client ids).
 
-The contract pieces live on Platform (app/platforms/base.py) and the
-repositories (app/db/repositories/sync.py); these tests pin them with a stub
+The contract pieces live on Platform (app/platforms/base.py), with the
+known-state read side in app/db/repositories/known_state.py and the persist
+side in app/db/repositories/sync.py; these tests pin them with a stub
 platform so every seam — run_platform_sync maintenance ordering, build_fetch_known's
 platform-declared extras, persist_sync_result's dedupe/removal/client-id writes —
 is verified against a real database without any HTTP.
@@ -57,10 +58,11 @@ class _StubPlatform(Platform):
 def stub_platform(monkeypatch):
     """Make the stub resolvable by build_fetch_known.
 
-    build_fetch_known instantiates the registered platform's KNOWN_STATE, so
-    an unregistered key is a KeyError — deliberately louder than a silent
-    empty state. A stub that runs through run_platform_sync has to be in the
-    registry for the duration of the test.
+    build_fetch_known resolves the platform's writer via writer_for
+    (app/db/repositories/known_state.py), so an unregistered key is a
+    KeyError — deliberately louder than a silent empty state. A stub that runs
+    through run_platform_sync has to be in the registry for the duration of
+    the test.
     """
     from app.platforms import PLATFORMS
 
