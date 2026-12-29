@@ -5,6 +5,10 @@ parsing functions that have caused real bugs before (e.g. Epic's date
 parsing) so a future refactor can't silently break them.
 """
 
+import httpx
+import pytest
+
+from app.platforms import psn_auth
 from app.platforms.psn_auth import _extract_query_param
 from app.platforms.epic import _cover, _parse_date
 
@@ -17,6 +21,38 @@ def test_extract_query_param_finds_code():
 def test_extract_query_param_missing_key_returns_none():
     url = "https://example.com/redirect?foo=bar"
     assert _extract_query_param(url, "code") is None
+
+
+async def test_psn_token_exchange_failure_never_echoes_the_body(monkeypatch):
+    """The token endpoint's body is the credential itself on success, and the
+    routers hand str(RuntimeError) back verbatim as an HTTP 400 detail — only
+    the status and the OAuth error fields may surface."""
+    sentinel = "stub-token-body-sentinel"
+    token_body = {
+        "error": "invalid_grant",
+        "error_description": "Authorization code expired",
+        "access_token": sentinel,
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(302, headers={"location": "com.scee.psxandroid.scecompcall://redirect?code=stub-code"})
+        assert request.url.path.endswith("/oauth/token")
+        return httpx.Response(400, json=token_body)
+
+    def _make_client(**_kw):
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(psn_auth, "make_client", _make_client)
+
+    with pytest.raises(RuntimeError) as excinfo:
+        await psn_auth.exchange_npsso("stub-npsso-token")
+
+    message = str(excinfo.value)
+    assert "HTTP 400" in message
+    assert "invalid_grant" in message
+    assert "Authorization code expired" in message
+    assert sentinel not in message
 
 
 def test_epic_cover_prefers_wide_then_tall_then_thumbnail():

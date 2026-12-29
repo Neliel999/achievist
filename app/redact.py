@@ -11,8 +11,9 @@ Two callers share it:
 Four layers, applied in this order:
 
 1. **Known values** — the caller's own secrets (an account's credentials), every
-   configured secret in app/config.py, and the server-side token files
-   (Xbox/PSN, see `runtime_secret_values`), replaced literally. This is
+   configured secret in app/config.py, and — for callers that pass
+   `runtime_secret_values()` as extras, as the log buffer does once per read —
+   the server-side token files (Xbox/PSN), replaced literally. This is
    the layer that matters most, because parameter *names* are not reliable:
    RetroAchievements sends its key as ``?y=``, Guild Wars 2 as ``?access_token=``,
    Steam as ``?key=`` — and UI-entered credentials can appear in a log line
