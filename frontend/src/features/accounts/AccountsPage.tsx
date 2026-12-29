@@ -122,6 +122,7 @@ export function AccountsPage() {
                     </button>
                     <button
                       onClick={() => disconnect(acct.id, platformLabel(schema.key))}
+                      aria-label={`Disconnect ${platformLabel(schema.key)} account`}
                       className="ml-auto inline-flex items-center rounded-lg border border-line bg-ink-800 px-2.5 py-1.5 text-xs text-red-400 transition hover:bg-red-950/40"
                     >
                       <Trash2 size={13} />
