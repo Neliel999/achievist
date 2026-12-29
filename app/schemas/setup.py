@@ -1,7 +1,7 @@
 """Response models for the sign-in flow routes (app/routers/setup.py).
 
-Shapes mirror the hand-maintained interfaces in frontend/src/api.ts
-(XboxSetupResponse, XboxSetupPollResponse, inline gog types).
+The frontend consumes these shapes through the generated types
+(frontend/src/api/schema.d.ts, aliased in frontend/src/types.ts).
 
 XboxSetupPollResponse is one model for two wire shapes — {"status": "pending"}
 vs the full "done" body — so the poll route declares
