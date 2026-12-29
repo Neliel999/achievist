@@ -306,15 +306,16 @@ async def test_persist_receives_dedupe_iff_declared(monkeypatch, maintenance, ex
 
 
 @pytest.mark.parametrize("bogus_action", ["not_a_real_action", "delete_everything"])
-async def test_unknown_maintenance_action_raises_before_any_repository_call(monkeypatch, bogus_action):
-    events: list[tuple] = []
-    _patch_repositories(monkeypatch, events)
-    platform = _StubPlatform(
-        events,
-        maintenance=("replace_other_accounts", bogus_action),
-    )
+def test_unknown_maintenance_action_fails_at_import_time(bogus_action):
+    """Since the declaration-hygiene level, unknown SYNC_MAINTENANCE names are
+    rejected when PLATFORMS is built (app/platforms/__init__.py::
+    validate_platform_maintenance) — a typo is a boot failure, not a recurring
+    per-account outage inside the sync transaction. run_platform_sync itself
+    no longer re-validates per account."""
+    from app.platforms import validate_platform_maintenance
 
-    with pytest.raises(ValueError, match=bogus_action):
-        await sync.run_platform_sync(platform, _ACCOUNT, object())
+    class _BadPlatform(_StubPlatform):
+        SYNC_MAINTENANCE = ("replace_other_accounts", bogus_action)
 
-    assert events == []
+    with pytest.raises(RuntimeError, match=bogus_action):
+        validate_platform_maintenance({"bad": _BadPlatform})

@@ -27,21 +27,36 @@ if TYPE_CHECKING:
     from app.platforms.base import KnownSyncState, SyncResult
 
 
+# KnownSyncState extras a platform can declare via Platform.KNOWN_EXTRAS:
+# extra name -> (KnownSyncState field, async repository reader taking
+# (conn, linked_account_id)). A platform's declaration names the generic extra
+# here; shared code never branches on platform keys.
+KNOWN_EXTRA_READERS = {
+    "placeholder_games": (
+        "psn_games_missing_trophy_details",
+        get_psn_games_missing_trophy_details,
+    ),
+    "stored_catalog": ("gog_catalog", list_gog_catalog),
+}
+
+
 async def build_fetch_known(conn, platform: str, linked_account_id: int) -> "KnownSyncState":
     """The DB-known state one platform's fetch() needs (see KnownSyncState).
 
-    earned_counts is standard; the psn/gog extras are filled in only for the
-    platform whose repositories own those reads — the reads are
+    earned_counts is standard; any extras declared in the platform class's
+    KNOWN_EXTRAS are filled in via KNOWN_EXTRA_READERS — the reads are
     platform-specific, so their orchestration is too. Platform modules never
     call this: the sync layer does, before fetch().
     """
+    from app.platforms import PLATFORMS
     from app.platforms.base import KnownSyncState
 
     state = KnownSyncState(earned_counts=await get_earned_counts(conn, linked_account_id))
-    if platform == "psn":
-        state.psn_games_missing_trophy_details = await get_psn_games_missing_trophy_details(conn, linked_account_id)
-    elif platform == "gog":
-        state.gog_catalog = await list_gog_catalog(conn)
+    platform_cls = PLATFORMS.get(platform)
+    extras = platform_cls.KNOWN_EXTRAS if platform_cls is not None else ()
+    for extra in extras:
+        field_name, reader = KNOWN_EXTRA_READERS[extra]
+        setattr(state, field_name, await reader(conn, linked_account_id))
     return state
 
 

@@ -53,8 +53,8 @@ class KnownSyncState:
 
     Built by the sync layer (app/db/repositories/sync.py::build_fetch_known)
     so platform modules never touch the database. earned_counts is standard
-    for every platform; the two extras are filled in only for the platform
-    whose repositories own them (psn, gog) — a fetch() never reads a key its
+    for every platform; the extras are filled in only for the platforms that
+    declare them in Platform.KNOWN_EXTRAS — a fetch() never reads a key its
     platform didn't populate.
     """
     # {platform_app_id: {earned, stored}} — last sync's per-game progress
@@ -62,8 +62,9 @@ class KnownSyncState:
     # psn: platform_app_ids whose stored achievements still carry placeholder
     # names — those games are re-fetched even when nothing new was earned.
     psn_games_missing_trophy_details: set[str] = field(default_factory=set)
-    # gog: {app_id: {gog_client_id, name, icon_url}} for every stored gog
-    # platform_game — lets the fetch skip the gogdb round-trips it already did.
+    # gog: {app_id: {gog_client_id, name, icon_url}} for this account's stored
+    # gog platform_games — lets the fetch skip the gogdb round-trips it already
+    # did.
     gog_catalog: dict[str, dict] = field(default_factory=dict)
 
 
@@ -96,8 +97,9 @@ class ProgressReporter:
 
 # The maintenance actions the sync layer knows how to run around a platform's
 # fetch/persist cycle (app/sync.py::run_platform_sync maps them to repository
-# calls — SQL never lives in platform modules). A SYNC_MAINTENANCE entry
-# outside this set fails the registry tests loudly instead of no-op'ing.
+# calls — SQL never lives in platform modules). An entry outside this set
+# fails at import time (app/platforms/__init__.py validates the registry) and
+# in the registry tests instead of no-op'ing.
 SYNC_MAINTENANCE_ACTIONS = frozenset({
     # Delete this user's other linked accounts for the platform (stale rows
     # from an older account keying); keeps the current external_id.
@@ -144,6 +146,11 @@ class Platform(ABC):
     # as a class attribute per the #101 platform-facts rule, so adding a
     # platform never edits shared code paths.
     SYNC_MAINTENANCE: tuple[str, ...] = ()
+    # KnownSyncState extras build_fetch_known() fills in before fetch(),
+    # named from app/db/repositories/sync.py's KNOWN_EXTRA_READERS mapping
+    # (issue #102). Generic names — shared code never branches on platform
+    # keys; a platform whose fetch() needs an extra declares it here.
+    KNOWN_EXTRAS: tuple[str, ...] = ()
 
     @staticmethod
     def cred(account: dict, key: str, default=None):

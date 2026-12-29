@@ -189,6 +189,7 @@ class GOGPlatform(Platform):
     # One account per platform per user: drop the stale fixed-id "gog" row left
     # by the old Exophase-based connect; repair pre-Exophase gog rows.
     SYNC_MAINTENANCE = ("replace_other_accounts", "repair_legacy_gog_rows")
+    KNOWN_EXTRAS = ("stored_catalog",)
 
     async def fetch(self, account: dict, known: KnownSyncState,
                     progress: ProgressReporter) -> SyncResult:

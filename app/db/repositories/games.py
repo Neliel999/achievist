@@ -77,15 +77,20 @@ async def get_platform_game_by_key(conn, platform: str, platform_app_id: str) ->
         "FROM platform_games WHERE platform = %s AND platform_app_id = %s",
         platform, platform_app_id,
     )
-async def list_gog_catalog(conn) -> dict[str, dict]:
-    """Every stored gog platform_game keyed by app_id, with the fields gog's
-    fetch() reuses when the row already carries a client id (issue #102's
-    KnownSyncState.gog_catalog) — the batched form of
-    get_platform_game_by_key("gog", ...) over the whole library."""
+async def list_gog_catalog(conn, linked_account_id: int) -> dict[str, dict]:
+    """This account's stored gog platform_games keyed by app_id, with the
+    fields gog's fetch() reuses when the row already carries a client id
+    (issue #102's KnownSyncState.gog_catalog) — the batched per-account form
+    of get_platform_game_by_key("gog", ...) over the account's library."""
     rows = await fetch(
         conn,
-        "SELECT platform_app_id, name, icon_url, gog_client_id "
-        "FROM platform_games WHERE platform = 'gog'",
+        """
+        SELECT pg.platform_app_id, pg.name, pg.icon_url, pg.gog_client_id
+        FROM platform_games pg
+        JOIN user_games ug ON ug.platform_game_id = pg.id
+        WHERE pg.platform = 'gog' AND ug.linked_account_id = %s
+        """,
+        linked_account_id,
     )
     return {r["platform_app_id"]: {
         "gog_client_id": r["gog_client_id"], "name": r["name"], "icon_url": r["icon_url"],

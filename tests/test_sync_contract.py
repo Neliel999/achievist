@@ -4,7 +4,7 @@ actions, credential rotation, library removals, gog client ids).
 The contract pieces live on Platform (app/platforms/base.py) and the
 repositories (app/db/repositories/sync.py); these tests pin them with a stub
 platform so every seam — run_platform_sync maintenance ordering, build_fetch_known's
-platform-keyed extras, persist_sync_result's dedupe/removal/client-id writes —
+platform-declared extras, persist_sync_result's dedupe/removal/client-id writes —
 is verified against a real database without any HTTP.
 """
 
@@ -191,7 +191,14 @@ async def test_build_fetch_known_fills_platform_extras(db_conn):
     ach_id = await upsert_achievement(db_conn, pg_id, "1", "Trophy 1", None, None, None, None)
     await upsert_user_achievement(db_conn, linked_id, ach_id, False, None)
     await upsert_user_game(db_conn, linked_id, pg_id, 0, 0, 1, None)
+    # gog's catalog is per linked account: own the game on a gog account, and
+    # give another gog account a game that must not leak into this snapshot.
+    gog_linked_id = await upsert_linked_account(db_conn, user["id"], "gog", "gid")
     gog_pg = await _upg(db_conn, "gog", "77", "GOG Game", None, 0)
+    await upsert_user_game(db_conn, gog_linked_id, gog_pg, 0, 0, 0, None)
+    other_gog_linked_id = await upsert_linked_account(db_conn, user["id"], "gog", "other-gid")
+    other_gog_pg = await _upg(db_conn, "gog", "88", "Other GOG Game", None, 0)
+    await upsert_user_game(db_conn, other_gog_linked_id, other_gog_pg, 0, 0, 0, None)
     from app.db.repositories.games import set_gog_client_id
     await set_gog_client_id(db_conn, gog_pg, "gog-cid")
 
@@ -199,7 +206,7 @@ async def test_build_fetch_known_fills_platform_extras(db_conn):
     assert psn_state.psn_games_missing_trophy_details == {"NPWR0001"}
     assert psn_state.earned_counts  # earned-count snapshot loaded too
 
-    gog_state = await build_fetch_known(db_conn, "gog", linked_id)
+    gog_state = await build_fetch_known(db_conn, "gog", gog_linked_id)
     assert gog_state.gog_catalog == {
         "77": {"gog_client_id": "gog-cid", "name": "GOG Game", "icon_url": None},
     }

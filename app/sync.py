@@ -38,7 +38,7 @@ from app.db.repositories.repair import (
 )
 from app.db.repositories.sync import build_fetch_known, persist_sync_result
 from app.platforms import PLATFORMS
-from app.platforms.base import SYNC_MAINTENANCE_ACTIONS, Platform, ProgressReporter
+from app.platforms.base import Platform, ProgressReporter
 from app.redact import scrub
 
 log = logging.getLogger(__name__)
@@ -63,12 +63,6 @@ async def run_platform_sync(platform: "Platform", account: dict, conn, progress:
     the sync bookkeeping below.
     """
     maintenance = platform.SYNC_MAINTENANCE
-    unknown = set(maintenance) - SYNC_MAINTENANCE_ACTIONS
-    if unknown:
-        raise ValueError(
-            f"{type(platform).__name__}.SYNC_MAINTENANCE has unknown action(s) "
-            f"{sorted(unknown)}; known actions: {sorted(SYNC_MAINTENANCE_ACTIONS)}"
-        )
 
     external_id = await platform.external_id_for(account)
     linked_id = await upsert_linked_account(conn, account["user_id"], platform.KEY, external_id)
