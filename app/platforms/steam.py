@@ -2,11 +2,15 @@ import asyncio
 from datetime import datetime, timezone
 
 from app import config
-from app.db.repositories.accounts import upsert_linked_account
-from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from app.http import make_client
-from app.platforms.base import Platform
+from app.platforms.base import (
+    KnownSyncState,
+    Platform,
+    ProgressReporter,
+    SyncedAchievement,
+    SyncedGame,
+    SyncResult,
+)
 
 _BASE = "https://api.steampowered.com"
 
@@ -23,13 +27,12 @@ class SteamPlatform(Platform):
          "help": "Get one at steamcommunity.com/dev/apikey"},
     ]
 
-    async def sync(self, account: dict, conn) -> None:
+    async def fetch(self, account: dict, known: KnownSyncState,
+                    progress: ProgressReporter) -> SyncResult:
         steam_id = account["external_id"]
         key = self.cred(account, "api_key", config.STEAM_API_KEY)
         delay = config.REQUEST_DELAY_SECONDS
-
-        linked_id = await upsert_linked_account(conn, account["user_id"], "steam", steam_id)
-        earned_cache = await get_earned_counts(conn, linked_id)
+        result = SyncResult(games=[])
 
         async with make_client() as client:
             resp = await client.get(
@@ -45,7 +48,7 @@ class SteamPlatform(Platform):
             games = resp.json().get("response", {}).get("games", [])
 
             for game in games:
-                self._inc("games_seen")
+                progress.inc("games_seen")
                 app_id = str(game["appid"])
                 name = game.get("name", f"App {app_id}")
                 icon_hash = game.get("img_icon_url", "")
@@ -67,31 +70,35 @@ class SteamPlatform(Platform):
                 )
 
                 if ach_resp.status_code != 200:
-                    pg_id = await upsert_platform_game(
-                        conn, "steam", app_id, name, icon_url, 0
-                    )
-                    await upsert_user_game(conn, linked_id, pg_id, playtime, 0, 0, last_played)
+                    result.games.append(SyncedGame(
+                        platform_app_id=app_id, name=name, icon_url=icon_url,
+                        total_achievements=0, earned=0,
+                        playtime_minutes=playtime, last_played_at=last_played,
+                    ))
                     continue
 
                 ach_data = ach_resp.json().get("playerstats", {})
                 if not ach_data.get("success"):
-                    pg_id = await upsert_platform_game(conn, "steam", app_id, name, icon_url, 0)
-                    await upsert_user_game(conn, linked_id, pg_id, playtime, 0, 0, last_played)
+                    result.games.append(SyncedGame(
+                        platform_app_id=app_id, name=name, icon_url=icon_url,
+                        total_achievements=0, earned=0,
+                        playtime_minutes=playtime, last_played_at=last_played,
+                    ))
                     continue
 
                 achievements = ach_data.get("achievements", [])
                 total = len(achievements)
                 earned = sum(1 for a in achievements if a.get("achieved"))
 
-                pg_id = await upsert_platform_game(
-                    conn, "steam", app_id, name, icon_url, total
+                synced = SyncedGame(
+                    platform_app_id=app_id, name=name, icon_url=icon_url,
+                    total_achievements=total, earned=earned,
+                    playtime_minutes=playtime, last_played_at=last_played,
                 )
-                await upsert_user_game(
-                    conn, linked_id, pg_id, playtime, earned, total, last_played
-                )
+                result.games.append(synced)
 
                 # Skip detail fetch if earned count hasn't changed
-                cached = earned_cache.get(app_id)
+                cached = known.earned_counts.get(app_id)
                 if cached and cached["earned"] == earned:
                     continue
 
@@ -121,22 +128,20 @@ class SteamPlatform(Platform):
                         global_map[ga["name"]] = ga["percent"]
 
                 for ach in achievements:
-                    self._inc("achievements_synced")
+                    progress.inc("achievements_synced")
                     api_name = ach["apiname"]
                     schema = schema_map.get(api_name, {})
-                    ach_id = await upsert_achievement(
-                        conn,
-                        pg_id,
-                        api_name,
-                        schema.get("displayName") or api_name,
-                        schema.get("description"),
-                        schema.get("icon"),
-                        None,
-                        global_map.get(api_name),
-                    )
                     unlocked_at = None
                     if ach.get("unlocktime"):
                         unlocked_at = datetime.fromtimestamp(ach["unlocktime"], tz=timezone.utc)
-                    await upsert_user_achievement(
-                        conn, linked_id, ach_id, bool(ach.get("achieved")), unlocked_at
-                    )
+                    synced.achievements.append(SyncedAchievement(
+                        platform_ach_id=api_name,
+                        name=schema.get("displayName") or api_name,
+                        description=schema.get("description"),
+                        icon_url=schema.get("icon"),
+                        rarity_pct=global_map.get(api_name),
+                        unlocked=bool(ach.get("achieved")),
+                        unlocked_at=unlocked_at,
+                    ))
+
+        return result
