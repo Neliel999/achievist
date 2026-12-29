@@ -1130,7 +1130,7 @@ export interface paths {
          *     list — indistinguishable from "this account genuinely has nothing here"
          *     unless you know to doubt it. linked_accounts.external_id *is* the xuid
          *     for xbox (every account is keyed by xuid, gamertag or not — see
-         *     XboxPlatform.sync), so the right one can be looked up instead of assumed.
+         *     XboxPlatform.external_id_for), so the right one can be looked up instead of assumed.
          *     Pass ?xuid= explicitly to check a specific account anyway (e.g. one that
          *     doesn't currently have a user_games row for this title).
          */

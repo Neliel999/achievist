@@ -16,17 +16,31 @@ from app.db.repositories.achievements import upsert_achievement
 from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from app.db.repositories.users import create_user
 from app.platforms import psn
-from app.platforms.psn import PSNPlatform
+from app.platforms.base import ProgressReporter
+from app.platforms.psn import PSNKnownState, PSNPlatform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 ACCOUNT = "4242"
 GAME = "NPWR00001_00"
+GAME_2 = "NPWR00002_00"
+
+_PSN_ACCOUNT = {"user_id": 1, "external_id": "someone", "credentials": {}}
 
 TROPHY_TITLE = {
     "npCommunicationId": GAME,
     "trophyTitleName": "Cool Game",
     "trophyTitleIconUrl": "https://icon/game.png",
     "trophyTitlePlatform": "PS4",
+    "definedTrophies": {"bronze": 1, "silver": 1, "gold": 0, "platinum": 0},
+    "earnedTrophies": {"bronze": 1, "silver": 0, "gold": 0, "platinum": 0},
+}
+
+TROPHY_TITLE_2 = {
+    "npCommunicationId": GAME_2,
+    "trophyTitleName": "Second Game",
+    "trophyTitleIconUrl": "https://icon/game2.png",
+    "trophyTitlePlatform": "PS5",
     "definedTrophies": {"bronze": 1, "silver": 1, "gold": 0, "platinum": 0},
     "earnedTrophies": {"bronze": 1, "silver": 0, "gold": 0, "platinum": 0},
 }
@@ -105,20 +119,29 @@ def psn_api(monkeypatch):
     monkeypatch.setattr(psn, "get_access_token", fake_token)
     monkeypatch.setattr(psn.config, "REQUEST_DELAY_SECONDS", 0)
     psn._trophy_sets_by_title.clear()
-    real_async_client = httpx.AsyncClient
 
     def install(handler):
         monkeypatch.setattr(
-            httpx, "AsyncClient", lambda **kw: real_async_client(transport=httpx.MockTransport(handler))
+            psn, "make_client",
+            lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         )
 
     yield install
     psn._trophy_sets_by_title.clear()
 
 
+async def _fetch(psn_api, handler, known=None, sink=None):
+    psn_api(handler)
+    sink = {} if sink is None else sink
+    result = await PSNPlatform().fetch(
+        _PSN_ACCOUNT, known or PSNKnownState(), ProgressReporter(sink),
+    )
+    return result, sink
+
+
 async def _sync(conn) -> int:
     user = await create_user(conn, "parent", "x")
-    await PSNPlatform().sync({"external_id": "someone", "user_id": user["id"]}, conn)
+    await run_platform_sync(PSNPlatform(), {"external_id": "someone", "user_id": user["id"]}, conn)
     await conn.commit()
     return await upsert_linked_account(conn, user["id"], "psn", "someone")
 
@@ -150,6 +173,170 @@ def test_play_minutes_parses_psn_durations():
     assert psn._play_minutes("PT0S") == 0
     assert psn._play_minutes(None) == 0
     assert psn._play_minutes("garbage") == 0
+
+
+async def test_fetch_paginates_trophy_titles(psn_api):
+    calls = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        path = request.url.path
+        calls.append((path, params))
+        if path == "/userProfile/v1/users/someone/profile2":
+            return httpx.Response(200, json={"profile": {"accountId": ACCOUNT}})
+        if path == f"/api/trophy/v1/users/{ACCOUNT}/trophyTitles":
+            offset = int(params["offset"])
+            page = [TROPHY_TITLE, TROPHY_TITLE_2][offset:offset + 1]
+            return httpx.Response(200, json={"trophyTitles": page, "totalItemCount": 2})
+        if path == f"/api/gamelist/v2/users/{ACCOUNT}/titles":
+            return httpx.Response(200, json={"titles": [], "totalItemCount": 0})
+        if path in (
+            f"/api/trophy/v1/users/{ACCOUNT}/npCommunicationIds/{GAME}/trophyGroups/all/trophies",
+            f"/api/trophy/v1/users/{ACCOUNT}/npCommunicationIds/{GAME_2}/trophyGroups/all/trophies",
+        ):
+            return httpx.Response(200, json={"trophies": EARNED})
+        if path in (
+            f"/api/trophy/v1/npCommunicationIds/{GAME}/trophyGroups/all/trophies",
+            f"/api/trophy/v1/npCommunicationIds/{GAME_2}/trophyGroups/all/trophies",
+        ):
+            return httpx.Response(200, json={"trophies": DETAILS})
+        raise AssertionError(f"unexpected request: {request.url}")
+
+    result, sink = await _fetch(psn_api, handler)
+
+    assert [g.platform_app_id for g in result.games] == [GAME, GAME_2]
+    assert [g.name for g in result.games] == ["Cool Game", "Second Game"]
+    assert [g.psn_console for g in result.games] == ["PS4", "PS5"]
+    assert [len(g.achievements) for g in result.games] == [2, 2]
+    offsets = [
+        int(params["offset"]) for path, params in calls
+        if path == f"/api/trophy/v1/users/{ACCOUNT}/trophyTitles"
+    ]
+    assert offsets == [0, 1]
+    services = {
+        params["npServiceName"] for path, params in calls
+        if "/npCommunicationIds/" in path and "fields" in params
+    }
+    assert services == {"trophy", "trophy2"}
+    assert sink == {"games_seen": 2, "achievements_synced": 4}
+
+
+async def test_fetch_maps_playtime_from_game_list(psn_api):
+    result, _ = await _fetch(psn_api, _handler())
+
+    game = result.games[0]
+    # Both regional releases count; the collection and the unrecognised title don't.
+    assert game.playtime_minutes == (12 * 60 + 30) + 65
+    assert game.last_played_at == datetime(2026, 10, 25, 21, 15, 30, 120000, tzinfo=timezone.utc)
+    assert psn._trophy_sets_by_title == {
+        "CUSA00001_00": [GAME],
+        "CUSA00002_00": [GAME],
+        "CUSA00003_00": ["NPWR00010_00", "NPWR00011_00"],
+    }
+
+
+async def test_fetch_skips_unchanged_trophies(psn_api):
+    calls = []
+    base = _handler()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return base(request)
+
+    known = PSNKnownState(earned_counts={GAME: {"earned": 1, "stored": 2}})
+    result, sink = await _fetch(psn_api, handler, known=known)
+
+    game = result.games[0]
+    assert game.total_achievements == 2
+    assert game.earned == 1
+    assert game.achievements == []  # empty = "leave stored achievements alone"
+    assert not [p for p in calls if f"/npCommunicationIds/{GAME}/" in p]
+    assert sink == {"games_seen": 1}  # achievements_synced must NOT tick on a skip
+
+
+@pytest.mark.parametrize("cached", [
+    {"earned": 0, "stored": 2},  # earned changed
+    {"earned": 1, "stored": 1},  # stored below total
+    {"earned": 1, "stored": 0},  # never stored details
+])
+async def test_fetch_resyncs_when_cached_counts_dont_match(psn_api, cached):
+    known = PSNKnownState(earned_counts={GAME: cached})
+    result, sink = await _fetch(psn_api, _handler(), known=known)
+
+    assert len(result.games[0].achievements) == 2
+    assert sink == {"games_seen": 1, "achievements_synced": 2}
+
+
+async def test_fetch_missing_details_override_is_not_skipped(psn_api):
+    calls = []
+    base = _handler()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return base(request)
+
+    known = PSNKnownState(
+        earned_counts={GAME: {"earned": 1, "stored": 2}},
+        psn_games_missing_trophy_details={GAME},
+    )
+    result, sink = await _fetch(psn_api, handler, known=known)
+
+    assert [a.name for a in result.games[0].achievements] == ["First Steps", "Seasoned"]
+    assert f"/api/trophy/v1/users/{ACCOUNT}/npCommunicationIds/{GAME}/trophyGroups/all/trophies" in calls
+    assert f"/api/trophy/v1/npCommunicationIds/{GAME}/trophyGroups/all/trophies" in calls
+    assert sink == {"games_seen": 1, "achievements_synced": 2}
+
+
+async def test_fetch_maps_trophies_and_console(psn_api):
+    result, sink = await _fetch(psn_api, _handler())
+
+    game = result.games[0]
+    assert game.platform_app_id == GAME
+    assert game.name == "Cool Game"
+    assert game.icon_url == "https://icon/game.png"
+    assert game.total_achievements == 2
+    assert game.earned == 1
+    assert game.psn_console == "PS4"
+    assert [(a.platform_ach_id, a.name, a.description, a.icon_url, a.points,
+             a.rarity_pct, a.unlocked, a.unlocked_at) for a in game.achievements] == [
+        ("0", "First Steps", "Finish the tutorial", "https://icon/0.png", 15,
+         55.5, True, datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc)),
+        ("1", "Seasoned", "Beat the game on Hard", "https://icon/1.png", 30,
+         10.1, False, None),
+    ]
+    assert sink == {"games_seen": 1, "achievements_synced": 2}
+
+
+async def test_fetch_keeps_placeholder_names_when_details_fail(psn_api):
+    base = _handler()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"/api/trophy/v1/npCommunicationIds/{GAME}/trophyGroups/all/trophies":
+            return httpx.Response(500, json={"error": "boom"})
+        return base(request)
+
+    result, sink = await _fetch(psn_api, handler)
+
+    achievements = result.games[0].achievements
+    assert [(a.platform_ach_id, a.name, a.description, a.icon_url) for a in achievements] == [
+        ("0", "Trophy 0", None, None),
+        ("1", "Trophy 1", None, None),
+    ]
+    assert [a.points for a in achievements] == [15, 30]
+    assert [a.unlocked for a in achievements] == [True, False]
+    assert sink == {"games_seen": 1, "achievements_synced": 2}
+
+
+async def test_fetch_raises_when_trophies_are_private(psn_api):
+    base = _handler()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"/api/trophy/v1/users/{ACCOUNT}/trophyTitles":
+            return httpx.Response(403, json={"error": {"message": "Forbidden"}})
+        return base(request)
+
+    with pytest.raises(RuntimeError, match="PlayStation profile 'someone' has trophies set to private"):
+        await _fetch(psn_api, handler)
 
 
 @requires_db
@@ -196,7 +383,7 @@ async def test_sync_repairs_trophies_stored_without_details(psn_api, db_conn):
     for trophy_id in ("0", "1"):
         await upsert_achievement(db_conn, pg_id, trophy_id, f"Trophy {trophy_id}", None, None, 15, None)
 
-    await PSNPlatform().sync({"external_id": "someone", "user_id": user["id"]}, db_conn)
+    await run_platform_sync(PSNPlatform(), {"external_id": "someone", "user_id": user["id"]}, db_conn)
 
     assert [t["name"] for t in await _trophies(db_conn)] == ["First Steps", "Seasoned"]
 
@@ -221,6 +408,59 @@ async def test_sync_finds_account_by_search_when_profile_lookup_is_refused(psn_a
 
     assert [t["name"] for t in await _trophies(db_conn)] == ["First Steps", "Seasoned"]
     assert (await _user_game(db_conn, linked_id))["earned_achievements"] == 1
+
+
+@requires_db
+async def test_run_platform_sync_persists_sync_result(psn_api, db_conn):
+    psn_api(_handler())
+    user = await create_user(db_conn, "adapter", "x")
+    account = {"user_id": user["id"], "external_id": "someone", "credentials": {}}
+    platform = PSNPlatform()
+    progress = {}
+
+    await run_platform_sync(platform, account, db_conn, progress)
+
+    linked = await fetchrow(
+        db_conn, "SELECT id, external_id FROM linked_accounts WHERE platform = 'psn'",
+    )
+    assert linked["external_id"] == "someone"
+    pg = await fetchrow(
+        db_conn,
+        "SELECT id, name, psn_console, total_achievements FROM platform_games "
+        "WHERE platform = 'psn' AND platform_app_id = %s",
+        GAME,
+    )
+    assert pg["name"] == "Cool Game"
+    assert pg["psn_console"] == "PS4"
+    assert pg["total_achievements"] == 2
+    ug = await fetchrow(
+        db_conn,
+        "SELECT earned_achievements, total_achievements, playtime_minutes FROM user_games "
+        "WHERE linked_account_id = %s AND platform_game_id = %s",
+        linked["id"], pg["id"],
+    )
+    assert ug["earned_achievements"] == 1
+    assert ug["total_achievements"] == 2
+    assert ug["playtime_minutes"] == (12 * 60 + 30) + 65
+    achievements = await fetch(
+        db_conn,
+        "SELECT platform_ach_id, name, points FROM achievements "
+        "WHERE platform_game_id = %s ORDER BY platform_ach_id",
+        pg["id"],
+    )
+    assert [(a["platform_ach_id"], a["name"], a["points"]) for a in achievements] == [
+        ("0", "First Steps", 15),
+        ("1", "Seasoned", 30),
+    ]
+    unlocks = await fetch(
+        db_conn,
+        "SELECT ua.unlocked FROM user_achievements ua "
+        "JOIN achievements a ON a.id = ua.achievement_id "
+        "WHERE ua.linked_account_id = %s ORDER BY a.platform_ach_id",
+        linked["id"],
+    )
+    assert [u["unlocked"] for u in unlocks] == [True, False]
+    assert progress == {"games_seen": 1, "achievements_synced": 2}
 
 
 def test_normalize_console():

@@ -16,6 +16,7 @@ Every secret below is a throwaway stub.
 import httpx
 
 from app import sync
+from app.platforms.base import KnownSyncState, SyncResult
 from app.redact import scrub
 from app.sync import SyncService
 
@@ -131,7 +132,13 @@ async def test_sync_failure_scrubs_all_three_sinks(monkeypatch):
         return httpx.Response(401, request=request)
 
     class _FailingSteam:
-        async def sync(self, account, conn):
+        KEY = "steam"
+        SYNC_MAINTENANCE = ()
+
+        async def external_id_for(self, account):
+            return account["external_id"]
+
+        async def fetch(self, account, known, progress):
             # Same path a real sync takes: httpx builds the message (and puts
             # the request URL, key included, in it) inside raise_for_status().
             async with httpx.AsyncClient(transport=httpx.MockTransport(unauthorized)) as client:
@@ -141,6 +148,7 @@ async def test_sync_failure_scrubs_all_three_sinks(monkeypatch):
                 except httpx.HTTPStatusError as exc:
                     assert _STUB_STEAM_KEY in str(exc), "fixture must reproduce the leak"
                     raise
+            return SyncResult(games=[])
 
     class _Pool:
         def connection(self):
@@ -165,9 +173,33 @@ async def test_sync_failure_scrubs_all_three_sinks(monkeypatch):
     async def fake_finish_sync_run(conn, run_id, status="ok", detail=None):
         run_calls.append((run_id, status, detail))
 
+    async def fake_upsert_linked_account(conn, user_id, platform, external_id):
+        return 1
+
+    async def fake_build_fetch_known(conn, platform, linked_account_id):
+        return KnownSyncState()
+
+    async def fake_persist_sync_result(conn, platform, linked_account_id, result, *, dedupe=False):
+        return None
+
+    async def fake_set_account_credentials(conn, account_id, credentials):
+        return None
+
+    async def fake_delete_other_accounts_for_platform(conn, user_id, platform, keep_external_id):
+        return None
+
+    async def fake_repair_legacy_gog_exophase_rows(conn, linked_account_id):
+        return None
+
     monkeypatch.setattr(sync, "start_sync_run", fake_start_sync_run)
     monkeypatch.setattr(sync, "set_account_status", fake_set_account_status)
     monkeypatch.setattr(sync, "finish_sync_run", fake_finish_sync_run)
+    monkeypatch.setattr(sync, "upsert_linked_account", fake_upsert_linked_account)
+    monkeypatch.setattr(sync, "build_fetch_known", fake_build_fetch_known)
+    monkeypatch.setattr(sync, "persist_sync_result", fake_persist_sync_result)
+    monkeypatch.setattr(sync, "set_account_credentials", fake_set_account_credentials)
+    monkeypatch.setattr(sync, "delete_other_accounts_for_platform", fake_delete_other_accounts_for_platform)
+    monkeypatch.setattr(sync, "repair_legacy_gog_exophase_rows", fake_repair_legacy_gog_exophase_rows)
     monkeypatch.setattr(sync, "PLATFORMS", {"steam": _FailingSteam})
     service = SyncService()
 
