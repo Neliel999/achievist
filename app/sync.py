@@ -23,14 +23,22 @@ from datetime import datetime, timezone
 
 from app.db import get_pool
 from app.db.repositories.accounts import (
+    delete_other_accounts_for_platform,
     finish_sync_run,
     list_all_accounts,
+    set_account_credentials,
     set_account_status,
     start_sync_run,
+    upsert_linked_account,
 )
 from app.db.repositories.achievements import unlocks_since
-from app.db.repositories.repair import repair_wrongly_locked_xbox_360_achievements
+from app.db.repositories.repair import (
+    repair_legacy_gog_exophase_rows,
+    repair_wrongly_locked_xbox_360_achievements,
+)
+from app.db.repositories.sync import build_fetch_known, persist_sync_result
 from app.platforms import PLATFORMS
+from app.platforms.base import SYNC_MAINTENANCE_ACTIONS, Platform, ProgressReporter
 from app.redact import scrub
 
 log = logging.getLogger(__name__)
@@ -40,6 +48,45 @@ log = logging.getLogger(__name__)
 # restart is fine — this is a live notification feed, not a record of
 # truth (that's user_achievements).
 UNLOCK_EVENTS_MAX = 300
+
+
+async def run_platform_sync(platform: "Platform", account: dict, conn, progress: dict | None = None) -> None:
+    """One account's platform sync, end to end (issue #102's final shape).
+
+    Resolves the linked-account identity, runs the platform's declared
+    SYNC_MAINTENANCE actions, builds the DB-known state, calls fetch() and
+    persists the SyncResult through the repositories — all inside the
+    caller's transaction (the sync service's). This is the successor of the
+    transitional Platform.sync adapter, which every platform used while the
+    #102 migration was in flight; the repositories are imported at module
+    level so tests can monkeypatch this module's names, like they do for
+    the sync bookkeeping below.
+    """
+    maintenance = platform.SYNC_MAINTENANCE
+    unknown = set(maintenance) - SYNC_MAINTENANCE_ACTIONS
+    if unknown:
+        raise ValueError(
+            f"{type(platform).__name__}.SYNC_MAINTENANCE has unknown action(s) "
+            f"{sorted(unknown)}; known actions: {sorted(SYNC_MAINTENANCE_ACTIONS)}"
+        )
+
+    external_id = await platform.external_id_for(account)
+    linked_id = await upsert_linked_account(conn, account["user_id"], platform.KEY, external_id)
+    # Maintenance actions, in the order the pre-#102 platform bodies ran them
+    # (gog: account cleanup then legacy repair). Everything below shares the
+    # caller's transaction, so placement within it cannot change the outcome.
+    if "replace_other_accounts" in maintenance:
+        await delete_other_accounts_for_platform(conn, account["user_id"], platform.KEY, external_id)
+    if "repair_legacy_gog_rows" in maintenance:
+        await repair_legacy_gog_exophase_rows(conn, linked_id)
+    known = await build_fetch_known(conn, platform.KEY, linked_id)
+    result = await platform.fetch(account, known, ProgressReporter(progress))
+    if result.credentials and account.get("id"):
+        await set_account_credentials(conn, account["id"], result.credentials)
+    await persist_sync_result(
+        conn, platform.KEY, linked_id, result,
+        dedupe="dedupe_achievements" in maintenance,
+    )
 
 
 class SyncService:
@@ -204,8 +251,7 @@ class SyncService:
             async with pool.connection() as conn:
                 run_id = await start_sync_run(conn, plat, account.get("id"))
                 worker = platform_cls()
-                worker._progress = progress
-                await worker.sync(account, conn)
+                await run_platform_sync(worker, account, conn, progress)
                 if run_id:
                     await finish_sync_run(conn, run_id)
                 # Only look for "new" unlocks if this account has synced

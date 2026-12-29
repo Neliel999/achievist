@@ -18,6 +18,7 @@ from app.db.repositories.users import create_user
 from app.platforms import psn
 from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.psn import PSNPlatform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 ACCOUNT = "4242"
@@ -140,7 +141,7 @@ async def _fetch(psn_api, handler, known=None, sink=None):
 
 async def _sync(conn) -> int:
     user = await create_user(conn, "parent", "x")
-    await PSNPlatform().sync({"external_id": "someone", "user_id": user["id"]}, conn)
+    await run_platform_sync(PSNPlatform(), {"external_id": "someone", "user_id": user["id"]}, conn)
     await conn.commit()
     return await upsert_linked_account(conn, user["id"], "psn", "someone")
 
@@ -382,7 +383,7 @@ async def test_sync_repairs_trophies_stored_without_details(psn_api, db_conn):
     for trophy_id in ("0", "1"):
         await upsert_achievement(db_conn, pg_id, trophy_id, f"Trophy {trophy_id}", None, None, 15, None)
 
-    await PSNPlatform().sync({"external_id": "someone", "user_id": user["id"]}, db_conn)
+    await run_platform_sync(PSNPlatform(), {"external_id": "someone", "user_id": user["id"]}, db_conn)
 
     assert [t["name"] for t in await _trophies(db_conn)] == ["First Steps", "Seasoned"]
 
@@ -410,15 +411,14 @@ async def test_sync_finds_account_by_search_when_profile_lookup_is_refused(psn_a
 
 
 @requires_db
-async def test_sync_adapter_persists_sync_result(psn_api, db_conn):
+async def test_run_platform_sync_persists_sync_result(psn_api, db_conn):
     psn_api(_handler())
     user = await create_user(db_conn, "adapter", "x")
     account = {"user_id": user["id"], "external_id": "someone", "credentials": {}}
     platform = PSNPlatform()
     progress = {}
-    platform._progress = progress
 
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn, progress)
 
     linked = await fetchrow(
         db_conn, "SELECT id, external_id FROM linked_accounts WHERE platform = 'psn'",

@@ -5,7 +5,7 @@ fetch() takes the account, the earned-count snapshot from last sync ("known")
 and a progress reporter, and returns a SyncResult. HTTP is injected by
 replacing the module's make_client with one built on httpx.MockTransport —
 recorded request/response shapes only, no network, no database. The last
-test exercises the transitional Platform.sync adapter against a real database.
+test exercises run_platform_sync against a real database.
 """
 
 import httpx
@@ -17,6 +17,7 @@ from app.db.repositories.users import create_user
 from app.platforms import guildwars2 as gw2
 from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.guildwars2 import GuildWars2Platform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 _ACCOUNT = {
@@ -152,7 +153,7 @@ async def test_fetch_raises_when_unconfigured(monkeypatch):
 
 
 @requires_db
-async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
+async def test_run_platform_sync_persists_sync_result(monkeypatch, db_conn):
     handler, _ = _routes()
     _patch_http(monkeypatch, handler)
     user = await create_user(db_conn, "gw2tester", "x")
@@ -160,8 +161,7 @@ async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
 
     platform = GuildWars2Platform()
     progress = {}
-    platform._progress = progress
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn, progress)
 
     linked = await fetchrow(
         db_conn, "SELECT la.id FROM linked_accounts la WHERE la.platform = 'guildwars2'",

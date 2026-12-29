@@ -1,11 +1,9 @@
 """Persist a platform SyncResult (issue #102).
 
 The platform layer fetches and returns data; this module — part of the db
-layer's write side — is the only place a SyncResult becomes SQL. Transitional
-home: the `Platform.sync` adapter in app/platforms/base.py calls it today so
-unmigrated platforms keep working; once every platform implements fetch(), the
-sync service calls this directly in its own transaction and the adapter goes
-away.
+layer's write side — is the only place a SyncResult becomes SQL. Called by
+app/sync.py::run_platform_sync inside the sync service's transaction;
+platform modules never call it.
 """
 
 from typing import TYPE_CHECKING
@@ -41,7 +39,7 @@ async def build_fetch_known(conn, platform: str, linked_account_id: int) -> "Kno
 
     state = KnownSyncState(earned_counts=await get_earned_counts(conn, linked_account_id))
     if platform == "psn":
-        state.psn_games_missing_trophy_details = await get_psn_games_missing_trophy_details(conn)
+        state.psn_games_missing_trophy_details = await get_psn_games_missing_trophy_details(conn, linked_account_id)
     elif platform == "gog":
         state.gog_catalog = await list_gog_catalog(conn)
     return state
