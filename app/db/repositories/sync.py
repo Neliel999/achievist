@@ -1,79 +1,28 @@
 """Persist a platform SyncResult (issue #102).
 
-The platform layer fetches and returns data; this module — part of the db
-layer's write side — is the only place a SyncResult becomes SQL. Called by
+The platform layer fetches and returns data; this module — the db layer's
+write side — is the only place a SyncResult becomes SQL. Called by
 app/sync.py::run_platform_sync inside the sync service's transaction;
-platform modules never call it.
+platform modules never call it. The read side (the DB-known state handed to
+fetch()) lives in app/db/repositories/known_state.py.
 """
 
-from dataclasses import fields
 from typing import TYPE_CHECKING
 
 from app.db.repositories.achievements import (
     dedupe_stored_achievements,
-    get_earned_counts,
     upsert_achievement,
     upsert_user_achievement,
 )
 from app.db.repositories.games import (
-    get_psn_games_missing_trophy_details,
-    list_gog_catalog,
     remove_user_game,
     set_gog_client_id,
     upsert_platform_game,
     upsert_user_game,
 )
-from app.platforms import PLATFORMS
-from app.platforms.base import KnownSyncState
 
 if TYPE_CHECKING:
     from app.platforms.base import SyncResult
-
-
-# Readers for KnownSyncState extra fields, keyed by the dataclass field name.
-# Validated at import (below): every key must be an extra field of some
-# registered platform's KNOWN_STATE and every such field must have a reader —
-# a mismatch is a boot failure, not a per-account sync error.
-EXTRA_READERS = {
-    "psn_games_missing_trophy_details": get_psn_games_missing_trophy_details,
-    "gog_catalog": list_gog_catalog,
-}
-
-
-def _validate_known_state_readers(platforms: dict) -> None:
-    declared = {
-        f.name
-        for cls in platforms.values()
-        for f in fields(cls.KNOWN_STATE)
-    } - {"earned_counts"}
-    missing = declared - set(EXTRA_READERS)
-    unknown = set(EXTRA_READERS) - declared
-    if missing or unknown:
-        raise RuntimeError(
-            f"KnownSyncState extra reader mismatch: no reader for {sorted(missing)}, "
-            f"reader(s) for undeclared field(s) {sorted(unknown)}; "
-            f"EXTRA_READERS keys: {sorted(EXTRA_READERS)}"
-        )
-
-
-_validate_known_state_readers(PLATFORMS)
-
-
-async def build_fetch_known(conn, platform: str, linked_account_id: int) -> KnownSyncState:
-    """The DB-known state one platform's fetch() needs (see Platform.KNOWN_STATE).
-
-    earned_counts is standard; every extra field declared on the platform's
-    KNOWN_STATE subclass is filled from EXTRA_READERS. Platform modules never
-    call this: the sync layer does, before fetch().
-    """
-    state = PLATFORMS[platform].KNOWN_STATE(
-        earned_counts=await get_earned_counts(conn, linked_account_id),
-    )
-    for f in fields(state):
-        reader = EXTRA_READERS.get(f.name)
-        if reader is not None:
-            setattr(state, f.name, await reader(conn, linked_account_id))
-    return state
 
 
 async def persist_sync_result(conn, platform: str, linked_account_id: int,

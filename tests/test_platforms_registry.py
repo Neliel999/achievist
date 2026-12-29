@@ -60,7 +60,7 @@ def test_platform_sync_maintenance_validation_rejects_unknown_action():
 def test_platform_known_state_is_a_known_sync_state(key, cls):
     # fetch() reads DB-known state off Platform.KNOWN_STATE's instance, so the
     # declaration must be a KnownSyncState subclass — build_fetch_known
-    # instantiates it and fills its fields through EXTRA_READERS.
+    # instantiates it through the writer registered for that class.
     assert isinstance(cls.KNOWN_STATE, type), (
         f"{cls.__name__}.KNOWN_STATE must be a KnownSyncState subclass, "
         f"got {cls.KNOWN_STATE!r}"
@@ -70,13 +70,23 @@ def test_platform_known_state_is_a_known_sync_state(key, cls):
     )
 
 
-def test_known_state_reader_validation_rejects_undeclared_field():
-    # The registry build runs this at import time next to
-    # validate_platform_maintenance: a KNOWN_STATE extra field without a
-    # reader must be a boot failure, not an empty field during sync.
+@pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))
+def test_platform_known_state_has_a_writer(key, cls):
+    # build_fetch_known resolves a writer by KNOWN_STATE type (no string
+    # table), so every platform's declaration must map to a writer whose
+    # STATE is exactly that class — the base class included.
+    from app.db.repositories.known_state import writer_for
+
+    assert writer_for(cls).STATE is cls.KNOWN_STATE
+
+
+def test_writer_for_rejects_state_without_a_registered_writer():
+    # The writer registry validates itself at import time: a platform that
+    # declares a KNOWN_STATE subclass with no writer must fail loudly instead
+    # of silently handing fetch() a state with unset extras.
     from dataclasses import dataclass, field
 
-    from app.db.repositories.sync import _validate_known_state_readers
+    from app.db.repositories.known_state import writer_for
 
     @dataclass
     class _UndeclaredState(KnownSyncState):
@@ -87,8 +97,8 @@ def test_known_state_reader_validation_rejects_undeclared_field():
         LABEL = "Bad"
         KNOWN_STATE = _UndeclaredState
 
-    with pytest.raises(RuntimeError, match="not_a_real_extra"):
-        _validate_known_state_readers({"bad": _BadPlatform})
+    with pytest.raises(RuntimeError, match="_UndeclaredState"):
+        writer_for(_BadPlatform)
 
 
 @pytest.mark.parametrize("key,cls", list(PLATFORMS.items()))

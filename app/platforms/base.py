@@ -51,7 +51,7 @@ class SyncedGame:
 class KnownSyncState:
     """The DB-known state a fetch() needs before it can decide what to re-read.
 
-    Built by the sync layer (app/db/repositories/sync.py::build_fetch_known)
+    Built by the sync layer (app/db/repositories/known_state.py::build_fetch_known)
     so platform modules never touch the database. earned_counts is standard
     for every platform; a platform whose fetch() needs more declares its own
     fields on a subclass in its module and names it in Platform.KNOWN_STATE.
@@ -139,10 +139,10 @@ class Platform(ABC):
     # platform never edits shared code paths.
     SYNC_MAINTENANCE: tuple[str, ...] = ()
     # The KnownSyncState subclass fetch() receives (issue #102), built by
-    # app/db/repositories/sync.py::build_fetch_known. A platform whose fetch()
-    # needs more than earned_counts declares the extra fields on a subclass in
-    # its own module and names it here; the db layer fills every field that has
-    # a registered reader (EXTRA_READERS), validated at import time — so a
+    # app/db/repositories/known_state.py::build_fetch_known. A platform whose
+    # fetch() needs more than earned_counts declares the extra fields on a
+    # subclass in its own module and names it here; the db layer builds it
+    # through that state's registered writer, validated at import time — so a
     # fetch() structurally cannot read a key its platform didn't declare.
     KNOWN_STATE: type[KnownSyncState] = KnownSyncState
 
@@ -186,7 +186,7 @@ class Platform(ABC):
         """Pull data for `account` from the platform. No DB, no SQL.
 
         `known` is the DB-known state (KnownSyncState, built by
-        app/db/repositories/sync.py::build_fetch_known) — the input to the
+        app/db/repositories/known_state.py::build_fetch_known) — the input to the
         skip-unchanged-games optimization, so the fetch can skip per-game
         detail round-trips without touching the database.
         """

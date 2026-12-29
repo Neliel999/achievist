@@ -21,7 +21,8 @@ from app.db.repositories.games import (
     upsert_platform_game,
     upsert_user_game,
 )
-from app.db.repositories.sync import build_fetch_known, persist_sync_result
+from app.db.repositories.known_state import build_fetch_known
+from app.db.repositories.sync import persist_sync_result
 from app.db.repositories.users import create_user
 from app.platforms.base import (
     KnownSyncState,
