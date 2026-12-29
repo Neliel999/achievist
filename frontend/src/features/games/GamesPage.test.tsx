@@ -80,7 +80,7 @@ function SearchProbe() {
   return null;
 }
 
-function renderGames(suggestions: GroupingSuggestion[] = [], client?: QueryClient) {
+function renderGames(suggestions: GroupingSuggestion[] = [], client?: QueryClient, initialEntry = "/") {
   vi.mocked(api.accounts).mockResolvedValue([{ id: 1, platform: "steam" }] as never);
   vi.mocked(api.psnConsoles).mockResolvedValue({ consoles: [] });
   vi.mocked(api.groupGames).mockResolvedValue({ canonical_game_id: 9 });
@@ -90,7 +90,7 @@ function renderGames(suggestions: GroupingSuggestion[] = [], client?: QueryClien
   const QueryWrapper = createQueryWrapper(client);
   return render(
     <QueryWrapper>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <ToastProvider>
           <SearchProbe />
           <GamesPage summary={null} />
@@ -169,12 +169,11 @@ function gamesPage(page: number, total: number, prefix: string, idBase: number):
   };
 }
 
-// The view mode is persisted to localStorage and the scroll-restore marker to
-// sessionStorage; clear both so one test's state can't leak into the next
-// test's initial render (the restore effect reads sessionStorage on mount).
+// The scroll-restore marker lives in sessionStorage; clear it so one test's
+// state can't leak into the next test's initial render (the restore effect
+// reads sessionStorage on mount).
 beforeEach(() => {
   vi.clearAllMocks();
-  localStorage.clear();
   sessionStorage.clear();
   observers.length = 0;
   globalThis.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver;
@@ -423,6 +422,23 @@ describe("GamesPage toolbar toggles", () => {
     expect(screen.queryByText("No games match your filters.")).not.toBeInTheDocument();
   });
 
+  it("clears the console filter when switching platform away from psn", async () => {
+    vi.mocked(api.games).mockResolvedValue({ total: 2, page: 1, page_size: 24, games: [deckItem, lone] });
+    renderGames([], undefined, "/?platform=psn&console=PS5");
+    await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
+
+    // completion select [0], platform select [1]
+    const platformSelect = screen.getAllByRole("combobox")[1];
+    fireEvent.change(platformSelect, { target: { value: "steam" } });
+    await waitFor(() => expect(currentSearch).not.toContain("console"));
+    // Pre-existing react-router 7.18.7 quirk (issue #261): useSearchParams passes a
+    // render-time snapshot to the functional updater, so the two synchronous writes
+    // in the platform handler don't chain — the platform write is lost when the
+    // console param is cleared in the same event. Identical pre-refactor (verified
+    // against 254de5a). Update this assertion when #261 lands the atomic writer.
+    expect(currentSearch).toBe("?platform=psn");
+  });
+
   it("exposes the sort tabs as a named group with aria-pressed on each option", async () => {
     setup();
     await screen.findByLabelText(`${platformLabel("gog")!} 80%`);
@@ -450,8 +466,13 @@ describe("GamesPage toolbar toggles", () => {
     expect(list.getAttribute("aria-pressed")).toBe("false");
 
     fireEvent.click(list);
+    await waitFor(() => expect(currentSearch).toBe("?view=list"));
     expect(within(group).getByRole("button", { name: "List view" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(group).getByRole("button", { name: "Grid view" }).getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(grid);
+    await waitFor(() => expect(currentSearch).toBe("?view=grid"));
+    expect(within(group).getByRole("button", { name: "Grid view" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   // Back-button restore: a saved scroll marker for the CURRENT filters makes
