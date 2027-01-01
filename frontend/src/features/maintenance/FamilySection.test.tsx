@@ -66,18 +66,20 @@ describe("FamilySection", () => {
     expect(screen.getByText("Could not load family accounts.")).toBeInTheDocument();
   });
 
-  it("disables the add button until the username is non-blank and the password is 8+ characters", () => {
+  it("disables the add button when the password is under 8 characters", () => {
     const props = setup({ username: "alice", password: "short" });
     expect(screen.getByRole("button", { name: /add family member/i })).toBeDisabled();
     expect(props.onAddUser).not.toHaveBeenCalled();
+  });
 
+  it("disables the add button when the username is blank", () => {
     setup({ username: "   ", password: "longenough" });
-    const blankUsername = screen.getAllByRole("button", { name: /add family member/i });
-    expect(blankUsername[blankUsername.length - 1]).toBeDisabled();
+    expect(screen.getByRole("button", { name: /add family member/i })).toBeDisabled();
+  });
 
+  it("enables the add button with a non-blank username and an 8+ character password", () => {
     setup({ username: "alice", password: "longenough" });
-    const valid = screen.getAllByRole("button", { name: /add family member/i });
-    expect(valid[valid.length - 1]).toBeEnabled();
+    expect(screen.getByRole("button", { name: /add family member/i })).toBeEnabled();
   });
 
   it("shows the creating state and disables the add button while creating", () => {
