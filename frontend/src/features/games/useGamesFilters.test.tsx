@@ -79,6 +79,13 @@ describe("useGamesFilters", () => {
     expect(result.current.search).toBe("?view=list");
   });
 
+  it("applies multiple param writes atomically so one is not lost", () => {
+    const { result } = renderFilters("/games?platform=psn&console=PS5");
+
+    act(() => result.current.filters.setParams({ platform: "steam", console: "" }));
+    expect(result.current.search).toBe("?platform=steam");
+  });
+
   it("debounces the search value fed into the fetch params", () => {
     vi.useFakeTimers();
     try {

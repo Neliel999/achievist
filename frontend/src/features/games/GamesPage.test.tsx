@@ -430,13 +430,7 @@ describe("GamesPage toolbar toggles", () => {
     // completion select [0], platform select [1]
     const platformSelect = screen.getAllByRole("combobox")[1];
     fireEvent.change(platformSelect, { target: { value: "steam" } });
-    await waitFor(() => expect(currentSearch).not.toContain("console"));
-    // Pre-existing react-router 7.18.7 quirk (issue #261): useSearchParams passes a
-    // render-time snapshot to the functional updater, so the two synchronous writes
-    // in the platform handler don't chain — the platform write is lost when the
-    // console param is cleared in the same event. Identical pre-refactor (verified
-    // against 254de5a). Update this assertion when #261 lands the atomic writer.
-    expect(currentSearch).toBe("?platform=psn");
+    await waitFor(() => expect(currentSearch).toBe("?platform=steam"));
   });
 
   it("exposes the sort tabs as a named group with aria-pressed on each option", async () => {

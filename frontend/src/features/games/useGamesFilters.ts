@@ -31,16 +31,22 @@ export function useGamesFilters() {
     search: searchDebounced || undefined,
   };
 
-  function updateParam(key: string, value: string) {
+  function setParams(entries: Record<string, string>) {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        if (value) next.set(key, value);
-        else next.delete(key);
+        for (const [k, v] of Object.entries(entries)) {
+          if (v) next.set(k, v);
+          else next.delete(k);
+        }
         return next;
       },
       { replace: true },
     );
+  }
+
+  function updateParam(key: string, value: string) {
+    setParams({ [key]: value });
   }
 
   return {
@@ -54,5 +60,6 @@ export function useGamesFilters() {
     filterParams,
     filterKey: searchParams.toString(),
     updateParam,
+    setParams,
   };
 }
