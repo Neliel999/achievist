@@ -154,7 +154,7 @@ function FamilySection() {
           <label className="sr-only" htmlFor="family-display-name">Display name (optional)</label>
           <input
             id="family-display-name"
-            autoComplete="name"
+            autoComplete="nickname"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             placeholder="Display name (optional)"
