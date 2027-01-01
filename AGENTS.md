@@ -66,8 +66,22 @@ synced in via the rebase-stable procedure when they are relevant.
   bottom-up; when the parent merges and its branch is deleted, GitHub
   auto-retargets the child PR to dev — then force a fresh CI run
   (close+reopen or rerun), because a base retarget does not reliably
-  retrigger the pull_request event. Independent PRs still target dev.
+  retrigger the pull_request event. Independent PRs (outside a same-issue
+  set, next bullet) still target dev.
   (Verified on #220 stacked on #217.)
+- PR sets for one issue form a SINGLE stack: when several open PRs implement
+  slices of the same issue (e.g. per-page splits of #106), chain them into one
+  stack — each PR's base is the previous PR's head branch, bottom PR base dev —
+  even when the slices are technically independent. Retarget latecomers onto
+  the chain with `gh pr edit <n> --base <parent-branch>`. The stack fixes the
+  merge order (bottom-up, no intermediate rebases), keeps every diff scoped
+  to its own slice, and makes issue close-out one pass: merge the bottom PR,
+  then each child in turn (rerunning CI after each auto-retarget), and close
+  the issue when the top PR merges and every accepted slice has shipped — a
+  page consciously deferred elsewhere does not block the close (the fifth
+  #106 page, HomePage, is not in this chain; its disposition — split vs the
+  rewrite in PR #41 — is still open). (Verified on the #106 stack:
+  #272 → #273 → #280, bottom → top, retargeted after the fact.)
 - stable is PR-ONLY and accepts ONLY the promotion PR from dev: green checks
   enforced on origin/stable (backend, frontend, e2e, lockfiles,
   stable-pr-guard), and the stable-pr-guard check rejects any other head
