@@ -14,7 +14,7 @@ from pathlib import Path
 
 from app import config
 from app.auth import read_secret_file, save_secret_file
-from app.http import make_client
+from app.http import make_client, oauth_error_detail
 
 
 # Well-known public PSN "PlayStation App" OAuth client, used by the PSN API
@@ -68,7 +68,7 @@ async def exchange_npsso(npsso: str) -> None:
             auth=(_CLIENT_ID, _CLIENT_SECRET),
         )
         if token_resp.status_code != 200:
-            raise RuntimeError(f"PlayStation token exchange failed: HTTP {token_resp.status_code} — {token_resp.text[:200]}")
+            raise RuntimeError(f"PlayStation token exchange failed: {oauth_error_detail(token_resp)}")
         data = token_resp.json()
 
     refresh_token = data.get("refresh_token")
