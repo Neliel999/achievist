@@ -143,4 +143,12 @@ describe("MaintenancePage", () => {
 
     expect(await screen.findByText("logs unavailable")).toBeInTheDocument();
   });
+
+  it("gives the family-user inputs accessible names and names the remove button", async () => {
+    render(<MaintenancePage />, { wrapper: createQueryWrapper() });
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+    expect(screen.getByLabelText("Display name (optional)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password (8+ characters)")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Remove Alice" })).toBeInTheDocument();
+  });
 });

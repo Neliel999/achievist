@@ -87,7 +87,7 @@ describe("ConnectModal Xbox sign-in", () => {
     await tick(5000); // first poll round
     expect(mocked.xboxSetupPoll).toHaveBeenCalledWith(DEVICE_CODE);
     expect(mocked.xboxSetupPoll).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(EXPIRED)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(EXPIRED);
     expect(screen.queryByText("Waiting for sign-in…")).not.toBeInTheDocument();
     expect(onConnected).not.toHaveBeenCalled();
 
