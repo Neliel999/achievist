@@ -34,3 +34,24 @@ def make_client(*, timeout: float | None = None, **kw) -> httpx.AsyncClient:
     if timeout is None:
         timeout = config.HTTP_TIMEOUT_SECONDS
     return httpx.AsyncClient(timeout=timeout, **kw)  # call-time lookup: legacy suites monkeypatch this
+
+
+def oauth_error_detail(resp) -> str:
+    """Status code plus the OAuth error fields of a failed response — no body.
+
+    Token endpoints return the credential itself in a *successful* body
+    (access_token, refresh_token), and callers put these RuntimeError
+    messages straight into an HTTP 400 `detail` (app/routers/setup.py), so
+    resp.text must never reach a message. `error` and `error_description` are
+    the only fields worth surfacing, and they are the ones a user can act on.
+    """
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        body = {}
+    detail = " — ".join(
+        str(body[field]) for field in ("error", "error_description") if body.get(field)
+    )
+    return f"HTTP {resp.status_code}" + (f" — {detail}" if detail else "")

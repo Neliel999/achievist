@@ -21,7 +21,7 @@ from pathlib import Path
 
 from app import config
 from app.auth import read_secret_file, save_secret_file
-from app.http import make_client
+from app.http import make_client, oauth_error_detail
 
 
 _DEVICE_CODE_URL = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode"
@@ -50,27 +50,6 @@ class XboxTokens:
         return f"XBL3.0 x={self.user_hash};{self.xsts_token}"
 
 
-def _oauth_error_detail(resp) -> str:
-    """Status code plus the OAuth error fields of a failed response — no body.
-
-    Both URLs below are token endpoints: a *successful* body is the credential
-    itself (access_token, refresh_token). The routers put these RuntimeError
-    messages straight into an HTTP 400 `detail` (app/routers/setup.py), so
-    resp.text must never reach a message. `error` and `error_description` are
-    the only fields worth surfacing, and they are the ones a user can act on.
-    """
-    try:
-        body = resp.json()
-    except ValueError:
-        body = None
-    if not isinstance(body, dict):
-        body = {}
-    detail = " — ".join(
-        str(body[field]) for field in ("error", "error_description") if body.get(field)
-    )
-    return f"HTTP {resp.status_code}" + (f" — {detail}" if detail else "")
-
-
 async def start_device_flow() -> dict:
     """Start device code flow. Returns dict with user_code, verification_uri, device_code, interval."""
     if not _CLIENT_ID:
@@ -86,7 +65,7 @@ async def start_device_flow() -> dict:
             data={"client_id": _CLIENT_ID, "scope": _SCOPE},
         )
         if not resp.is_success:
-            raise RuntimeError(f"Device code request failed: {_oauth_error_detail(resp)}")
+            raise RuntimeError(f"Device code request failed: {oauth_error_detail(resp)}")
     return resp.json()
 
 
@@ -137,7 +116,7 @@ async def _get_ms_access_token(refresh_token: str) -> str:
             },
         )
         if not resp.is_success:
-            raise RuntimeError(f"Token refresh failed: {_oauth_error_detail(resp)}")
+            raise RuntimeError(f"Token refresh failed: {oauth_error_detail(resp)}")
         data = resp.json()
     new_refresh = data.get("refresh_token")
     if new_refresh and new_refresh != refresh_token:

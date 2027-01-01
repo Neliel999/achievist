@@ -7,7 +7,7 @@ import pathlib
 import httpx
 
 from app import config
-from app.http import make_client
+from app.http import make_client, oauth_error_detail
 
 
 def test_timeout_is_an_explicit_make_client_parameter():
@@ -52,3 +52,22 @@ def test_browser_ua_is_the_only_mozilla_literal_in_app():
     ]
     assert len(hits) == 1, hits
     assert hits[0].startswith("http.py:"), hits
+
+
+def test_oauth_error_detail_surfaces_only_status_and_oauth_fields():
+    resp = httpx.Response(
+        400,
+        json={
+            "error": "invalid_grant",
+            "error_description": "AADSTS70000: code expired.",
+            "access_token": "stub-access-token-do-not-leak",
+        },
+    )
+    detail = oauth_error_detail(resp)
+    assert detail == "HTTP 400 — invalid_grant — AADSTS70000: code expired."
+    assert "stub-access-token-do-not-leak" not in detail
+
+
+def test_oauth_error_detail_drops_bodies_that_are_not_json():
+    resp = httpx.Response(502, text="<html>upstream stub-gateway-body</html>")
+    assert oauth_error_detail(resp) == "HTTP 502"
