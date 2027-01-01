@@ -176,9 +176,9 @@ def test_the_masking_rule_is_not_vacuous():
     )
 
 
-def _sync_reads_account_credentials(platform_cls) -> bool:
-    """Whether the platform's own sync code touches the account credentials JSON."""
-    source = inspect.getsource(platform_cls.sync)
+def _fetch_reads_account_credentials(platform_cls) -> bool:
+    """Whether the platform's own fetch code touches the account credentials JSON."""
+    source = inspect.getsource(platform_cls.fetch)
     return "credentials" in source or ".cred(" in source
 
 
@@ -187,7 +187,7 @@ def _sync_reads_account_credentials(platform_cls) -> bool:
 )
 def test_oauth_platforms_declare_the_tokens_they_store(platform, platform_cls):
     """An oauth platform that keeps tokens in the account row must mask them."""
-    if not _sync_reads_account_credentials(platform_cls):
+    if not _fetch_reads_account_credentials(platform_cls):
         # Credentials live outside the account row (Xbox: server-side refresh
         # token in app/platforms/xbox_auth.py / XBOX_REFRESH_TOKEN), so there is no
         # per-account secret to declare.
@@ -203,9 +203,9 @@ def test_the_oauth_rule_is_not_vacuous():
     """Guard the check above: at least one oauth platform must exercise it."""
     assert OAUTH_PLATFORMS, "expected oauth platforms in PLATFORMS (gog, xbox)"
     assert any(
-        _sync_reads_account_credentials(cls) for cls in OAUTH_PLATFORMS.values()
+        _fetch_reads_account_credentials(cls) for cls in OAUTH_PLATFORMS.values()
     ), (
-        "no oauth platform's sync reads account credentials any more — the rule in "
+        "no oauth platform's fetch reads account credentials any more — the rule in "
         "test_oauth_platforms_declare_the_tokens_they_store is silently a no-op, "
         "so update it to match how oauth tokens are stored"
     )

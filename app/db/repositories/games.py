@@ -77,6 +77,24 @@ async def get_platform_game_by_key(conn, platform: str, platform_app_id: str) ->
         "FROM platform_games WHERE platform = %s AND platform_app_id = %s",
         platform, platform_app_id,
     )
+async def list_gog_catalog(conn, linked_account_id: int) -> dict[str, dict]:
+    """This account's stored gog platform_games keyed by app_id, with the
+    fields gog's fetch() reuses when the row already carries a client id
+    (issue #102's KnownSyncState.gog_catalog) — the batched per-account form
+    of get_platform_game_by_key("gog", ...) over the account's library."""
+    rows = await fetch(
+        conn,
+        """
+        SELECT pg.platform_app_id, pg.name, pg.icon_url, pg.gog_client_id
+        FROM platform_games pg
+        JOIN user_games ug ON ug.platform_game_id = pg.id
+        WHERE pg.platform = 'gog' AND ug.linked_account_id = %s
+        """,
+        linked_account_id,
+    )
+    return {r["platform_app_id"]: {
+        "gog_client_id": r["gog_client_id"], "name": r["name"], "icon_url": r["icon_url"],
+    } for r in rows}
 
 
 async def get_platform_game_platform_name(conn, platform_game_id: int) -> dict | None:
@@ -191,13 +209,17 @@ async def list_games_missing_hltb(conn) -> list[dict]:
         conn,
         "SELECT id, name FROM platform_games WHERE hltb_main IS NULL AND total_achievements > 0",
     )
-async def get_psn_games_missing_trophy_details(conn) -> set[str]:
+async def get_psn_games_missing_trophy_details(conn, linked_account_id: int) -> set[str]:
     """
-    npCommunicationIds of PSN games with trophies stored under a "Trophy <id>"
-    placeholder name. The PSN sync used to read trophies only from the
-    per-user endpoint, which carries earned status but no name, description
-    or icon, so every trophy it stored looked like this — and its "nothing
-    new earned" shortcut would otherwise leave them that way for good.
+    npCommunicationIds of THIS account's PSN games with trophies stored under
+    a "Trophy <id>" placeholder name. The PSN sync used to read trophies only
+    from the per-user endpoint, which carries earned status but no name,
+    description or icon, so every trophy it stored looked like this — and its
+    "nothing new earned" shortcut would otherwise leave them that way for
+    good. Scoped to the linked account since the #102 cutover: each account
+    re-fetches its own placeholder games, not every household member's (the
+    unscoped read only ever widened the re-fetch set, so this is a pure
+    narrowing with no behavior loss).
     """
     rows = await fetch(
         conn,
@@ -205,8 +227,12 @@ async def get_psn_games_missing_trophy_details(conn) -> set[str]:
         SELECT DISTINCT pg.platform_app_id
         FROM platform_games pg
         JOIN achievements a ON a.platform_game_id = pg.id
-        WHERE pg.platform = 'psn' AND a.name = 'Trophy ' || a.platform_ach_id
+        JOIN user_games ug ON ug.platform_game_id = pg.id
+        WHERE ug.linked_account_id = %s
+          AND pg.platform = 'psn'
+          AND a.name = 'Trophy ' || a.platform_ach_id
         """,
+        linked_account_id,
     )
     return {r["platform_app_id"] for r in rows}
 

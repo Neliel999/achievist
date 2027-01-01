@@ -37,22 +37,43 @@ class SyncedGame:
     playtime_minutes: int | None = None
     last_played_at: datetime | None = None
     # Platform-specific platform_games columns, only set by the platforms that
-    # have them (store_id: epic/gog; xbox_pfn/is_360: xbox; psn_console: psn).
+    # have them (store_id: epic/roblox; xbox_pfn/is_360: xbox; psn_console:
+    # psn; gog_client_id: gog, from gogdb build data or the stored row).
     store_id: str | None = None
     xbox_pfn: str | None = None
     is_360: bool | None = None
     psn_console: str | None = None
+    gog_client_id: str | None = None
     achievements: list[SyncedAchievement] = field(default_factory=list)
+
+
+@dataclass
+class KnownSyncState:
+    """The DB-known state a fetch() needs before it can decide what to re-read.
+
+    Built by the sync layer (app/db/repositories/known_state.py::build_fetch_known)
+    so platform modules never touch the database. earned_counts is standard
+    for every platform; a platform whose fetch() needs more declares its own
+    fields on a subclass in its module and names it in Platform.KNOWN_STATE.
+    """
+    # {platform_app_id: {earned, stored}} — last sync's per-game progress
+    earned_counts: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
 class SyncResult:
     """Everything one platform fetch produced for one account (issue #102)."""
     games: list[SyncedGame] = field(default_factory=list)
+    # Games that left the account's library since last sync (wargaming):
+    # persist removes their user_games rows.
+    removed_platform_app_ids: list[str] = field(default_factory=list)
+    # Rotated OAuth credentials (gog's refresh-token flow): the sync layer
+    # persists them onto the account row. None = nothing rotated.
+    credentials: dict | None = None
 
 
 class ProgressReporter:
-    """The progress handle fetch() gets instead of the private `_progress` dict.
+    """The progress handle fetch() gets instead of a private `_progress` dict.
 
     Wraps the sync service's per-account progress entry; `inc` bumps a counter
     ("games_seen", "achievements_synced") that the frontend polls live.
@@ -64,6 +85,24 @@ class ProgressReporter:
     def inc(self, key: str, amount: int = 1) -> None:
         if self._sink is not None:
             self._sink[key] = self._sink.get(key, 0) + amount
+
+
+# The maintenance actions the sync layer knows how to run around a platform's
+# fetch/persist cycle (app/sync.py::run_platform_sync maps them to repository
+# calls — SQL never lives in platform modules). An entry outside this set
+# fails at import time (app/platforms/__init__.py validates the registry) and
+# in the registry tests instead of no-op'ing.
+SYNC_MAINTENANCE_ACTIONS = frozenset({
+    # Delete this user's other linked accounts for the platform (stale rows
+    # from an older account keying); keeps the current external_id.
+    # gog, ea, ubisoft, googleplay.
+    "replace_other_accounts",
+    # One-time repair of pre-Exophase gog rows. gog.
+    "repair_legacy_gog_rows",
+    # Collapse duplicate achievement rows per persisted game (leftovers from
+    # before dedupe_awards() existed). exophase-backed platforms.
+    "dedupe_achievements",
+})
 
 
 class Platform(ABC):
@@ -93,13 +132,19 @@ class Platform(ABC):
     # IGDB platform ids used to filter cover search for this platform.
     # Empty = don't filter (multi-platform catalogs like RetroAchievements).
     IGDB_PLATFORM_IDS: tuple[int, ...] = ()
-
-    def __init__(self):
-        self._progress: dict | None = None
-
-    def _inc(self, key: str, amount: int = 1) -> None:
-        if self._progress is not None:
-            self._progress[key] = self._progress.get(key, 0) + amount
+    # Maintenance the sync layer runs around this platform's fetch/persist
+    # cycle (issue #102). Named actions from SYNC_MAINTENANCE_ACTIONS,
+    # mapped to repository calls in app/sync.py::run_platform_sync. Declared
+    # as a class attribute per the #101 platform-facts rule, so adding a
+    # platform never edits shared code paths.
+    SYNC_MAINTENANCE: tuple[str, ...] = ()
+    # The KnownSyncState subclass fetch() receives (issue #102), built by
+    # app/db/repositories/known_state.py::build_fetch_known. A platform whose
+    # fetch() needs more than earned_counts declares the extra fields on a
+    # subclass in its own module and names it here; the db layer builds it
+    # through that state's registered writer, validated at import time — so a
+    # fetch() structurally cannot read a key its platform didn't declare.
+    KNOWN_STATE: type[KnownSyncState] = KnownSyncState
 
     @staticmethod
     def cred(account: dict, key: str, default=None):
@@ -118,51 +163,33 @@ class Platform(ABC):
             "fields": cls.CONNECT_FIELDS,
         }
 
-    # ── Sync contract (issue #102) ────────────────────────────────────────────
-    # Migrated platforms implement fetch() and inherit sync() below, which
-    # persists the SyncResult through the repositories. Platforms still on the
-    # old contract override sync() directly and never see fetch(). Once every
-    # platform is migrated, sync() is removed and the sync service calls
-    # fetch() and persists the result in its own transaction.
+    # ── Sync contract (issue #102 — final shape) ──────────────────────────────
+    # A platform implements external_id_for() + fetch(); app/sync.py's
+    # run_platform_sync resolves the identity, runs SYNC_MAINTENANCE, builds
+    # the known state, calls fetch() and persists the SyncResult through the
+    # repositories. Platform modules never touch the database.
 
-    def external_id_for(self, account: dict) -> str:
+    async def external_id_for(self, account: dict) -> str:
         """The linked-account identity for `account`.
 
-        Pure credential lookup, no HTTP: the sync service resolves this before
-        fetching so the earned-count snapshot ("known") passed to fetch() is
-        keyed to the account that will actually be persisted. Fixed-identity
-        platforms and most form platforms just use the stored external_id;
-        RetroAchievements falls back to the API-key owner's username.
+        Resolved before fetching so the known-state snapshot passed to
+        fetch() is keyed to the account that will actually be persisted.
+        The default is a pure credential lookup (the stored external_id);
+        platforms whose identity needs IO override it — Xbox resolves its
+        XUID via the token exchange / gamertag lookup and caches the tokens
+        for fetch() on the instance.
         """
         return account["external_id"]
 
-    async def fetch(self, account: dict, known: dict[str, dict],
+    async def fetch(self, account: dict, known: KnownSyncState,
                     progress: ProgressReporter) -> SyncResult:
         """Pull data for `account` from the platform. No DB, no SQL.
 
-        `known` is the account's stored earned-count snapshot
-        ({platform_app_id: {earned, stored}}, app/db/achievements.get_earned_counts)
-        — the input to the skip-unchanged-games optimization, so the fetch can
-        skip per-game detail round-trips without touching the database.
+        `known` is the DB-known state (KnownSyncState, built by
+        app/db/repositories/known_state.py::build_fetch_known) — the input to the
+        skip-unchanged-games optimization, so the fetch can skip per-game
+        detail round-trips without touching the database.
         """
         raise NotImplementedError(
-            f"{type(self).__name__} implements the legacy sync() contract; "
-            "migrate it to fetch() (issue #102)"
+            f"{type(self).__name__} must implement fetch() (issue #102)"
         )
-
-    async def sync(self, account: dict, conn) -> None:
-        """Legacy entry point kept working during the #102 migration.
-
-        fetch() + persist through the repositories, inside the caller's
-        transaction (the sync service's). Unchanged from the pre-#102 behavior
-        except that the platform module itself no longer writes SQL.
-        """
-        from app.db.repositories.achievements import get_earned_counts
-        from app.db.repositories.accounts import upsert_linked_account
-        from app.db.repositories.sync import persist_sync_result
-
-        external_id = self.external_id_for(account)
-        linked_id = await upsert_linked_account(conn, account["user_id"], self.KEY, external_id)
-        known = await get_earned_counts(conn, linked_id)
-        result = await self.fetch(account, known, ProgressReporter(self._progress))
-        await persist_sync_result(conn, self.KEY, linked_id, result)

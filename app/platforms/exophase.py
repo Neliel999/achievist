@@ -1,12 +1,20 @@
 import asyncio
 import re
 import logging
+from datetime import datetime
 from html.parser import HTMLParser
 
 import httpx
 
-from app.db.repositories.achievements import dedupe_stored_achievements
+from app import config
 from app.http import BROWSER_UA, make_client
+from app.platforms.base import (
+    KnownSyncState,
+    ProgressReporter,
+    SyncResult,
+    SyncedAchievement,
+    SyncedGame,
+)
 
 log = logging.getLogger(__name__)
 
@@ -429,32 +437,24 @@ class ExophaseService:
                 if slug and icon_path:
                     icons[slug] = f"{_IMG_BASE}{icon_path}"
         return icons
-
-    async def sync_environment(
-        self, worker, conn, platform_key: str, account: dict,
-    ) -> None:
+    async def fetch_environment(
+        self, platform_key: str, account: dict, known: KnownSyncState,
+        progress: ProgressReporter,
+    ) -> SyncResult:
         """
-        Shared sync body for any platform whose real data comes from Exophase's
-        public per-player API rather than its own (EA and Ubisoft both landed
-        here after their own unofficial APIs proved unreliable/low-value —
-        see each platform module's docstring for specifics). `worker` is the
-        calling Platform instance, used for its `_inc` progress counter.
+        Shared fetch body for any platform whose real data comes from
+        Exophase's public per-player API rather than its own (EA, Ubisoft and
+        Google Play all landed here after their own APIs proved unreliable or
+        too heavy — see each platform module's docstring for specifics).
 
         The service's player_id/access_token are this account's own Exophase
         credentials (each family member can set their own via the account's
-        connect form); platform modules fall back to the server-wide
+        connect form); callers fall back to the server-wide
         EXOPHASE_PLAYER_ID/ACCESS_TOKEN env vars when a user hasn't set their
-        own.
+        own. Returns the HTTP + parse half only; all DB writes belong to the
+        sync layer (app/sync.py::run_platform_sync -> persist_sync_result),
+        including the SYNC_MAINTENANCE actions the platforms declare.
         """
-        from datetime import datetime
-
-        from app import config
-        from app.db.repositories.accounts import delete_other_accounts_for_platform, upsert_linked_account
-        from app.db.repositories.achievements import (
-            get_earned_counts, upsert_achievement, upsert_user_achievement,
-        )
-        from app.db.repositories.games import upsert_platform_game, upsert_user_game
-
         if not self.player_id or not self.access_token:
             raise RuntimeError(
                 f"Exophase player id / access token not configured — {platform_key} sync needs "
@@ -462,13 +462,6 @@ class ExophaseService:
                 "EXOPHASE_PLAYER_ID/EXOPHASE_ACCESS_TOKEN env vars."
             )
         delay = config.REQUEST_DELAY_SECONDS
-
-        linked_id = await upsert_linked_account(conn, account["user_id"], platform_key, account["external_id"])
-        # Collapse any stray duplicate row left behind by a previous, differently
-        # keyed version of this platform (e.g. Ubisoft used to be keyed by the
-        # user's real username; this always uses the fixed connect-time id).
-        await delete_other_accounts_for_platform(conn, account["user_id"], platform_key, account["external_id"])
-        earned_cache = await get_earned_counts(conn, linked_id)
 
         async with make_client() as client:
             games = await self.fetch_environment_games(client)
@@ -482,24 +475,28 @@ class ExophaseService:
             except Exception:
                 return None
 
+        result = SyncResult(games=[])
         for g in games:
             total = g["total_awards"]
             if not total:
                 continue
             exo_slug = g["exo_slug"]
 
-            worker._inc("games_seen")
-            pg_id = await upsert_platform_game(conn, platform_key, exo_slug, g["title"], g["cover"], total)
-            await upsert_user_game(conn, linked_id, pg_id, 0, g["earned_awards"], total, None)
+            progress.inc("games_seen")
+            game = SyncedGame(
+                platform_app_id=exo_slug,
+                name=g["title"],
+                icon_url=g["cover"],
+                total_achievements=total,
+                earned=g["earned_awards"],
+            )
+            result.games.append(game)
 
-            # One-time cleanup for rows stored before dedupe_awards() existed —
-            # runs unconditionally (cheap, no network) even when the cache below
-            # would otherwise skip this game entirely, since a skipped game never
-            # reaches the dedupe logic and would keep its stale duplicates forever.
-            await dedupe_stored_achievements(conn, pg_id)
-
-            cached = earned_cache.get(exo_slug)
+            cached = known.earned_counts.get(exo_slug)
             if cached and cached["earned"] == g["earned_awards"] and cached["stored"] >= total > 0:
+                # Nothing changed since last sync — leave stored achievements
+                # alone (the empty achievements list is that signal); the
+                # dedupe_achievements maintenance still runs in persist.
                 continue
 
             await asyncio.sleep(delay)
@@ -519,7 +516,7 @@ class ExophaseService:
                 continue
 
             for slug in all_slugs:
-                worker._inc("achievements_synced")
+                progress.inc("achievements_synced")
                 a = awards_by_slug.get(slug) or {}
                 # Unlock status must be checked against every id-variant of a
                 # deduped achievement (e.g. its Xbox-sourced and PS-sourced
@@ -531,11 +528,14 @@ class ExophaseService:
                         earned_info = cand
                 is_unlocked = earned_info is not None or a.get("locked") is False
                 icon = (earned_info or {}).get("icon") or a.get("icon")
-                db_ach_id = await upsert_achievement(
-                    conn, pg_id, slug, a.get("name") or _humanize(slug), a.get("description"),
-                    icon, to_int(a.get("points")), to_float(a.get("rarity_pct")),
-                )
-                await upsert_user_achievement(
-                    conn, linked_id, db_ach_id, is_unlocked,
-                    _parse_ts((earned_info or {}).get("timestamp")),
-                )
+                game.achievements.append(SyncedAchievement(
+                    platform_ach_id=slug,
+                    name=a.get("name") or _humanize(slug),
+                    description=a.get("description"),
+                    icon_url=icon,
+                    points=to_int(a.get("points")),
+                    rarity_pct=to_float(a.get("rarity_pct")),
+                    unlocked=is_unlocked,
+                    unlocked_at=_parse_ts((earned_info or {}).get("timestamp")),
+                ))
+        return result

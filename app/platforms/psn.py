@@ -1,20 +1,21 @@
 import asyncio
 import logging
 import re
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import httpx
 
 from app import config
-from app.db.repositories.accounts import upsert_linked_account
-from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-from app.db.repositories.games import (
-    get_psn_games_missing_trophy_details,
-    upsert_platform_game,
-    upsert_user_game,
-)
 from app.http import make_client
-from app.platforms.base import Platform
+from app.platforms.base import (
+    KnownSyncState,
+    Platform,
+    ProgressReporter,
+    SyncedAchievement,
+    SyncedGame,
+    SyncResult,
+)
 from app.platforms.psn_auth import get_access_token, auth_headers
 
 log = logging.getLogger(__name__)
@@ -194,6 +195,13 @@ async def _resolve_account_id(client: httpx.AsyncClient, headers: dict, online_i
     raise RuntimeError(f"No PlayStation profile found for '{online_id}'.")
 
 
+@dataclass
+class PSNKnownState(KnownSyncState):
+    # platform_app_ids whose stored achievements still carry placeholder
+    # names — those games are re-fetched even when nothing new was earned.
+    psn_games_missing_trophy_details: set[str] = field(default_factory=set)
+
+
 class PSNPlatform(Platform):
     KEY = "psn"
     LABEL = "PlayStation"
@@ -201,19 +209,21 @@ class PSNPlatform(Platform):
         {"name": "external_id", "label": "PSN Online ID", "type": "text", "required": True,
          "help": "Your PSN username. Trophy privacy must be set to 'Anyone' for this to sync."},
     ]
+    KNOWN_STATE = PSNKnownState
 
-    async def sync(self, account: dict, conn) -> None:
+    async def fetch(self, account: dict, known: PSNKnownState,
+                    progress: ProgressReporter) -> SyncResult:
         online_id = account["external_id"]
         delay = config.REQUEST_DELAY_SECONDS
 
         access_token = await get_access_token()
         headers = auth_headers(access_token)
 
-        linked_id = await upsert_linked_account(conn, account["user_id"], "psn", online_id)
-        earned_cache = await get_earned_counts(conn, linked_id)
+        earned_cache = known.earned_counts
         # Games stored before trophy details were fetched are re-fetched even
         # when nothing new was earned, or they'd keep their placeholder names.
-        missing_details = await get_psn_games_missing_trophy_details(conn)
+        missing_details = known.psn_games_missing_trophy_details
+        result = SyncResult(games=[])
 
         async with make_client() as client:
             account_id = await _resolve_account_id(client, headers, online_id)
@@ -259,13 +269,19 @@ class PSNPlatform(Platform):
                 is_ps5 = "PS5" in platform_str
                 service_name = "trophy2" if is_ps5 else "trophy"
 
-                self._inc("games_seen")
+                progress.inc("games_seen")
                 minutes, last_played_at = playtime.get(np_comm_id, (0, None))
-                pg_id = await upsert_platform_game(
-                    conn, "psn", np_comm_id, name, icon, total,
+                game = SyncedGame(
+                    platform_app_id=np_comm_id,
+                    name=name,
+                    icon_url=icon,
+                    total_achievements=total,
+                    earned=earned_total,
+                    playtime_minutes=minutes,
+                    last_played_at=last_played_at,
                     psn_console=_normalize_console(platform_str),
                 )
-                await upsert_user_game(conn, linked_id, pg_id, minutes, earned_total, total, last_played_at)
+                result.games.append(game)
 
                 cached = earned_cache.get(np_comm_id)
                 if (cached and cached["earned"] == earned_total and cached["stored"] >= total > 0
@@ -303,20 +319,21 @@ class PSNPlatform(Platform):
                     trophy_id = t.get("trophyId")
                     if trophy_id is None:
                         continue
-                    self._inc("achievements_synced")
+                    progress.inc("achievements_synced")
                     detail = details.get(trophy_id) or {}
                     trophy_type = t.get("trophyType") or "bronze"
                     rarity = t.get("trophyEarnedRate")
-                    db_ach_id = await upsert_achievement(
-                        conn,
-                        pg_id,
-                        str(trophy_id),
-                        detail.get("trophyName") or f"Trophy {trophy_id}",
-                        detail.get("trophyDetail"),
-                        detail.get("trophyIconUrl"),
-                        _TROPHY_POINTS.get(trophy_type),
-                        float(rarity) if rarity is not None else None,
-                    )
                     unlocked = bool(t.get("earned"))
                     unlocked_at = _parse_datetime(t.get("earnedDateTime")) if unlocked else None
-                    await upsert_user_achievement(conn, linked_id, db_ach_id, unlocked, unlocked_at)
+                    game.achievements.append(SyncedAchievement(
+                        platform_ach_id=str(trophy_id),
+                        name=detail.get("trophyName") or f"Trophy {trophy_id}",
+                        description=detail.get("trophyDetail"),
+                        icon_url=detail.get("trophyIconUrl"),
+                        points=_TROPHY_POINTS.get(trophy_type),
+                        rarity_pct=float(rarity) if rarity is not None else None,
+                        unlocked=unlocked,
+                        unlocked_at=unlocked_at,
+                    ))
+
+        return result

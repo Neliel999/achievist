@@ -5,7 +5,7 @@ fetch() takes the account, the earned-count snapshot from last sync ("known")
 and a progress reporter, and returns a SyncResult. HTTP is injected by
 replacing the module's make_client with one built on httpx.MockTransport —
 recorded request/response shapes only, no network, no database. The last
-test exercises the transitional Platform.sync adapter against a real database.
+test exercises run_platform_sync against a real database.
 """
 
 import httpx
@@ -15,8 +15,9 @@ from app import config
 from app.db import fetch, fetchrow
 from app.db.repositories.users import create_user
 from app.platforms import guildwars2 as gw2
-from app.platforms.base import ProgressReporter
+from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.guildwars2 import GuildWars2Platform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 _ACCOUNT = {
@@ -74,7 +75,7 @@ async def test_fetch_maps_the_single_game_and_achievements(monkeypatch):
     _patch_http(monkeypatch, handler)
     sink = {}
 
-    result = await GuildWars2Platform().fetch(_ACCOUNT, {}, ProgressReporter(sink))
+    result = await GuildWars2Platform().fetch(_ACCOUNT, KnownSyncState(), ProgressReporter(sink))
 
     assert len(result.games) == 1
     game = result.games[0]
@@ -107,7 +108,7 @@ async def test_fetch_sends_bearer_token_on_every_request(monkeypatch):
         return await handler(request)
 
     _patch_http(monkeypatch, recording_handler)
-    await GuildWars2Platform().fetch(_ACCOUNT, {}, ProgressReporter({}))
+    await GuildWars2Platform().fetch(_ACCOUNT, KnownSyncState(), ProgressReporter({}))
 
     assert seen_headers and all(h == "Bearer sekrit" for h in seen_headers)
     # three endpoint shapes were hit: catalog, account progress, detail batch
@@ -118,7 +119,7 @@ async def test_fetch_sends_bearer_token_on_every_request(monkeypatch):
 async def test_fetch_skips_details_when_nothing_changed(monkeypatch):
     handler, calls = _routes()
     _patch_http(monkeypatch, handler)
-    known = {"gw2": {"earned": 2, "stored": 4}}
+    known = KnownSyncState(earned_counts={"gw2": {"earned": 2, "stored": 4}})
     sink = {}
 
     result = await GuildWars2Platform().fetch(_ACCOUNT, known, ProgressReporter(sink))
@@ -135,7 +136,7 @@ async def test_fetch_resyncs_when_earned_grew(monkeypatch):
     # the skip must not fire, details are fetched again.
     handler, calls = _routes()
     _patch_http(monkeypatch, handler)
-    known = {"gw2": {"earned": 1, "stored": 4}}
+    known = KnownSyncState(earned_counts={"gw2": {"earned": 1, "stored": 4}})
 
     result = await GuildWars2Platform().fetch(_ACCOUNT, known, ProgressReporter({}))
 
@@ -148,11 +149,11 @@ async def test_fetch_raises_when_unconfigured(monkeypatch):
     account = {"user_id": 1, "external_id": "gw2", "credentials": {}}
     monkeypatch.setattr(config, "GW2_API_KEY", "")
     with pytest.raises(RuntimeError, match="GW2_API_KEY"):
-        await P().fetch(account, {}, ProgressReporter({}))
+        await P().fetch(account, KnownSyncState(), ProgressReporter({}))
 
 
 @requires_db
-async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
+async def test_run_platform_sync_persists_sync_result(monkeypatch, db_conn):
     handler, _ = _routes()
     _patch_http(monkeypatch, handler)
     user = await create_user(db_conn, "gw2tester", "x")
@@ -160,8 +161,7 @@ async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
 
     platform = GuildWars2Platform()
     progress = {}
-    platform._progress = progress
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn, progress)
 
     linked = await fetchrow(
         db_conn, "SELECT la.id FROM linked_accounts la WHERE la.platform = 'guildwars2'",

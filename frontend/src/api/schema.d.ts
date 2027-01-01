@@ -1130,7 +1130,7 @@ export interface paths {
          *     list — indistinguishable from "this account genuinely has nothing here"
          *     unless you know to doubt it. linked_accounts.external_id *is* the xuid
          *     for xbox (every account is keyed by xuid, gamertag or not — see
-         *     XboxPlatform.sync), so the right one can be looked up instead of assumed.
+         *     XboxPlatform.external_id_for), so the right one can be looked up instead of assumed.
          *     Pass ?xuid= explicitly to check a specific account anyway (e.g. one that
          *     doesn't currently have a user_games row for this title).
          */
@@ -1484,14 +1484,17 @@ export interface components {
              * Required
              * @default false
              */
-            required: boolean;
+            required?: boolean;
             /**
              * Secret
              * @default false
              */
-            secret: boolean;
-            /** Type */
-            type: string;
+            secret?: boolean;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "text" | "password" | "select";
         };
         /** CreateBackupResponse */
         CreateBackupResponse: {
@@ -2147,8 +2150,11 @@ export interface components {
         };
         /** PlatformSchema */
         PlatformSchema: {
-            /** Auth Type */
-            auth_type: string;
+            /**
+             * Auth Type
+             * @enum {string}
+             */
+            auth_type: "form" | "oauth";
             /** Fields */
             fields: components["schemas"]["ConnectField"][];
             /** Key */
@@ -2598,7 +2604,7 @@ export interface components {
         /** XboxSetupResponse */
         XboxSetupResponse: {
             /** Device Code */
-            device_code: string | null;
+            device_code: string;
             /** Expires In Seconds */
             expires_in_seconds: number | null;
             /** Instructions */
@@ -2606,9 +2612,9 @@ export interface components {
             /** Interval */
             interval: number;
             /** User Code */
-            user_code: string | null;
+            user_code: string;
             /** Verification Uri */
-            verification_uri: string | null;
+            verification_uri: string;
         };
     };
     responses: never;
