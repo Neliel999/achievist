@@ -127,7 +127,7 @@ function FormFlow({
           {f.help && <p className="mt-1 text-xs text-faint">{f.help}</p>}
         </div>
       ))}
-      {error && <p className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
       <button
         onClick={submit}
         disabled={busy}
@@ -225,7 +225,7 @@ function PSNServiceLogin({ onSignedIn }: { onSignedIn: () => void }) {
           className="w-full rounded-lg border border-line bg-ink-900 px-3 py-2 text-xs text-slate-100 outline-none focus:border-accent-soft"
         />
       </div>
-      {error && <p className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
       <button
         onClick={save}
         disabled={busy || !npsso.trim()}
@@ -369,7 +369,7 @@ function GOGFlow({ onConnected }: { onConnected: () => void }) {
           </button>
         </>
       )}
-      {error && <p className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
     </div>
   );
 }
@@ -401,7 +401,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
         await new Promise((res) => setTimeout(res, 5000));
         if (stop) return;
         try {
-          const data = await api.xboxSetupPoll(flow.device_code ?? "");
+          const data = await api.xboxSetupPoll(flow.device_code);
           if (data.status === "done") {
             // register the account so it shows in the DB-backed list
             await connectAccount({ platform: schema.key, credentials: {} }).catch(() => {});
@@ -437,7 +437,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
         <p className="text-sm text-muted">
           Xbox uses Microsoft sign-in. Click below to get a code, then sign in on microsoft.com.
         </p>
-        {error && <p className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
+        {error && <p role="alert" className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
         <button
           onClick={start}
           className="w-full rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-accent/90"
@@ -452,7 +452,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
     <div className="space-y-3 text-center">
       <p className="text-sm text-muted">Go to</p>
       <a
-        href={flow.verification_uri ?? "#"}
+        href={flow.verification_uri}
         target="_blank"
         rel="noopener"
         className="block text-accent underline"
@@ -466,7 +466,7 @@ function OAuthFlow({ schema, onConnected }: { schema: PlatformSchema; onConnecte
       <p className="text-sm text-faint">{status}</p>
       {/* Polling can end in an error after the code is on screen (expired
           code, lost admin rights) — that branch needs a place to show it. */}
-      {error && <p className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-950/50 px-3 py-2 text-sm text-red-300">{error}</p>}
     </div>
   );
 }

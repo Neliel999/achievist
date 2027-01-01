@@ -20,6 +20,7 @@ from app.db import fetch, fetchrow
 from app.db.repositories.users import create_user
 from app.platforms.xbox import XboxPlatform
 from app.platforms.xbox_auth import XboxTokens
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 pytestmark = requires_db
@@ -103,7 +104,7 @@ async def test_a_failed_achievement_fetch_does_not_erase_or_fabricate_data(monke
     from app import config
     monkeypatch.setattr(config, "XBOX_REFRESH_TOKEN", "fake-refresh-token")
 
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn)
     await db_conn.commit()
 
     rows = await fetch(
@@ -123,7 +124,7 @@ async def test_a_failed_achievement_fetch_does_not_erase_or_fabricate_data(monke
         lambda **kw: real_async_client(transport=httpx.MockTransport(_handler_factory(500, {}))),
     )
     with caplog.at_level(logging.WARNING, logger="app.platforms.xbox"):
-        await platform.sync(account, db_conn)
+        await run_platform_sync(platform, account, db_conn)
     await db_conn.commit()
 
     # This is the actual behavioural difference the fix makes: upsert() is
@@ -190,7 +191,7 @@ async def test_a_later_successful_sync_picks_up_the_new_unlock(monkeypatch, db_c
             }))
         ),
     )
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn)
     await db_conn.commit()
 
     # A second unlock has since happened, but Xbox's titleHistory summary
@@ -211,7 +212,7 @@ async def test_a_later_successful_sync_picks_up_the_new_unlock(monkeypatch, db_c
             }))
         ),
     )
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn)
     await db_conn.commit()
 
     rows = await fetch(
@@ -262,7 +263,7 @@ async def test_a_1753_placeholder_from_xbox_itself_is_stored_as_unlocked_with_no
             }))
         ),
     )
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn)
     await db_conn.commit()
 
     row = await fetchrow(
@@ -310,7 +311,7 @@ async def test_360_achievement_icon_is_built_from_title_and_image_ids(monkeypatc
             }))
         ),
     )
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn)
     await db_conn.commit()
 
     row = await fetchrow(

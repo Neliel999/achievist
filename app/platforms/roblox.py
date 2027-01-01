@@ -5,11 +5,15 @@ from datetime import datetime
 import httpx
 
 from app import config
-from app.db.repositories.accounts import upsert_linked_account
-from app.db.repositories.achievements import get_earned_counts, upsert_achievement, upsert_user_achievement
-from app.db.repositories.games import upsert_platform_game, upsert_user_game
 from app.http import make_client
-from app.platforms.base import Platform
+from app.platforms.base import (
+    KnownSyncState,
+    Platform,
+    ProgressReporter,
+    SyncedAchievement,
+    SyncedGame,
+    SyncResult,
+)
 
 log = logging.getLogger(__name__)
 
@@ -32,9 +36,11 @@ class RobloxPlatform(Platform):
          "help": "Your Roblox username. Badges are public, no login needed."},
     ]
 
-    async def sync(self, account: dict, conn) -> None:
+    async def fetch(self, account: dict, known: KnownSyncState,
+                    progress: ProgressReporter) -> SyncResult:
         username = account["external_id"]
         delay = config.REQUEST_DELAY_SECONDS
+        result = SyncResult(games=[])
 
         async with make_client() as client:
             resp = await client.post(
@@ -47,14 +53,11 @@ class RobloxPlatform(Platform):
                 raise RuntimeError(f"Roblox username not found: {username}")
             user_id = matches[0]["id"]
 
-            linked_id = await upsert_linked_account(conn, account["user_id"], "roblox", username)
-            earned_cache = await get_earned_counts(conn, linked_id)
-
             earned_badges = await self._fetch_all(
                 client, f"{_BADGES}/users/{user_id}/badges", {"limit": 100, "sortOrder": "Desc"}, delay,
             )
             if not earned_badges:
-                return
+                return result
 
             awarded_at = await self._fetch_awarded_dates(client, user_id, [b["id"] for b in earned_badges], delay)
 
@@ -70,7 +73,7 @@ class RobloxPlatform(Platform):
                 by_universe[uni_id]["badges"].append(b)
 
             for uni_id, game in by_universe.items():
-                self._inc("games_seen")
+                progress.inc("games_seen")
                 uni_key = str(uni_id)
                 earned_ids = {b["id"] for b in game["badges"]}
                 earned_count = len(earned_ids)
@@ -84,17 +87,23 @@ class RobloxPlatform(Platform):
                 total = len(badge_pool)
 
                 place_id = str(game["place_id"]) if game.get("place_id") else None
-                pg_id = await upsert_platform_game(conn, "roblox", uni_key, game["name"], None, total, place_id)
-                await upsert_user_game(conn, linked_id, pg_id, 0, earned_count, total, None)
+                synced = SyncedGame(
+                    platform_app_id=uni_key,
+                    name=game["name"],
+                    total_achievements=total,
+                    earned=earned_count,
+                    store_id=place_id,
+                )
+                result.games.append(synced)
 
-                cached = earned_cache.get(uni_key)
+                cached = known.earned_counts.get(uni_key)
                 if cached and cached["earned"] == earned_count and cached["stored"] >= total > 0:
                     continue
 
                 icon_by_id = await self._fetch_icons(client, [b["id"] for b in badge_pool], delay)
 
                 for b in badge_pool:
-                    self._inc("achievements_synced")
+                    progress.inc("achievements_synced")
                     bid = b["id"]
                     is_unlocked = bid in earned_ids
                     unlocked_at = None
@@ -104,11 +113,16 @@ class RobloxPlatform(Platform):
                             unlocked_at = datetime.fromisoformat(ts.replace("Z", "+00:00"))
                         except ValueError:
                             pass
-                    db_ach_id = await upsert_achievement(
-                        conn, pg_id, str(bid), b.get("name") or f"Badge {bid}",
-                        b.get("description"), icon_by_id.get(bid), None, None,
-                    )
-                    await upsert_user_achievement(conn, linked_id, db_ach_id, is_unlocked, unlocked_at)
+                    synced.achievements.append(SyncedAchievement(
+                        platform_ach_id=str(bid),
+                        name=b.get("name") or f"Badge {bid}",
+                        description=b.get("description"),
+                        icon_url=icon_by_id.get(bid),
+                        unlocked=is_unlocked,
+                        unlocked_at=unlocked_at,
+                    ))
+
+        return result
 
     @staticmethod
     async def _fetch_all(client: httpx.AsyncClient, url: str, params: dict, delay: float) -> list[dict]:

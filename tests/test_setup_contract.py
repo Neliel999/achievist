@@ -100,6 +100,22 @@ async def test_xbox_setup_body_validates(db_conn, client, monkeypatch):
     assert body["interval"] == 5
 
 
+async def test_xbox_setup_fails_fast_when_device_flow_response_is_incomplete(
+    db_conn, client, monkeypatch
+):
+    await _login_admin(db_conn, client)
+    _mock_xbox_flow(monkeypatch, refresh_token=None)
+
+    async def incomplete_start():
+        return {"user_code": "ABCD-1234", "interval": 5}
+
+    monkeypatch.setattr(xbox_auth, "start_device_flow", incomplete_start)
+    resp = await client.get("/api/xbox-setup")
+    assert resp.status_code == 502
+    detail = resp.json()["detail"]
+    assert "verification_uri" in detail and "device_code" in detail
+
+
 async def test_xbox_setup_poll_pending_shape(db_conn, client, monkeypatch):
     await _login_admin(db_conn, client)
     _mock_xbox_flow(monkeypatch, refresh_token=None)

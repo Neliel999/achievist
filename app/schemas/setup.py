@@ -1,7 +1,7 @@
 """Response models for the sign-in flow routes (app/routers/setup.py).
 
-Shapes mirror the hand-maintained interfaces in frontend/src/api.ts
-(XboxSetupResponse, XboxSetupPollResponse, inline gog types).
+The frontend consumes these shapes through the generated types
+(frontend/src/api/schema.d.ts, aliased in frontend/src/types.ts).
 
 XboxSetupPollResponse is one model for two wire shapes — {"status": "pending"}
 vs the full "done" body — so the poll route declares
@@ -14,9 +14,12 @@ from pydantic import BaseModel
 
 
 class XboxSetupResponse(BaseModel):
-    user_code: str | None
-    verification_uri: str | None
-    device_code: str | None
+    user_code: str
+    verification_uri: str
+    device_code: str
+    # Advisory metadata only: the UI flow runs on user_code/verification_uri/
+    # device_code (fail-fast validated in the route); a missing expires_in is
+    # tolerated as null.
     expires_in_seconds: int | None
     interval: int
     instructions: str

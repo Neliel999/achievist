@@ -20,6 +20,7 @@ import pytest
 from app import auth, sync
 from app.db.repositories.accounts import upsert_account
 from app.db.repositories.users import create_user
+from app.platforms.base import SyncResult, SyncedGame
 from app.sync import SyncService
 from tests.conftest import requires_db
 
@@ -37,15 +38,36 @@ _STUB_EA_KEY = "STUBEAKEY0123456789"
 class _BrokenWorker:
     """A platform worker whose sync dies on a database error."""
 
-    async def sync(self, account, conn):
-        await conn.execute(f"SELECT * FROM {_MISSING_TABLE}")
+    KEY = "ea"
+    SYNC_MAINTENANCE = ()
+
+    async def external_id_for(self, account):
+        return account["external_id"]
+
+    async def fetch(self, account, known, progress):
+        # fetch() never touches the database (#102): this value reaches
+        # persist_sync_result's INSERT on the connection run_platform_sync was
+        # handed, where Postgres rejects it as a real psycopg error and aborts
+        # the transaction — the failure shape this test guards.
+        return SyncResult(games=[
+            SyncedGame(
+                platform_app_id="stub-broken", name="Stub Broken",
+                total_achievements=_MISSING_TABLE,
+            ),
+        ])
 
 
 class _HealthyWorker:
     """A platform worker that syncs without touching anything."""
 
-    async def sync(self, account, conn):
-        return None
+    KEY = "gog"
+    SYNC_MAINTENANCE = ()
+
+    async def external_id_for(self, account):
+        return account["external_id"]
+
+    async def fetch(self, account, known, progress):
+        return SyncResult(games=[])
 
 
 @pytest.fixture

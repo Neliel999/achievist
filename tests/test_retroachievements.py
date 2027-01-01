@@ -5,7 +5,7 @@ account, the earned-count snapshot from last sync ("known") and a progress
 reporter, and returns a SyncResult. HTTP is injected by replacing the
 module's make_client with one built on httpx.MockTransport — recorded
 request/response shapes only, no network and no database. The last test
-exercises the transitional Platform.sync adapter against a real database.
+exercises run_platform_sync against a real database.
 """
 
 from datetime import datetime, timezone
@@ -17,8 +17,9 @@ from app import config
 from app.db import fetch, fetchrow
 from app.db.repositories.users import create_user
 from app.platforms import retroachievements as ra
-from app.platforms.base import ProgressReporter
+from app.platforms.base import KnownSyncState, ProgressReporter
 from app.platforms.retroachievements import RetroAchievementsPlatform
+from app.sync import run_platform_sync
 from tests.conftest import requires_db
 
 _ACCOUNT = {
@@ -77,7 +78,7 @@ async def test_fetch_maps_games_and_achievements(monkeypatch):
     _patch_http(monkeypatch, handler)
     sink = {}
 
-    result = await RetroAchievementsPlatform().fetch(_ACCOUNT, {}, ProgressReporter(sink))
+    result = await RetroAchievementsPlatform().fetch(_ACCOUNT, KnownSyncState(), ProgressReporter(sink))
 
     assert len(result.games) == 1
     game = result.games[0]
@@ -110,7 +111,7 @@ async def test_fetch_maps_games_and_achievements(monkeypatch):
 async def test_fetch_skips_detail_for_unchanged_games(monkeypatch):
     handler, calls = _routes()
     _patch_http(monkeypatch, handler)
-    known = {"123": {"earned": 2, "stored": 2}}
+    known = KnownSyncState(earned_counts={"123": {"earned": 2, "stored": 2}})
     sink = {}
 
     result = await RetroAchievementsPlatform().fetch(_ACCOUNT, known, ProgressReporter(sink))
@@ -125,7 +126,7 @@ async def test_fetch_keeps_game_when_detail_request_fails(monkeypatch):
     handler, _ = _routes(detail_status=500)
     _patch_http(monkeypatch, handler)
 
-    result = await RetroAchievementsPlatform().fetch(_ACCOUNT, {}, ProgressReporter({}))
+    result = await RetroAchievementsPlatform().fetch(_ACCOUNT, KnownSyncState(), ProgressReporter({}))
 
     assert len(result.games) == 1
     assert result.games[0].achievements == []
@@ -137,14 +138,14 @@ async def test_fetch_falls_back_to_key_owner_as_target(monkeypatch):
     account = {"user_id": 1, "external_id": "", "credentials": _ACCOUNT["credentials"]}
 
     platform = RetroAchievementsPlatform()
-    assert platform.external_id_for(account) == "owner"
-    await platform.fetch(account, {}, ProgressReporter({}))
+    assert await platform.external_id_for(account) == "owner"
+    await platform.fetch(account, KnownSyncState(), ProgressReporter({}))
 
     assert all(p["u"] == "owner" for _, p in calls)
 
 
 @requires_db
-async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
+async def test_run_platform_sync_persists_sync_result(monkeypatch, db_conn):
     handler, _ = _routes()
     _patch_http(monkeypatch, handler)
     user = await create_user(db_conn, "tester", "x")
@@ -152,8 +153,7 @@ async def test_sync_adapter_persists_sync_result(monkeypatch, db_conn):
 
     platform = RetroAchievementsPlatform()
     progress = {}
-    platform._progress = progress
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn, progress)
 
     linked = await fetchrow(
         db_conn,
@@ -210,8 +210,7 @@ async def test_second_sync_skips_detail_and_leaves_rows_untouched(monkeypatch, d
     user = await create_user(db_conn, "tester2", "x")
     account = {**_ACCOUNT, "user_id": user["id"]}
     platform = RetroAchievementsPlatform()
-    platform._progress = {}
-    await platform.sync(account, db_conn)
+    await run_platform_sync(platform, account, db_conn)
 
     detail_calls = [p for p, _ in calls if "API_GetGameInfoAndUserProgress" in p]
     assert len(detail_calls) == 1  # first sync fetched the detail page
@@ -222,12 +221,12 @@ async def test_second_sync_skips_detail_and_leaves_rows_untouched(monkeypatch, d
     before = await fetch(db_conn, _ROWS_SQL, pg["id"])
 
     second = RetroAchievementsPlatform()
-    second._progress = {}
-    await second.sync(account, db_conn)
+    second_progress = {}
+    await run_platform_sync(second, account, db_conn, second_progress)
 
     # the skip was decided from the DB earned-count snapshot: no new detail
     # request, no achievements_synced tick
     assert [p for p, _ in calls if "API_GetGameInfoAndUserProgress" in p] == detail_calls
-    assert second._progress == {"games_seen": 1}
+    assert second_progress == {"games_seen": 1}
     # and persist left the stored rows alone
     assert await fetch(db_conn, _ROWS_SQL, pg["id"]) == before

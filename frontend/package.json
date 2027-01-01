@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "api:generate": "openapi-typescript ../openapi.json -o src/api/schema.d.ts"
+    "api:generate": "openapi-typescript ../openapi.json -o src/api/schema.d.ts --default-non-nullable false"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.9",

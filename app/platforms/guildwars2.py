@@ -3,7 +3,7 @@ import logging
 
 from app import config
 from app.http import make_client
-from app.platforms.base import Platform, ProgressReporter, SyncedAchievement, SyncedGame, SyncResult
+from app.platforms.base import KnownSyncState, Platform, ProgressReporter, SyncedAchievement, SyncedGame, SyncResult
 
 log = logging.getLogger(__name__)
 
@@ -22,7 +22,7 @@ class GuildWars2Platform(Platform):
          "help": "Generate at account.arena.net/applications with the 'progression' scope."},
     ]
 
-    async def fetch(self, account: dict, known: dict[str, dict],
+    async def fetch(self, account: dict, known: KnownSyncState,
                     progress: ProgressReporter) -> SyncResult:
         api_key = self.cred(account, "api_key", config.GW2_API_KEY)
         delay = config.REQUEST_DELAY_SECONDS
@@ -57,7 +57,7 @@ class GuildWars2Platform(Platform):
             result = SyncResult(games=[game])
             progress.inc("games_seen")
 
-            cached = known.get(_GAME_ID)
+            cached = known.earned_counts.get(_GAME_ID)
             if cached and cached["earned"] == earned and cached["stored"] >= earned > 0:
                 # Nothing changed since last sync — leave stored achievements alone
                 return result

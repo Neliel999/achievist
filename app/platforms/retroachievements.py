@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from app import config
 from app.http import make_client
 from app.platforms.base import (
+    KnownSyncState,
     Platform,
     ProgressReporter,
     SyncedAchievement,
@@ -27,15 +28,15 @@ class RetroAchievementsPlatform(Platform):
          "help": "Whose record to pull. Leave blank to use your own username."},
     ]
 
-    def external_id_for(self, account: dict) -> str:
+    async def external_id_for(self, account: dict) -> str:
         # Whose record to pull: the connect form's Target User, else the
         # API-key owner's own username.
         return account["external_id"] or self.cred(account, "username", config.RA_USERNAME)
 
-    async def fetch(self, account: dict, known: dict[str, dict],
+    async def fetch(self, account: dict, known: KnownSyncState,
                     progress: ProgressReporter) -> SyncResult:
         ra_user = self.cred(account, "username", config.RA_USERNAME)
-        username = self.external_id_for(account)
+        username = await self.external_id_for(account)
         key = self.cred(account, "api_key", config.RA_API_KEY)
         delay = config.REQUEST_DELAY_SECONDS
         auth = {"z": ra_user, "y": key}
@@ -66,7 +67,7 @@ class RetroAchievementsPlatform(Platform):
                 result.games.append(synced)
 
                 # Skip detail fetch if earned count hasn't changed
-                cached = known.get(ra_id)
+                cached = known.earned_counts.get(ra_id)
                 if cached and cached["earned"] == earned:
                     continue
 
